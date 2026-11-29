@@ -132,6 +132,8 @@ behaviors:
 # for exposed iron ore within 160 blocks by day (a trip, then home) when nothing in sight helps. When
 # nothing needs doing it does chores near home: tidy its chests, wood and seeds, the farm, torches, scouting.
 idle: active
+# Hot reload (docs/guide/hot-reload.md): pulls main every 2 minutes and loads new code without leaving the server.
+reload: { git: true, gitIntervalS: 120 }
 # Base projects (docs/guide/base-projects.md): between other chores Pax improves its fortress at
 # 560 67 -43 by itself: walls and gate torches, a farm plot kept free, the stone floor, torches
 # inside, a chest row (its chests are full), a workshop, the walkway, the corner towers. Small
