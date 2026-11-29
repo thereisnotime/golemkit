@@ -55,7 +55,7 @@ async function up (): Promise<void> {
   } else {
     console.log(`creating ${T.container}: ${T.type} ${T.version}${T.type === 'NEOFORGE' ? ` (NeoForge ${T.neoforgeVersion})` : ''}, flat world, seed ${T.seed}, 127.0.0.1:${T.port} (RCON ${T.rconPort})`)
     const args = [
-      'run', '-d', '--name', T.container, '--label', 'golemkit=testserver',
+      'run', '-d', '--name', T.container, '--label', 'golemkit=testserver', '--memory', T.memoryLimit,
       '-p', `${T.host}:${T.port}:25565`, '-p', `${T.host}:${T.rconPort}:25575`,
       '-v', `${T.volume}:/data`,
       '-e', 'EULA=TRUE', '-e', `TYPE=${T.type}`, '-e', `VERSION=${T.version}`,

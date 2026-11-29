@@ -35,7 +35,10 @@ just testserver down               # stop it (the world volume stays; --purge re
 container with rootless podman, never docker:
 
 - container `golemkit-testserver`, volume `golemkit-testserver-data`, image
-  `docker.io/itzg/minecraft-server:java21` (about 900 MB, reused across runs);
+  `docker.io/itzg/minecraft-server:java21` (about 900 MB, reused across runs); a 2 GB heap in a
+  container capped at 2.5 GB (`GOLEM_TESTSERVER_MEMORY`, `GOLEM_TESTSERVER_MEMORY_LIMIT`), so a
+  laptop stays usable. Run one scenario runner at a time on a laptop: each bot is another 300 MB
+  and the server's tick time grows with every bot;
 - NeoForge 1.21.1 (21.1.268), the production platform, and the bot joins it as a NeoForge client
   (`MC_PLATFORM=neoforge`); `GOLEM_TESTSERVER_TYPE=VANILLA|PAPER` and `GOLEM_TESTSERVER_PLATFORM`
   change that. Joining with the neoforge platform used to fail with "impossible command tree":

@@ -23,7 +23,9 @@ export const TESTSERVER = {
   version: '1.21.1',
   neoforgeVersion: env.GOLEM_TESTSERVER_NEOFORGE || '21.1.268',
   seed: 'golemkit-scenarios',
-  memory: env.GOLEM_TESTSERVER_MEMORY || '3G',
+  /** Java heap; the container is capped a bit above it (memoryLimit) so a laptop running it stays usable. */
+  memory: env.GOLEM_TESTSERVER_MEMORY || '2G',
+  memoryLimit: env.GOLEM_TESTSERVER_MEMORY_LIMIT || '2560m',
   spawnProtection: 16,
   /** Where the world spawn sits: scenarios stay 1000+ blocks away from it except the spawn protection one. */
   worldSpawn: { x: 0, y: 65, z: 0 },
