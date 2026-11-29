@@ -14,6 +14,8 @@ import {
   type BedStep, type BedWorld, type OwnChest
 } from '../../../skills/bedPlan.ts'
 import { planNext, meetRequirements } from '../../../skills/requirements.ts'
+import { isSearch } from '../../../skills/requirePlan.ts'
+import { runtimeFor } from '../../../brains/behaviors/actions.ts'
 import { flatDist } from './util.ts'
 
 const options = z.object({
@@ -83,6 +85,8 @@ export const keepSpawnBed = defineBehavior({
       if (step?.do === 'obtain') {
         const n = planNext(bot, agent, ['bed'])
         if (!n.goal) step = { do: 'stuck', why: n.skipped.map(k => k.why).join('; ') || 'no way to a bed now' }
+        // a search (sheep out of sight) is the needs driver's call: meet_needs does what is at hand first
+        else if (isSearch(n.plan!.steps[0]) && needsDriverArmed(agent)) step = { do: 'stuck', why: `${n.plan!.text} (the search is left to meet_needs)` }
         else step = { do: 'obtain', why: n.plan!.text }
       }
       cached = { at: now, step }
@@ -141,5 +145,10 @@ export const keepSpawnBed = defineBehavior({
     }
   }
 })
+
+/** meet_needs is armed: it does the searches for what is missing (after what is at hand). */
+function needsDriverArmed (agent: Agent): boolean {
+  try { return !!runtimeFor(agent)?.store.isArmed('meet_needs') } catch { return false }
+}
 
 export { getSpawn }

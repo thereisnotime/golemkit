@@ -381,6 +381,8 @@ export interface PlanOptions {
   searchRadius?: number
   /** Starving at home (world.starving): widen the food search, then start over. Default STARVE_RULES. */
   starve?: StarveRules
+  /** Held items kept for more important goals (reservedFor): not spent on this one. */
+  reserved?: Readonly<Record<string, number>>
 }
 
 const SEARCH_RADIUS = 160
@@ -411,6 +413,8 @@ export interface ReqPlan {
   /** Why it can't be done, when not ok. */
   missing: string[]
   text: string
+  /** What the plan takes from what is held (the planks for the table and the bed). */
+  uses?: Record<string, number>
 }
 
 const n_ = (s: string) => s.replace(/_/g, ' ')
@@ -749,6 +753,28 @@ function smeltFuel (c: Ctx, st: St, n: number, stack: readonly string[], why: st
   return best ?? (whys.length ? { fail: `fuel: ${whys[0]}` } : OVER)
 }
 
+const GATHER = new Set<ReqStep['do']>(['withdraw', 'mine', 'hunt', 'shear', 'fish'])
+
+/**
+ * Gathering what is in sight before going to look for what isn't: a search step moves after the
+ * gathering steps right behind it (they don't depend on it; crafts stay where they are). Seen in
+ * the scenarios: the bed plan scouted 128 blocks for sheep with the birch trees it also needed
+ * right below it, and night fell before it came back. Pure.
+ */
+export function certainFirst (steps: readonly ReqStep[]): ReqStep[] {
+  const out = [...steps]
+  const searching = (s: ReqStep) => 'search' in s && !!s.search
+  for (let pass = 0; pass < out.length; pass++) {
+    let moved = false
+    for (let i = 0; i + 1 < out.length; i++) {
+      const a = out[i]!; const b = out[i + 1]!
+      if (searching(a) && GATHER.has(a.do) && GATHER.has(b.do) && !searching(b)) { out[i] = b; out[i + 1] = a; moved = true }
+    }
+    if (!moved) break
+  }
+  return out
+}
+
 /** Joins a step into an earlier one of the same kind where that is safe (gathering the same thing). */
 function mergeSteps (steps: readonly ReqStep[]): ReqStep[] {
   const out: ReqStep[] = []
@@ -786,7 +812,9 @@ function mergeSteps (steps: readonly ReqStep[]): ReqStep[] {
 export function planRequirements (goal: Goal, w: ReqWorld, kb: Knowledge, o: PlanOptions = {}): ReqPlan {
   const c: Ctx = { kb, w, o, evals: 0 }
   if (goalMet(goal, w.inv, kb)) return { goal: goal.name, done: true, ok: true, steps: [], cost: 0, missing: [], text: `${goal.name}: done` }
-  let st: R = { inv: { ...w.inv }, chests: (w.chests ?? []).map(ch => ({ ...ch.contents })), steps: [], cost: 0 }
+  const start: Record<string, number> = { ...w.inv }
+  for (const [k, n] of Object.entries(o.reserved ?? {})) if (start[k] !== undefined) start[k] = Math.max(0, start[k]! - n)
+  let st: R = { inv: { ...start }, chests: (w.chests ?? []).map(ch => ({ ...ch.contents })), steps: [], cost: 0 }
   const missing: string[] = []
   for (const need of goal.needs) {
     if (isFail(st)) break
@@ -806,8 +834,35 @@ export function planRequirements (goal: Goal, w: ReqWorld, kb: Knowledge, o: Pla
   if (missing.length || isFail(st)) {
     return { goal: goal.name, done: false, ok: false, steps: [], cost: Infinity, missing, text: `${goal.name}: can't: ${missing.join('; ')}` }
   }
-  const steps = mergeSteps(st.steps)
-  return { goal: goal.name, done: false, ok: true, steps, cost: Math.round(st.cost), missing: [], text: `${goal.name}: ${steps.map(describeStep).join(', then ')}` }
+  const steps = certainFirst(mergeSteps(st.steps))
+  const uses: Record<string, number> = {}
+  for (const [k, n] of Object.entries(start)) { const d = n - (st.inv[k] ?? 0); if (d > 0) uses[k] = d }
+  return { goal: goal.name, done: false, ok: true, steps, cost: Math.round(st.cost), missing: [], text: `${goal.name}: ${steps.map(describeStep).join(', then ')}`, uses }
+}
+
+const needNames = (g: Goal): string[] => g.needs.flatMap(n => 'item' in n ? [n.item] : 'anyOf' in n ? [...n.anyOf] : ['food'])
+
+/** Two goals that one item can meet (a pickaxe and a wooden pickaxe, a weapon and a stone sword). Pure. */
+export function goalsOverlap (a: Goal, b: Goal): boolean {
+  const names = new Set(needNames(a))
+  return needNames(b).some(n => names.has(n))
+}
+
+/**
+ * What the more important goals will take from what is held, so a lesser goal doesn't spend it:
+ * Pax had planks for a bed (sheep around) and keep_tools_upgraded made them into sticks. Each of
+ * `higher` that isn't met, can be had and doesn't overlap a goal in `mine` (a pickaxe goal doesn't
+ * hold back the planks of a wooden pickaxe) reserves what its plan uses, in order. Pure.
+ */
+export function reservedFor (higher: readonly Goal[], mine: readonly Goal[], w: ReqWorld, kb: Knowledge, o: PlanOptions = {}): Record<string, number> {
+  const out: Record<string, number> = { ...(o.reserved ?? {}) }
+  for (const g of higher) {
+    if (mine.some(m => goalsOverlap(g, m))) continue
+    const p = planRequirements(g, w, kb, { ...o, reserved: out, budget: Math.min(o.budget ?? SIDE_BUDGET, SIDE_BUDGET) })
+    if (!p.ok || p.done) continue
+    for (const [k, n] of Object.entries(p.uses ?? {})) out[k] = (out[k] ?? 0) + n
+  }
+  return out
 }
 
 /**
@@ -858,22 +913,45 @@ export interface NextRequirement {
   skipped: { goal: string, why: string }[]
 }
 
+/** Later goals looked at past a search, and the node budget for those and for reservations. */
+const LOOK_PAST = 3
+const SIDE_BUDGET = 6000
+
+/** A step that goes looking for something out of sight (a trip, a scout). Pure. */
+export const isSearch = (s: ReqStep | undefined): boolean => !!s && 'search' in s && !!s.search
+
 /**
  * The first goal in the list that is not met and can be planned. A goal that can't be had right
- * now doesn't block the ones after it (no sheep for a bed: the pickaxe is still worth making). Pure.
+ * now doesn't block the ones after it (no sheep for a bed: the pickaxe is still worth making).
+ * And what is at hand comes before a search: when that goal's next step is to go looking for
+ * something (sheep 128 blocks out), a later goal whose next step is right here (the trees for a
+ * pickaxe) and that doesn't spend what the first one needs goes first. Pure.
  */
 export function nextRequirement (goals: readonly (string | Goal)[], w: ReqWorld, kb: Knowledge, o: PlanOptions & GoalOptions = {}): NextRequirement {
   const skipped: { goal: string, why: string }[] = []
+  let first: { goal: string, plan: ReqPlan } | null = null
+  let looked = 0
   for (const g of goals) {
     const goal = typeof g === 'string' ? goalNamed(g, o) : g
     const name = typeof g === 'string' ? g : g.name
     if (!goal) { skipped.push({ goal: name, why: 'unknown goal' }); continue }
+    if (first) {
+      // looking past a search for something at hand (a few goals, on a smaller budget: it runs
+      // every time the planner does), holding back what the first goal needs
+      if (++looked > LOOK_PAST) break
+      const reserved = { ...(o.reserved ?? {}) }
+      for (const [k, n] of Object.entries(first.plan.uses ?? {})) reserved[k] = (reserved[k] ?? 0) + n
+      const plan = planRequirements(goal, w, kb, { ...o, reserved, budget: Math.min(o.budget ?? SIDE_BUDGET, SIDE_BUDGET) })
+      if (plan.ok && !plan.done && !isSearch(plan.steps[0])) return { goal: name, plan, skipped }
+      continue
+    }
     const plan = planRequirements(goal, w, kb, o)
     if (plan.done) continue
     if (!plan.ok) { skipped.push({ goal: name, why: plan.missing.join('; ') }); continue }
-    return { goal: name, plan, skipped }
+    if (!isSearch(plan.steps[0])) return { goal: name, plan, skipped }
+    first = { goal: name, plan }
   }
-  return { goal: null, plan: null, skipped }
+  return first ? { ...first, skipped } : { goal: null, plan: null, skipped }
 }
 
 const CRAFT_ONLY: ReqWorld['can'] = { dig: false, smelt: false, hunt: false, fight: false, shear: false, fish: false, farm: false, harvest: false, withdraw: false, search: false, trade: false, prospect: false }

@@ -94,13 +94,15 @@ const foodAnimals: Generator = {
 const bedNeeded: Generator = {
   kind: 'bed_needed',
   category: 'needs',
-  description: 'evening, no bed: sheep around and planks in hand (sometimes shears), or string only (12) and planks; get a bed (in hand or placed by home)',
+  description: 'evening, no bed: sheep around and 10 to 12 planks in hand (sometimes shears), or string only (12) and planks; get a bed (in hand or placed by home)',
   make (rng, c, seed) {
     const area = around(c, 30, G - 4, G + 16)
     const variant = rng.pick(['sheep', 'sheep_shears', 'string'] as const)
     const mobs: string[] = []
     if (variant !== 'string') for (let i = rng.int(3, 5); i > 0; i--) mobs.push(summon('sheep', ground(offset(rng, c, rng.int(6, 16))), tag(seed)))
-    const inv = variant === 'string' ? ['string 12', 'oak_planks 6'] : variant === 'sheep_shears' ? ['shears', 'oak_planks 6'] : ['oak_planks 6', 'wooden_sword']
+    // planks for the table and the bed (7), and for a wooden sword when it has none (the weapon goal comes first)
+    const planks = `oak_planks ${rng.int(10, 12)}`
+    const inv = variant === 'string' ? ['string 12', planks] : variant === 'sheep_shears' ? ['shears', planks] : [planks, 'wooden_sword']
     const home = ground(c)
     return {
       title: `no bed, ${variant.replace('_', ' + ')}`,

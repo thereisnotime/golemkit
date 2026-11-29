@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
 import {
-  knowledgeFrom, planRequirements, goalNamed, goalMet, nextRequirement, craftChain, describeStep, searchKey, starveClock, PLANKS, LOGS, DEFAULT_GOALS,
+  knowledgeFrom, planRequirements, goalNamed, goalMet, nextRequirement, craftChain, describeStep, searchKey, starveClock, reservedFor, goalsOverlap, PLANKS, LOGS, DEFAULT_GOALS,
   type Knowledge, type ReqWorld, type ReqStep, type Goal, type Recipe, type Source
 } from '../src/skills/requirePlan.ts'
 
@@ -234,6 +234,24 @@ test('nextRequirement: a goal it can\'t meet now does not block the next one', (
   assert.equal(nextRequirement(['weapon'], w, kb).goal, null, 'met')
 })
 
+test('reservations: planks for the bed (sheep around, no trees) are not made into a pickaxe; a pickaxe goal does not hold back a wooden pickaxe', () => {
+  const w: ReqWorld = { inv: { oak_planks: 9 }, mobs: { sheep: { dist: 8, count: 4 } }, ...day }
+  const bed = plan('bed', w)
+  assert.equal(bed.ok, true, bed.text)
+  assert.equal(bed.uses?.oak_planks, 7, 'a table and the bed')
+  const reserved = reservedFor([goal('bed')], [goal('wooden_pickaxe')], w, kb)
+  assert.equal(reserved.oak_planks, 7)
+  const noTrees = { searchCost: { logs: -1 } }
+  const pick = planRequirements(goal('wooden_pickaxe'), w, kb, { ...noTrees, reserved })
+  assert.equal(pick.ok, false, 'two planks left and no tree: the pickaxe waits for the bed')
+  assert.equal(planRequirements(goal('wooden_pickaxe'), w, kb, noTrees).ok, true, 'without the reservation it would have taken them')
+  // overlapping goals don't reserve against each other
+  assert.equal(goalsOverlap(goal('pickaxe'), goal('wooden_pickaxe')), true)
+  assert.deepEqual(reservedFor([goal('pickaxe')], [goal('wooden_pickaxe')], w, kb), {})
+  // a goal it can't have now (no sheep, and no looking for them at night) reserves nothing
+  assert.deepEqual(reservedFor([goal('bed')], [goal('wooden_pickaxe')], { inv: { oak_planks: 9 }, night: true }, kb), {})
+})
+
 test('craftChain: the crafts that make an item from what is held (Pax: logs, no planks, a chest)', () => {
   const c = craftChain(kb, { oak_log: 2 }, 'chest', 1)!
   assert.deepEqual(c.map(s => (s as any).item), ['oak_planks', 'chest'])
@@ -376,4 +394,29 @@ test('starve settings: every key has a toggle, defaults pass their schemas, per-
   assert.equal(x.widenMinutes, 3)
   assert.equal(x.relocateMinutes, STARVE_DEFAULTS.relocateMinutes)
   assert.equal(x.wideRadius, 600)
+})
+
+test('goalsAbove: the configured goals before the first asked for; all the survival ones for a tool tier', async () => {
+  const { goalsAbove } = await import('../src/skills/requirements.ts')
+  const names = (gs: Goal[]) => gs.map(g => g.name)
+  assert.deepEqual(names(goalsAbove(DEFAULT_GOALS, ['bed'])), ['weapon', 'food'])
+  assert.deepEqual(names(goalsAbove(DEFAULT_GOALS, ['weapon', 'food'])), [])
+  assert.deepEqual(names(goalsAbove(DEFAULT_GOALS, ['wooden_pickaxe'])), ['weapon', 'food', 'bed', 'pickaxe', 'shelter'])
+})
+
+test('what is in sight is gathered before searching: the trees right here before looking for sheep', () => {
+  const p = plan('bed', { inv: {}, blocks: { birch_log: { dist: 9 } }, ...day })
+  assert.equal(p.ok, true, p.text)
+  assert.equal(p.steps[0]!.do, 'mine', p.text)
+  assert.ok(p.steps.some(s => s.do === 'hunt' && s.search), p.text)
+})
+
+test('nextRequirement: a goal whose next step is a search waits for a later goal that can be had right here', () => {
+  const w: ReqWorld = { inv: { oak_planks: 7 }, blocks: { oak_log: { dist: 8 } }, ...day }
+  const n = nextRequirement(['bed', 'pickaxe'], w, kb)
+  assert.equal(n.goal, 'pickaxe', n.plan?.text ?? '')
+  assert.equal(n.plan!.steps[0]!.do, 'mine')
+  // nothing at hand for the pickaxe either (no trees): back to the bed's search
+  const m = nextRequirement(['bed', 'pickaxe'], { inv: { oak_planks: 7 }, ...day }, kb, { searchCost: { logs: -1 } })
+  assert.equal(m.goal, 'bed', m.plan?.text ?? '')
 })

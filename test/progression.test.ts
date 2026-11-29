@@ -52,7 +52,9 @@ test('nextUpgrade: stone -> iron needs ore, a furnace and fuel', () => {
   assert.equal(none.goal, null, 'no iron known and no prospecting: stops at stone')
   assert.match(none.n.skipped[0]!.why, /iron ore/)
   const p = first(rw(stone, { can: { prospect: true } }))
-  assert.deepEqual([p.step?.do, (p.step as any).search], ['mine', true], 'prospecting digs for iron')
+  // the cobblestone for the furnace is at hand: mined before the prospecting trip for iron
+  assert.deepEqual([p.step?.do, (p.step as any).block], ['mine', 'stone'])
+  assert.ok(p.n.plan!.steps.some(s => s.do === 'mine' && s.search && /iron_ore/.test(s.block)), 'prospecting digs for iron')
   const g = first(rw(stone, { blocks: { iron_ore: { dist: 10 }, stone: { dist: 3 } } }))
   assert.deepEqual([g.step?.do, (g.step as any).block], ['mine', 'iron_ore'])
   assert.equal(cheapPlan(g.n.plan!), false)

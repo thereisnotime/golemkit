@@ -12,8 +12,8 @@ import type { Bot } from 'mineflayer'
 import { defineAction, z, ok, fail, checkAborted, type ActionContext, type ActionResult, type Agent } from '../core/index.ts'
 import { toggleSettings } from '../core/toggles.ts'
 import {
-  knowledgeFor, nextRequirement, goalNamed, describeStep, DEFAULT_GOALS, searchKey, starveClock, STARVE_RULES,
-  type Knowledge, type ReqWorld, type ReqStep, type ReqPlan, type ReqPlace, type Sighting, type RegistryLike, type NextRequirement, type Goal, type PlanOptions, type StarveClock
+  knowledgeFor, nextRequirement, reservedFor, goalBand, goalNamed, describeStep, DEFAULT_GOALS, searchKey, starveClock, STARVE_RULES,
+  type Knowledge, type ReqWorld, type ReqStep, type ReqPlan, type ReqPlace, type Sighting, type RegistryLike, type NextRequirement, type Goal, type PlanOptions, type StarveClock, type GoalOptions
 } from './requirePlan.ts'
 import { getFarms, getFoodSpots, farmStatus, villageCrops, forgetEmptySpot } from './food.ts'
 import { rankSpots } from './foodPlan.ts'
@@ -412,7 +412,24 @@ export interface MeetOptions {
 export function planNext (bot: Bot, agent: Agent, goals: GoalList, s = requirementConfig(agent), o: Pick<MeetOptions, 'world' | 'plan'> = {}): NextRequirement {
   const w = requireWorld(bot, agent, s, o.world)
   const list = typeof goals === 'function' ? goals(w) : goals
-  return nextRequirement(list, w, knowledge(bot), { searchAtNight: s.searchAtNight, foodPoints: s.foodPoints, shelterBlocks: s.shelterBlocks, starve: starveRules(agent), ...o.plan })
+  const kb = knowledge(bot)
+  const po = { searchAtNight: s.searchAtNight, foodPoints: s.foodPoints, shelterBlocks: s.shelterBlocks, starve: starveRules(agent), ...o.plan }
+  const reserved = reservedFor(goalsAbove(s.goals, list, po), resolveGoals(list, po), w, kb, po)
+  return nextRequirement(list, w, kb, Object.keys(reserved).length ? { ...po, reserved } : po)
+}
+
+const resolveGoals = (list: readonly (string | Goal)[], o: GoalOptions): Goal[] =>
+  list.map(g => typeof g === 'string' ? goalNamed(g, o) : g).filter((g): g is Goal => !!g)
+
+/**
+ * The goals in requirements.goals that come before the first of `list` (all the survival ones
+ * when it isn't in that list, like a tool tier for upgrade_tools), and aren't in `list`. Pure.
+ */
+export function goalsAbove (order: readonly string[], list: readonly (string | Goal)[], o: GoalOptions = {}): Goal[] {
+  const names = list.map(g => typeof g === 'string' ? g : g.name)
+  const first = names.length ? order.indexOf(names[0]!) : -1
+  const above = first >= 0 ? order.slice(0, first) : order.filter(g => goalBand(g) === 'survival')
+  return resolveGoals(above.filter(g => !names.includes(g)), o)
 }
 
 const goalNames = (goals: GoalList) => typeof goals === 'function' ? 'my goals' : goals.map(g => typeof g === 'string' ? g : g.name).join(', ')

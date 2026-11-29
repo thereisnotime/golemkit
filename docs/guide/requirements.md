@@ -63,6 +63,20 @@ diamond_pickaxe: can't: a diamond pickaxe or better: diamond for diamond pickaxe
 The executor runs only the first step and plans again with a fresh snapshot, so whatever happened
 meanwhile (a tree it couldn't reach, a cow that ran off, wood someone gave it) changes the next plan.
 
+Two rules keep the goals from getting in each other's way:
+
+- **What is at hand before a search.** Within a plan, gathering what is in sight comes before a
+  step that goes looking for something (`certainFirst`: the birch right below before scouting 128
+  blocks for sheep). Across goals, when the first goal's next step is a search, a later goal whose
+  next step is right here and that doesn't spend what the first one needs goes first
+  (`nextRequirement`); `keep_spawn_bed` leaves a bed that starts with a search to `meet_needs`. In
+  the scenarios the bot scouted for sheep for three minutes with the trees for its tools in sight,
+  and night fell before it was back.
+- **Reservations.** A goal planned on its own (`keep_spawn_bed` for the bed, `upgrade_tools` for a
+  tool tier) keeps back what the goals before it in `requirements.goals` will use from what it holds
+  (`reservedFor`; all the survival goals for a tool tier, but not a goal one item meets for both,
+  like `pickaxe` and `wooden_pickaxe`): the planks for the bed are not made into a pickaxe's sticks.
+
 ## Goals
 
 | goal | needs | band |

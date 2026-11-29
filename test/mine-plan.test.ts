@@ -136,7 +136,7 @@ test('upgrades with safe mining: no prospecting or deep ore when not ready, a sh
   const w = (over: Partial<ReqWorld> = {}): ReqWorld => ({ inv: stone, blocks: { stone: { dist: 3 } }, stations: { crafting_table: true }, ...over })
   // ready: prospects (dig_mine)
   const p = nextUpgrade(w({ can: { prospect: true } }), kb)
-  assert.equal((p.plan!.steps[0] as any).search, true)
+  assert.ok(p.plan!.steps.some(s => (s as any).search && /iron_ore/.test((s as any).block)), p.plan!.text)
   // not ready: no staircase hunt, and deep ore (the snapshot marks it out of reach) is no step either
   const n = nextUpgrade(w({ can: { prospect: false }, blocks: { iron_ore: { dist: 12, reachable: false } } }), kb)
   assert.equal(n.goal, null)
