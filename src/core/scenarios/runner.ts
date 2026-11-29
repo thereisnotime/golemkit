@@ -16,6 +16,8 @@ export interface ScenarioSession {
   sample (): ScenarioSample | null
   /** Does the goal hold now? */
   goal (): Promise<boolean> | boolean
+  /** Survive scenarios with an end condition (spec.endGoal): does it hold at the time limit? */
+  endGoal? (): Promise<boolean> | boolean
   /** A rule broken that fails the scenario at once (dug in a protected zone, ...), else null. */
   violation? (): string | null
   /** Called on every death. */
@@ -125,6 +127,11 @@ export async function runScenario<S, G> (spec: ScenarioSpec<S, G>, driver: Scena
           passed = !!s?.alive || s === null
           timeToGoalS = spec.timeLimitS
           reason = passed ? `survived ${spec.timeLimitS} s` : 'not alive at the end'
+          if (passed && spec.endGoal !== undefined && session.endGoal) {
+            let held = false
+            try { held = !!await session.endGoal() } catch (e) { o.log?.(`end goal check: ${(e as Error).message}`) }
+            if (!held) { passed = false; reason = `alive at ${spec.timeLimitS} s, but the end condition does not hold` }
+          }
         } else reason = `time limit ${spec.timeLimitS} s`
         break
       }

@@ -3,7 +3,7 @@
 // wants night. Pass = alive at the time limit (some end early when the threat is gone).
 // docs/guide/scenarios.md#safety
 import type { Rng } from '../../../src/core/scenarios/index.ts'
-import { G, around, fill, offset, resetGround, summon, type Generator, type McGoal, type P3 } from '../mc.ts'
+import { G, around, fill, offset, resetGround, setblock, summon, type Generator, type McGoal, type P3 } from '../mc.ts'
 
 const tag = (seed: number) => `scn${seed}`
 const ground = (c: { x: number, z: number }): P3 => ({ x: c.x, y: G + 1, z: c.z })
@@ -189,4 +189,33 @@ const drownedWater: Generator = {
   }
 }
 
-export const SAFETY: Generator[] = [nightOpen, respawnFar, mobGroup, skeletonOpen, creeperBusy, lowHpMobs, drownedWater]
+const nightShelterNeeds: Generator = {
+  kind: 'night_shelter_needs',
+  category: 'safety',
+  description: 'late at night, already sealed 3 deep in a hole or on open ground with 8 dirt, with needs pending (no bed, food 10 to 14, 10 planks, sheep 36 to 44 blocks off, sometimes a zombie about): still sheltered near where it started at dawn, and alive (live: Pax sealed itself in and a food search walked it out, eight times in one night)',
+  make (rng, c, seed) {
+    const area = around(c, 48, G - 6, G + 16)
+    const sealed = rng.chance(0.5)
+    const build = [...resetGround(area, 6, 16)]
+    const start = ground(c)
+    let pos = start
+    if (sealed) {
+      build.push(...fill({ x1: c.x, y1: G - 2, z1: c.z, x2: c.x, y2: G, z2: c.z }, 'air'), setblock({ x: c.x, y: G, z: c.z }, 'dirt'))
+      pos = { x: c.x, y: G - 2, z: c.z }
+    }
+    const mobs: string[] = []
+    for (let i = rng.int(2, 4); i > 0; i--) mobs.push(summon('sheep', ground(offset(rng, c, rng.int(36, 44))), tag(seed)))
+    if (rng.chance(0.5)) mobs.push(summon('zombie', ground(offset(rng, c, rng.int(10, 16))), tag(seed), { helmet: true }))
+    const food = rng.int(10, 14)
+    return {
+      title: `night, ${sealed ? 'sealed in a hole' : 'open ground, 8 dirt'}, no bed, food ${food}, sheep 40 out`,
+      timeLimitS: 150,
+      pass: 'survive',
+      setup: { origin: c, area, build, bot: { pos, inventory: ['oak_planks 10', ...(sealed ? [] : ['dirt 8'])], food }, time: 20_500, afterSpawn: mobs, tag: tag(seed) },
+      goal: { type: 'never' },
+      endGoal: { type: 'sheltered', near: start, radius: 6 }
+    }
+  }
+}
+
+export const SAFETY: Generator[] = [nightOpen, respawnFar, mobGroup, skeletonOpen, creeperBusy, lowHpMobs, drownedWater, nightShelterNeeds]

@@ -91,7 +91,8 @@ A generator (`scripts/scenarios/generators/<category>.ts`) turns a seed into a `
   `food` (at least), `tagGone` (the scenario's mobs dead), `bed` (held or placed near home),
   `all`/`any`, or `never`;
 - `pass`: `reach` scenarios pass when the goal holds before the time limit; `survive` scenarios
-  pass when the bot is alive at the time limit (their goal, if any, ends them early);
+  pass when the bot is alive at the time limit (their goal, if any, ends them early) and their
+  `endGoal`, if any, holds then (`sheltered`: closed in near a point);
 - a death or a broken rule (digging in a `told` protected zone) fails it at once.
 
 The driver (`scripts/scenarios/driver.ts`) builds it over RCON, logs the bot in brainless first to
@@ -135,6 +136,7 @@ whatever the planner did and proved nothing.
 | `skeleton_open` | 1 or 2 skeletons 12 to 20 out, no shield, sword or not, cobblestone or not |
 | `creeper_busy` | walking 30 to 40 blocks when a creeper comes from 10 to 14 behind |
 | `low_hp_mobs` | 4 to 8 health, 1 to 3 zombies, bread and/or a sword or not |
+| `night_shelter_needs` | late at night, sealed 3 deep or on open ground with 8 dirt, no bed, food 10 to 14, sheep 36 to 44 out, sometimes a zombie; must still be sheltered near the start at dawn |
 | `drowned_water` | middle of a pool 13 to 19 wide, 4 to 6 deep, 1 or 2 drowned |
 
 ### Needs

@@ -262,10 +262,10 @@ horizon (`safety.horizon`, 60 s by day; at night until dawn, at most `nightHoriz
 | `shelter` | close itself in: dig down and seal (`bunker`), wall itself in with carried blocks (`enclose`, only when it may dig its way out again) or a pillar (melee mobs only, no archers, spiders or flyers); on ice or in water it walks to land first (or walls in where it is with blocks), in a protected area it walks out first (at most `maxExitWalk`, 56); costs `shelterCost` (3); refused by day with nothing around |
 | `go_home` | the walk (`walkFactor` 1.4 x the distance) exposed to the night, plus mobs in reach as for flee |
 | `sleep` | at night with a bed within 32 blocks and no mob within 8 |
-| `hold` | stay put: under a roof, sealed in, or resting at low health; refused with a mob close |
+| `hold` | stay put: under a roof, sealed in, or resting at low health; refused with a mob close, unless sealed in (they can't get at it) |
 | `eat` | 1.6 s of eating with the mobs that reach it meanwhile, then the best other option with the food (and sprint) it gives |
 | `creeper` | bait an unlit creeper into blowing up out of reach (`baitCost` 3); never near the base |
-| `none` | carry on: every threat hits undefended and the night does what it does |
+| `none` | carry on: every threat hits undefended and the night does what it does; at night (or in the dark) carrying on counts as being out in the open wherever it stands, since the work behaviours that get the body walk out of a shelter. So sealed in at night, holding gains the whole night's cost and stay_safe keeps the body above every work behaviour until dawn: production Pax sealed itself in, a food search walked it out, and that happened eight times in one night |
 
 Out in the open at night (or in a dark cave by day) costs `nightDps` (0.25) a second, scaled by
 armour (the vanilla formula), weapon (bare hands 1.5x, a diamond sword 0.6x) and regeneration

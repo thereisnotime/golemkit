@@ -53,6 +53,8 @@ export type McGoal =
   | { type: 'tagGone', tag: string }
   | { type: 'bed', near: P3, radius: number }
   | { type: 'never' }
+  /** Under a solid roof within 3 blocks, walled in at the feet and head, within `radius` of `near`. */
+  | { type: 'sheltered', near: P3, radius: number }
   | { type: 'all', of: McGoal[] }
   | { type: 'any', of: McGoal[] }
 
@@ -197,6 +199,8 @@ export interface GoalView {
   bedNear (p: P3, radius: number): boolean
   /** Living entities with this tag. */
   tagCount (tag: string): Promise<number>
+  /** Closed in where it stands: a roof within 3 and no open side at the feet or head. */
+  sheltered? (): boolean
 }
 
 export async function goalHolds (g: McGoal, v: GoalView): Promise<boolean> {
@@ -210,6 +214,7 @@ export async function goalHolds (g: McGoal, v: GoalView): Promise<boolean> {
     case 'tagGone': return await v.tagCount(g.tag) === 0
     case 'bed': return v.items.some(n => /_bed$/.test(n)) || v.bedNear(g.near, g.radius)
     case 'never': return false
+    case 'sheltered': return Math.hypot(v.pos.x - (g.near.x + 0.5), v.pos.z - (g.near.z + 0.5)) <= g.radius && !!v.sheltered?.()
     case 'all': { for (const x of g.of) if (!await goalHolds(x, v)) return false; return true }
     case 'any': { for (const x of g.of) if (await goalHolds(x, v)) return true; return false }
   }

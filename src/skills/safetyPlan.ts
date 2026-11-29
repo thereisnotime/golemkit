@@ -468,9 +468,10 @@ function sleep (c: Ctx): Cost {
 
 function hold (c: Ctx): Cost {
   const { s, H } = c
-  const near = s.threats.find(t => t.dist <= RANGED_REACH && !t.lit && (!ranged(t) || t.los !== false))
-  if (near) return `a ${near.name} close`
   const where = here(s)
+  // sealed in, the mobs outside can't get at it (a creeper's blast aside, which the hard rule handles)
+  const near = where === 'sealed' ? undefined : s.threats.find(t => t.dist <= RANGED_REACH && !t.lit && (!ranged(t) || t.los !== false))
+  if (near) return `a ${near.name} close`
   return { damage: exposure(c, where) * H * 0.7, params: {}, why: where === 'sealed' ? 'stay sealed in' : where === 'roofed' ? 'stay under cover' : 'stay put and rest' }
 }
 
@@ -485,7 +486,11 @@ function bait (c: Ctx): Cost {
 
 function none (c: Ctx): Cost {
   const { s, H } = c
-  let damage = undefended(s.threats, c, H) + exposure(c, here(s)) * H
+  // carrying on hands the body to the other behaviours, which walk out of a shelter: at night that
+  // is the open, wherever it stands now (Pax sealed itself in, then a food search walked it out,
+  // eight times in one night). By day a shelter is left anyway and costs next to nothing.
+  const where = (s.night || s.dark) && !s.atHome ? 'open' : here(s)
+  let damage = undefended(s.threats, c, H) + exposure(c, where) * H
   for (const t of s.threats) if (t.name === 'creeper' && !t.lit && t.dist <= 8) damage += blast(1.5, s.defence, s.difficulty) * 0.8
   return { damage, params: {}, why: 'carry on' }
 }

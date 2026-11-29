@@ -8,7 +8,8 @@ import { Agent, PRIORITY, defineVariant, type ServerConfig } from '../../src/cor
 import { assertTestServer, type ScenarioDriver, type ScenarioSession } from '../../src/core/scenarios/index.ts'
 import { standardSkills, setHome } from '../../src/skills/index.ts'
 import { TESTSERVER, platformOf } from './config.ts'
-import { G, boxHas, commandError, forceloadArgs, goalHolds, inBox, type McGoal, type McScenario, type McSetup, type P3 } from './mc.ts'
+import { G, boxHas, commandError, forceloadArgs, goalHolds, inBox, type GoalView, type McGoal, type McScenario, type McSetup, type P3 } from './mc.ts'
+import { shelteredHere } from '../../src/skills/survival.ts'
 import type { Rcon } from './rcon.ts'
 import type { ScenarioBot } from './bot.ts'
 
@@ -143,17 +144,10 @@ export class McScenarioDriver implements ScenarioDriver<McSetup, McGoal> {
     const rcon = this.o.rcon
     const itemNames = (): string[] => { try { return agent.bot.inventory.items().map((i: { name: string }) => i.name) } catch { return [] } }
     let lastPos: P3 | null = null
-    return {
-      sample: () => {
-        const me = agent.connected ? agent.adapter.self() : null
-        if (!me) return null
-        lastPos = me.position
-        return { alive: (me.health ?? 20) > 0, health: me.health, pos: me.position }
-      },
-      goal: async () => {
-        const me = agent.adapter.self()
-        if (!me) return false
-        return goalHolds(spec.goal, {
+    const view = async (): Promise<GoalView | null> => {
+      const me = agent.adapter.self()
+      if (!me) return null
+      return {
           pos: me.position,
           items: itemNames(),
           food: me.food ?? 20,
@@ -168,9 +162,19 @@ export class McScenarioDriver implements ScenarioDriver<McSetup, McGoal> {
             const a = await rcon.command(`execute if entity @e[tag=${tag}]`)
             const m = /count:? (\d+)/i.exec(a)
             return m ? Number(m[1]) : /failed/i.test(a) ? 0 : 1
-          }
-        })
+          },
+          sheltered: () => { try { return shelteredHere(agent.bot) } catch { return false } }
+        }
+    }
+    return {
+      sample: () => {
+        const me = agent.connected ? agent.adapter.self() : null
+        if (!me) return null
+        lastPos = me.position
+        return { alive: (me.health ?? 20) > 0, health: me.health, pos: me.position }
       },
+      goal: async () => view().then(v => v ? goalHolds(spec.goal, v) : false),
+      endGoal: async () => view().then(v => v && spec.endGoal ? goalHolds(spec.endGoal, v) : false),
       violation: () => violation,
       onDeath: fn => { deathFns.push(fn) },
       details: () => ({ start: s.bot.pos, end: lastPos, tasksGiven: issued, ...(agent.lastDeathReport ? { deathCause: agent.lastDeathReport.summary } : {}) }),

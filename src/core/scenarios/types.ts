@@ -28,6 +28,8 @@ export interface ScenarioSpec<Setup = unknown, Goal = unknown> {
   pass: 'reach' | 'survive'
   setup: Setup
   goal: Goal
+  /** survive only: must also hold at the time limit (still sheltered at dawn, ...). */
+  endGoal?: Goal
 }
 
 /** What one scenario run measured. */

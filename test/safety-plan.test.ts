@@ -230,10 +230,17 @@ test('bodyguard: stays with its player at night and fights a crowd at full healt
   assert.equal(crowd.option, 'fight', crowd.why)
 })
 
-test('calm: carry on by day; rest when badly hurt; stay sealed in or under a roof at night; sleep with a bed close', () => {
+test('calm: carry on by day; rest when badly hurt; stay sealed in (above the work behaviours) or under a roof at night; sleep with a bed close', () => {
   assert.equal(safetyPlan(sit()).option, 'none')
   assert.equal(safetyPlan(sit({ health: 3 })).option, 'hold')
-  assert.equal(safetyPlan(sit({ ...night, sealed: true })).option, 'none', 'nothing beats staying in the hole')
+  // sealed in at night: holding is a real option with a real score, so the work behaviours don't
+  // walk it out (carrying on means leaving); zombies outside don't change that
+  const sealed = safetyPlan(sit({ ...night, sealed: true }))
+  assert.equal(sealed.option, 'hold', sealed.why)
+  assert.ok(safetyScore(sealed) > 50, `${safetyScore(sealed)}`)
+  assert.equal(safetyPlan(sit({ ...night, sealed: true, threats: [{ name: 'zombie', dist: 3 }, { name: 'skeleton', dist: 9 }] })).option, 'hold')
+  // by day the hole is left as usual
+  assert.equal(safetyPlan(sit({ sealed: true })).option, 'none')
   assert.equal(safetyPlan(sit({ ...night, roofed: true })).option, 'hold')
   assert.equal(safetyPlan(sit({ ...night, bed: { dist: 10 }, home: { dist: 10 } })).option, 'sleep')
   assert.equal(safetyPlan(sit({ ...night, bed: { dist: 10 }, threats: [{ name: 'zombie', dist: 6 }] })).refused.find(x => x.option === 'sleep')?.why, 'a zombie within 8 blocks')
