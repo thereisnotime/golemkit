@@ -96,6 +96,7 @@ test('budget limits turns, tokens and dollars per hour with a sliding window', (
 
 test('tool list: builtins plus catalog actions, no duplicate say', () => {
   const { tools } = setup()
+  tools.configureSelection({ mode: 'all' })
   const names = tools.list().map(t => t.name)
   for (const n of ['observe', 'reply', 'say', 'whisper', 'recent_chat', 'remember', 'recall', 'come', 'follow', 'goto', 'jump', 'stop']) assert.ok(names.includes(n), n)
   assert.equal(names.filter(n => n === 'say').length, 1)
@@ -588,7 +589,8 @@ test('runtime records usage per turn, notifies, estimates, pauses on budget', as
     await turn.tools.call('jump', {})
     return { text: '', usage: { inputTokens: 2000, outputTokens: 100, cacheReadTokens: 1500 } }
   })
-  const { rt } = runtime(withUsage, { onUsage: s => snaps.push(s), limits: { tokensPerDay: 3000, turnsPerHour: 0 }, triggers: { playerCooldownMs: 0 } })
+  // cachedWeight 1: count cache reads in full here (the weighting has its own test)
+  const { rt } = runtime(withUsage, { onUsage: s => snaps.push(s), limits: { tokensPerDay: 3000, turnsPerHour: 0, cachedWeight: 1 }, triggers: { playerCooldownMs: 0 } })
   await rt.start()
   rt.onChat({ from: 'Steve', message: 'a', whisper: true })
   await rt.idle()

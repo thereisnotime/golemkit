@@ -76,7 +76,7 @@ export class FakeAgent implements RuntimeAgent {
   }
 
   actionCatalog (): ActionCatalogEntry[] {
-    return [...this.actions.values()].filter(a => !a.internal).map(a => ({
+    return [...this.actions.values()].filter(a => !a.internal && !a.noTool).map(a => ({
       name: a.name,
       description: a.description,
       inputSchema: z.toJSONSchema(a.params, { io: 'input' }) as Record<string, unknown>,

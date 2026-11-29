@@ -1,0 +1,7 @@
+- [x] Measure: src/llm/requestSize.ts, scripts/llm-context.ts (`just llm-context`), baseline numbers
+- [x] toolset.ts (pure) with tests; BotTools core mode, find_tool / describe_tool / run_tool, hints, fetch_result and result truncation
+- [x] contextWindow.ts (pure) with tests; runtime history window and summary; transcript compaction in the anthropic and openai loops
+- [x] Prompt: final text for plain answers, observe only when needed, tool discovery rule, shorter goals section
+- [x] Budget: weighted tokens, pressure, lean turns; runtime wiring and tests
+- [x] Profile schema (llm.tools, llm.window), toggles, docs (llm-brain, context-pack, live-config), golden llm-tools fixture
+- [x] Size target tests on the pax companion (chat < 15k, three-tool turn < 30k, flat over 60 turns)

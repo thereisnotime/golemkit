@@ -1,6 +1,7 @@
 // OpenAI-compatible chat completions with tool calling, against any base URL: Ollama
 // (http://127.0.0.1:11434/v1), llama.cpp server, vLLM, LM Studio, OpenRouter, OpenAI.
 // Plain fetch, no SDK dependency.
+import { compactTranscript } from '../contextWindow.ts'
 import { ProviderError, type LlmProvider, type TurnInput, type TurnResult, type Usage } from '../types.ts'
 
 export interface OpenAICompatibleOptions {
@@ -63,6 +64,7 @@ export class OpenAICompatibleProvider implements LlmProvider {
     const deadline = Date.now() + turn.timeoutMs
     let text = ''
     let stop = ''
+    const sent: { name: string, text: string, msg: ChatMessage }[] = []
 
     for (let i = 0; i < turn.maxTurns; i++) {
       const remaining = deadline - Date.now()
@@ -104,8 +106,12 @@ export class OpenAICompatibleProvider implements LlmProvider {
           continue
         }
         const r = await turn.tools.call(call.function.name, args)
-        messages.push({ role: 'tool', tool_call_id: call.id, content: r.text })
+        const m: ChatMessage = { role: 'tool', tool_call_id: call.id, content: r.text }
+        messages.push(m)
+        sent.push({ name: call.function.name, text: r.text, msg: m })
       }
+      // Keep the transcript bounded: older snapshots and long old results shrink (from the originals).
+      compactTranscript(sent).forEach((text, k) => { sent[k]!.msg.content = text })
       if (i === turn.maxTurns - 1) stop = 'max_turns'
     }
     return { text, usage, detail: stop }

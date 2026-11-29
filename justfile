@@ -153,6 +153,11 @@ llm-usage bot="Pax" *args:
 llm-eval *args:
     @node --env-file-if-exists=.env scripts/llm-eval.ts {{args}}
 
+# Size of what the LLM brain sends per turn (system, tools, message, round trips), no model call: --profile pax --json
+[group('llm')]
+llm-context *args:
+    @node scripts/llm-context.ts {{args}}
+
 # Print a blueprint as text (top view, layers, materials); no name lists them all
 [group('blueprints')]
 blueprint-preview name="" *args:

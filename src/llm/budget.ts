@@ -1,12 +1,16 @@
 // Spend guardrails over the usage counters: a sliding one-hour window (in memory) and the
 // calendar day (from the persisted daily bucket, so restarts don't reset it). Dollars only
 // count real API spend; subscription turns are limited by turns and tokens.
+// Tokens are weighted: cache reads count at `cachedWeight` (default 0.1, what they cost on the
+// API and roughly how plans count them), so a turn that rereads a cached prompt doesn't eat the
+// budget like a fresh one. `pressure()` tells the runtime how close it is to a limit, so it can
+// shrink the context before it has to refuse.
 import type { TurnUsage, UsageTotals } from './usage.ts'
 
 export interface BudgetOptions {
   /** Max LLM turns per hour (0 = unlimited). Default 60. */
   turnsPerHour?: number
-  /** Max input+output tokens per hour (0 = unlimited). Default 400k. */
+  /** Max weighted tokens per hour (uncached input + output + cache reads x cachedWeight; 0 = unlimited). Default 400k. */
   tokensPerHour?: number
   /** Max estimated API USD per hour (0 = unlimited). Default 1. */
   usdPerHour?: number
@@ -14,6 +18,23 @@ export interface BudgetOptions {
   tokensPerDay?: number
   /** Max estimated API USD per calendar day (0 = unlimited). Default 5. */
   usdPerDay?: number
+  /** Weight of cache-read input tokens in the token budgets. Default 0.1. */
+  cachedWeight?: number
+  /** Weight of cache-write input tokens. Default 1. */
+  cacheWriteWeight?: number
+  /** From this share of any limit on, turns run lean (shorter context, fewer steps). Default 0.7; 1 = never. */
+  degradeAt?: number
+}
+
+/** Token counts the budget weighs. */
+export interface TokenCounts { inputTokens: number, outputTokens: number, cacheReadTokens?: number, cacheWriteTokens?: number }
+
+/** Budget tokens of a turn: uncached input and output at 1, cache reads and writes at their weights. Pure. */
+export function weighTokens (u: TokenCounts, cachedWeight = 0.1, cacheWriteWeight = 1): number {
+  const read = u.cacheReadTokens ?? 0
+  const write = u.cacheWriteTokens ?? 0
+  const fresh = Math.max(0, u.inputTokens - read - write)
+  return Math.round(fresh + read * cachedWeight + write * cacheWriteWeight + u.outputTokens)
 }
 
 interface Entry { at: number, tokens: number, usd: number }
@@ -26,6 +47,9 @@ export class Budget {
   usdPerHour: number
   tokensPerDay: number
   usdPerDay: number
+  cachedWeight: number
+  cacheWriteWeight: number
+  degradeAt: number
   private entries: Entry[] = []
   private readonly now: () => number
   private readonly today: () => UsageTotals | undefined
@@ -37,6 +61,9 @@ export class Budget {
     if (opts.usdPerHour !== undefined) this.usdPerHour = opts.usdPerHour
     if (opts.tokensPerDay !== undefined) this.tokensPerDay = opts.tokensPerDay
     if (opts.usdPerDay !== undefined) this.usdPerDay = opts.usdPerDay
+    if (opts.cachedWeight !== undefined) this.cachedWeight = opts.cachedWeight
+    if (opts.cacheWriteWeight !== undefined) this.cacheWriteWeight = opts.cacheWriteWeight
+    if (opts.degradeAt !== undefined) this.degradeAt = opts.degradeAt
   }
 
   constructor (opts: BudgetOptions = {}, deps: { now?: () => number, today?: () => UsageTotals | undefined } = {}) {
@@ -45,6 +72,9 @@ export class Budget {
     this.usdPerHour = opts.usdPerHour ?? 1
     this.tokensPerDay = opts.tokensPerDay ?? 0
     this.usdPerDay = opts.usdPerDay ?? 5
+    this.cachedWeight = opts.cachedWeight ?? 0.1
+    this.cacheWriteWeight = opts.cacheWriteWeight ?? 1
+    this.degradeAt = opts.degradeAt ?? 0.7
     this.now = deps.now ?? Date.now
     this.today = deps.today ?? (() => undefined)
   }
@@ -62,20 +92,46 @@ export class Budget {
     if (this.usdPerHour > 0 && h.usd >= this.usdPerHour) return `cost budget used ($${h.usd.toFixed(3)}/$${this.usdPerHour} this hour)`
     const d = this.today()
     if (d) {
-      const tokens = d.inputTokens + d.outputTokens
+      const tokens = this.weigh(d)
       if (this.tokensPerDay > 0 && tokens >= this.tokensPerDay) return `daily token budget used (${tokens}/${this.tokensPerDay})`
       if (this.usdPerDay > 0 && d.costUsd >= this.usdPerDay) return `daily cost budget used ($${d.costUsd.toFixed(3)}/$${this.usdPerDay})`
     }
     return null
   }
 
+  /** Budget tokens of some usage (weighted, see weighTokens). */
+  weigh (u: TokenCounts): number {
+    return weighTokens(u, this.cachedWeight, this.cacheWriteWeight)
+  }
+
   /** Records one finished (or failed) turn. */
-  record (u?: Pick<TurnUsage, 'inputTokens' | 'outputTokens' | 'costUsd'>): void {
+  record (u?: Pick<TurnUsage, 'inputTokens' | 'outputTokens' | 'costUsd'> & Partial<Pick<TurnUsage, 'cacheReadTokens' | 'cacheWriteTokens'>>): void {
     this.entries.push({
       at: this.now(),
-      tokens: u ? u.inputTokens + u.outputTokens : 0,
+      tokens: u ? this.weigh(u) : 0,
       usd: u?.costUsd ?? 0
     })
+  }
+
+  /** The largest share of any limit used so far (0 = nothing, 1 = a limit is reached). */
+  pressure (): number {
+    const h = this.hour()
+    const shares = [
+      this.turnsPerHour > 0 ? h.turns / this.turnsPerHour : 0,
+      this.tokensPerHour > 0 ? h.tokens / this.tokensPerHour : 0,
+      this.usdPerHour > 0 ? h.usd / this.usdPerHour : 0
+    ]
+    const d = this.today()
+    if (d) {
+      if (this.tokensPerDay > 0) shares.push(this.weigh(d) / this.tokensPerDay)
+      if (this.usdPerDay > 0) shares.push(d.costUsd / this.usdPerDay)
+    }
+    return Math.max(0, ...shares)
+  }
+
+  /** True when turns should run lean (pressure at or above degradeAt). */
+  get lean (): boolean {
+    return this.degradeAt < 1 && this.pressure() >= this.degradeAt
   }
 
   /** Usage in the last hour. */

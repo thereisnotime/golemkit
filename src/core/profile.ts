@@ -54,7 +54,24 @@ export const LlmProfileSchema = z.object({
     idleMaxMs: z.number().optional(),
     budgetReserve: z.number().min(0).max(1).optional(),
     ownerWaitMin: z.number().min(0).max(1440).optional().describe('minutes to wait for an owner answer before going on alone (0 = forever)')
-  }).optional().describe('persistent goals and continuation guardrails')
+  }).optional().describe('persistent goals and continuation guardrails'),
+  tools: z.object({
+    mode: z.enum(['core', 'all']).optional().describe('core (default): a small tool set plus find_tool/run_tool; all: every action schema on every request'),
+    core: z.array(z.string()).optional().describe('actions listed directly (replaces the default core set)'),
+    addCore: z.array(z.string()).optional().describe('actions added to the default core set'),
+    hideBuiltins: z.array(z.string()).optional(),
+    maxDescriptionChars: z.number().int().min(40).optional(),
+    maxParamDescriptionChars: z.number().int().min(20).optional(),
+    hints: z.number().int().min(0).max(20).optional().describe('matching tool signatures suggested per turn')
+  }).optional().describe('which tools the model sees per request (src/llm/toolset.ts)'),
+  window: z.object({
+    historyTokens: z.number().int().min(0).optional().describe('recent chat/events per turn, estimated tokens'),
+    leanHistoryTokens: z.number().int().min(0).optional(),
+    observationChars: z.number().int().min(200).optional(),
+    summaryLines: z.number().int().min(0).optional(),
+    leanMaxTurns: z.number().int().min(1).optional(),
+    leanMaxToolCalls: z.number().int().min(1).optional()
+  }).optional().describe('history and snapshot window per turn')
 }).passthrough()
 
 /** One intents pipeline layer (docs/guide/intents.md). */

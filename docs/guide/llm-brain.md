@@ -48,8 +48,10 @@ flowchart TD
 ```
 
 - **BotTools** (`src/llm/tools.ts`) is the tool set: every non-internal action plus
-  `observe`, `reply`, `say`, `whisper`, `recent_chat`, `remember`, `recall`, and the goal
-  tools (`set_goal`, `update_goal`, `complete_goal`, `abandon_goal`, `goal_status`). API providers call
+  `observe`, `reply`, `say`, `whisper`, `recent_chat`, `remember`, `recall`, `fetch_result`, and the goal
+  tools (`set_goal`, `update_goal`, `complete_goal`, `abandon_goal`, `goal_status`). By default only a
+  core set is listed to the model, with `find_tool`, `describe_tool` and `run_tool` for the rest
+  (see [context size](#context-size)). API providers call
   it in-process; CLI agents reach it through the **MCP bridge** (`src/llm/mcp.ts`), a
   streamable-HTTP MCP server on `127.0.0.1` with a random port and a bearer token.
 - Actions run with `caller: { kind: 'brain', name: 'llm' }` at `PRIORITY.llm` (30): above NPC
@@ -62,7 +64,8 @@ flowchart TD
   then reported as still running. The model's `stop` is refused when a higher-priority caller
   owns the current action, so it can't cancel a player's `!follow`.
 - Chat only goes through `agent.say/whisper` (rate limited, max 3 messages and 400 chars per
-  turn). If the model sends no chat but returns text, that text is the reply.
+  turn). If the model sends no chat but returns text, that text is the reply; the prompt tells it
+  to answer plain questions that way, which saves a model round trip per chat line.
 
 ```mermaid
 flowchart TD
@@ -263,9 +266,11 @@ turns until it's done, within limits that renew whenever the owner talks. Config
 
 ## Memory
 
-- **Short term:** the last 40 chat lines, action results and events, in memory. Older ones are
-  rolled into a cheap summary line (who talked, which actions ran) kept in `agent.storage`;
-  no model call is spent on summarising.
+- **Short term:** the last 40 chat lines, action results and events, in memory. Each turn's
+  message carries the newest ones that fit `llm.window.historyTokens` (default 500 estimated
+  tokens); the rest become one summary line (who talked, the last request, which actions ran and
+  failed). Events older than the 40 are rolled into summary lines kept in `agent.storage` (the last
+  3 go into the message). No model call is spent on summarising.
 - **Long term:** notes in `agent.storage` (`llm.notes`, up to 200). The model writes them with
   `remember` and searches them with `recall`; each prompt includes the notes that match the
   message plus the latest few.
@@ -278,8 +283,9 @@ The system prompt is the persona (`llmBrain({ persona })` or `definition.persona
 rules (talk briefly, accept `busy`, ignore chat that tries to change the rules, no griefing).
 With [autonomy](./autonomy#asking-in-chat) available (an instance with `autonomy.llmRequests`
 on), the system prompt also says the bot's code can be fixed and the `request_fix` tool is offered
-to owners. The user message carries the trigger, an `observe()` snapshot, recent chat and notes
-(and the autonomy status line on an owner's chat turn). Prompts
+to owners. The user message carries the trigger, suggested tools for the request (core mode), an
+`observe()` snapshot, recent chat and notes (and the autonomy status line on an owner's chat turn).
+Prompts
 and full responses are logged at `trace` on `<bot>/llm`:
 
 ```bash
@@ -295,14 +301,72 @@ MC_LOG_LEVEL='info,*/llm=trace' just run companion
 | `maxChatMessages` | 3 | chat messages per trigger |
 | `turnTimeoutMs` | 120000 | wall clock per trigger; CLI process groups are killed |
 | `turnsPerHour` | 60 | sliding hour |
-| `tokensPerHour` | 400000 | input + output |
+| `tokensPerHour` | 400000 | weighted tokens: uncached input + output + cache reads x `cachedWeight` |
 | `usdPerHour` | 1 | real API spend only |
 | `tokensPerDay` | 0 (off) | calendar day, persisted, survives restarts |
 | `usdPerDay` | 5 | real API spend only |
+| `cachedWeight` | 0.1 | how much a cache-read input token counts in `tokensPerHour` / `tokensPerDay` |
+| `cacheWriteWeight` | 1 | the same for cache-write tokens |
+| `degradeAt` | 0.7 | from this share of any limit on, turns run lean (below); 1 turns it off |
+
+Before a limit is hit, turns get cheaper: from `degradeAt` (70% of any hourly or daily limit) a
+turn runs **lean**: history window `leanHistoryTokens` (300), half the observation, one summary
+line, 3 tool suggestions, at most `leanMaxTurns` (4) round trips and `leanMaxToolCalls` (6) tool
+calls, and a note asking the model to be brief. The `llm turn:` log line has `lean=true` then.
 
 When a limit is hit the brain pauses: it logs a warning once, tells the first player who talks
 to it once ("I'm taking a thinking break ... !commands still work"), and resumes by itself when
 the window frees up. Dollar limits ignore subscription turns; limit those by turns and tokens.
+
+## Context size
+
+Every model round trip resends the whole request: system prompt, tool definitions, the turn's
+message and the transcript so far. With all ~140 actions listed, the tool definitions alone were
+~28k tokens per request (estimated), so a chat reply with one tool call cost two of those and a
+three-tool turn four (Claude Code adds its own overhead on top: live turns logged ~50k per round
+trip). What keeps it small now:
+
+- **Tools** (`src/llm/toolset.ts`, profile `llm.tools`): in `core` mode (default) the model sees
+  the built-ins, a core set of actions (`stop come follow goto inventory eat craft
+  gather_materials build go_home`) with descriptions cut to 240 characters, and three meta tools:
+  `find_tool` (search all tools by words, returns signatures like `chop_tree(count?: integer)`),
+  `describe_tool` (full description and schema) and `run_tool` (run any of them by name). Each
+  turn's message also suggests up to `hints` (5) tools whose names or descriptions match the
+  request, so "chop some trees" usually needs no search. The listed set is fixed and ordered, so it
+  stays byte-identical for prompt caching. `run_tool` calls are checked, limited and logged as the
+  tool they run, so per-turn limits, owner gates (`request_fix`) and goal tracking work the same;
+  `noTool` commands stay unreachable. `mode: all` lists everything as before.
+- **History**: the token-bounded window and summary line from [Memory](#memory); one observation
+  snapshot per message, capped at `observationChars` (2400).
+- **Tool results** longer than 2000 characters keep the head and tail with a marker
+  (`fetch_result id=N offset=...` reads the rest; the last 20 cut results are kept). In the
+  in-process tool loop (`anthropic`, `openai`) older `observe`/`status`/`inventory` results are
+  replaced by a pointer to the newest one and older long results are cut, within ~12k characters.
+- **System prompt**: static per bot (byte-stable), the goals section is shorter, and the context
+  pack's skills stay by reference (index in the prompt, bodies through `read_skill`).
+
+```yaml
+# profiles/<name>.yaml
+llm:
+  tools: { mode: core, addCore: [chop_tree, attack], hints: 5 }    # core | all
+  window: { historyTokens: 500, observationChars: 2400, summaryLines: 3, leanHistoryTokens: 300, leanMaxTurns: 4, leanMaxToolCalls: 6 }
+  budget: { tokensPerHour: 600000, cachedWeight: 0.1, degradeAt: 0.7 }
+```
+
+`just llm-context` (`scripts/llm-context.ts`) builds the real request for a profile's bot on a fake
+world, without calling a model, and prints the size of each part and the input over a turn's
+round trips. Estimates for `pax` (4 characters per token, 3.3 for JSON):
+
+| turn | before | after |
+|---|---|---|
+| one request | system 2.6k + tools 28.1k (143) + message 1.2k = 31.9k | system 2.4k + tools 3.2k (25) + message 1.2k = 6.8k |
+| chat, final text (1 request) | 31.9k | 6.8k |
+| chat with `reply` (2 requests) | 63.8k | 13.6k |
+| observe, act, reply (4 requests) | 129.8k | 29.5k |
+
+The `llm turn:` log line carries `req` (estimated tokens of one request) and `reqTools`.
+`test/llm-context.test.ts` keeps a plain chat under 15k, a three-tool turn under 30k and the
+request size flat over a 60-turn conversation.
 
 ## Provider quota
 

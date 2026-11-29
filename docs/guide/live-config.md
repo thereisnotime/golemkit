@@ -434,6 +434,9 @@ can't change their own.
 | `llm.aliases` | list | other names it answers to (`pax,p`) |
 | `llm.budget.turnsPerHour` / `tokensPerHour` / `tokensPerDay` | number | LLM budgets |
 | `llm.budget.maxToolCalls` | number | tool calls per turn |
+| `llm.budget.cachedWeight` / `degradeAt` | 0-1 | weight of cache-read tokens in the budgets; share of a limit from which turns run lean |
+| `llm.tools.mode` / `llm.tools.hints` | core / all, number | tools listed per request (core set + find_tool/run_tool, or everything); suggested tools per turn |
+| `llm.window.historyTokens` | number | recent chat and events per turn ([context size](./llm-brain#context-size)) |
 | `llm.goals.maxTurns` / `timeoutMin` | number | how long goals run on their own |
 | `llm.goals.ownerWaitMin` | minutes | after asking the owner, go on alone if no answer (0 = wait forever; default 15) |
 | `intents.mode` | fallback / first / off | [plain-language commands](/guide/intents) without the LLM: only while it's down, simple requests always, or never (see [plain-language commands](./intents)) |

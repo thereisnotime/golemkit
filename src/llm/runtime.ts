@@ -16,6 +16,8 @@ import { UsageTracker, fmtTurn, fmtCost, fmtSummary, turnUsage, type TurnUsage, 
 import { autonomyHostOf, registerAutonomyTools, type AutonomyHost } from './autonomy.ts'
 import { GoalStore, registerGoalTools, continuationDecision, idleDelay, failureSignature, type GoalOptions } from './goals.ts'
 import type { GoalTriggerReason } from './prompt.ts'
+import { summarizeEvents, windowEvents } from './contextWindow.ts'
+import { breakdown } from './requestSize.ts'
 
 export type RuntimeAgent = ToolAgent & Pick<Agent, 'isOwner' | 'storage' | 'definition'>
 
@@ -63,6 +65,21 @@ export interface LimitOptions extends BudgetOptions {
   queueSize?: number
 }
 
+/** How much history and world state goes into each turn's message (profile: llm.window). */
+export interface WindowOptions {
+  /** Recent chat/events in the message, by estimated tokens; older ones become one summary line. Default 500. */
+  historyTokens?: number
+  /** Same while the budget is under pressure (lean turns). Default 300. */
+  leanHistoryTokens?: number
+  /** Cap on the observation snapshot, characters. Default 2400 (lean: half). */
+  observationChars?: number
+  /** Rolled-up summary lines from earlier sessions kept in the message. Default 3 (lean: 1). */
+  summaryLines?: number
+  /** Lean turns: model round trips and tool calls are capped at these. Defaults 4 and 6. */
+  leanMaxTurns?: number
+  leanMaxToolCalls?: number
+}
+
 export interface RuntimeOptions {
   provider: LlmProvider
   /** Scraped after each turn; the counters that changed go into the turn's usage (journal). */
@@ -95,6 +112,8 @@ export interface RuntimeOptions {
   goals?: GoalOptions
   /** Autonomy mode for request_fix and the prompt (llm/autonomy.ts). Default: agent.autonomy when autonomy.llmRequests is on. */
   autonomy?: () => AutonomyHost | null
+  /** History and snapshot window per turn. Profile: llm.window. */
+  window?: WindowOptions
 }
 
 export interface TurnReport {
@@ -185,6 +204,8 @@ export class LlmRuntime {
     const lim = this.limits as Record<string, number>
     for (const k of ['maxTurns', 'maxToolCalls', 'maxChatMessages', 'turnTimeoutMs']) if (typeof b[k] === 'number') lim[k] = b[k]
     this.goals.configure(s.goals ?? {})
+    if (s.tools && typeof s.tools === 'object') this.tools.configureSelection(s.tools)
+    if (s.window && typeof s.window === 'object') (this.opts as any).window = { ...(this.opts.window ?? {}), ...s.window }
     this.log.info('settings applied live', { listen: triggers.listen, immersive: this.opts.immersive })
   }
 
@@ -196,7 +217,8 @@ export class LlmRuntime {
       rules: this.opts.rules,
       context: this.opts.context?.(),
       goals: true,
-      autonomy: this.autonomyHost() !== null
+      autonomy: this.autonomyHost() !== null,
+      toolDiscovery: this.tools.coreMode
     })
   }
 
@@ -622,18 +644,29 @@ export class LlmRuntime {
     // With a context pack, MEMORY.md is in the system prompt; only add notes if it was cut short there.
     const memoryInPrompt = !!this.opts.context?.()?.memoryInPrompt
     const notes = memoryInPrompt ? [] : [...new Set([...this.memory.recall(query, 5), ...this.memory.recall(undefined, 3)])]
-    const spent = this.budget.hour()
+    // Near a budget limit: a shorter message and fewer steps before refusing outright.
+    const lean = this.budget.lean
+    const w = this.opts.window ?? {}
+    const { kept, dropped } = windowEvents(this.memory.recent(), lean ? (w.leanHistoryTokens ?? 300) : (w.historyTokens ?? 500))
+    const rolled = this.memory.summary.split('\n').filter(Boolean).slice(-(lean ? 1 : (w.summaryLines ?? 3)))
+    const summary = [...rolled, summarizeEvents(dropped)].filter(Boolean).join('\n')
+    const observationChars = w.observationChars ?? 2400
     const userMessage = buildUserMessage({
       trigger,
       observation: this.agent.observe(),
-      recent: this.memory.recent(20),
-      summary: this.memory.summary,
+      recent: kept,
+      summary: summary || undefined,
       notes,
       goal: this.goals.fmtPrompt(),
       history: this.goals.fmtHistory(),
       autonomy: chat && this.agent.isOwner(chat.from) ? this.autonomyHost()?.llmStatus() : undefined,
-      budgetNote: this.budget.turnsPerHour > 0 && spent.turns > this.budget.turnsPerHour * 0.8 ? 'Running low on thinking budget this hour: be brief, few tool calls.' : undefined
+      toolHints: this.tools.hintsFor(query, lean ? Math.min(3, this.tools.selection.hints ?? 5) : undefined),
+      observationChars: lean ? Math.floor(observationChars / 2) : observationChars,
+      budgetNote: lean ? 'Running low on thinking budget this hour: answer briefly, use as few tool calls as you can.' : undefined
     })
+    const maxTurns = lean ? Math.min(this.limits.maxTurns, w.leanMaxTurns ?? 4) : this.limits.maxTurns
+    const maxToolCalls = lean ? Math.min(this.limits.maxToolCalls, w.leanMaxToolCalls ?? 6) : this.limits.maxToolCalls
+    if (lean) this.log.debug('lean turn: budget under pressure', { pressure: Math.round(this.budget.pressure() * 100) / 100 })
     const player = chat?.from ?? (trigger.kind === 'event' || trigger.kind === 'goal' ? trigger.player : undefined)
     const goalNow = this.goals.active
     const replyTo = chat
@@ -643,13 +676,14 @@ export class LlmRuntime {
       player,
       ...(chat ? { speaker: chat.from } : {}),
       replyTo,
-      maxToolCalls: this.limits.maxToolCalls,
+      maxToolCalls,
       maxChatMessages: this.limits.maxChatMessages
     })
     const controller = new AbortController()
     this.current = controller
     const started = Date.now()
     this.log.trace('prompt', { system, user: userMessage })
+    const size = breakdown({ system, userMessage, tools: this.tools.list() })
     let result: TurnResult | undefined
     let error: string | undefined
     try {
@@ -661,7 +695,7 @@ export class LlmRuntime {
             userMessage,
             tools: this.tools,
             mcp: this.bridge ? { url: this.bridge.url, token: this.bridge.token, serverName: 'minecraft' } : undefined,
-            maxTurns: this.limits.maxTurns,
+            maxTurns,
             timeoutMs: this.limits.turnTimeoutMs,
             signal: controller.signal
           })
@@ -741,6 +775,10 @@ export class LlmRuntime {
       trigger: describe(trigger),
       calls: calls.map(c => `${c.name}${c.ok ? '' : '!'}`).join(' ') || undefined,
       detail: result?.detail,
+      // Estimated size of one request (system + tools + message); providers resend it every round trip.
+      req: size.total,
+      reqTools: size.tools.tokens,
+      lean: lean || undefined,
       ok: !error
     })
     return { trigger, result, usage, error, calls }

@@ -202,7 +202,8 @@ actions: [observe, goto, chop_tree, craft, inventory]
 `skills/<name>/SKILL.md` or `skills/<name>.md`. Only `- name: description` lines go into the
 prompt (about 15-25 tokens per skill). The model gets two tools:
 
-- `list_skills`: the index again.
+- `list_skills`: the index again (not listed in the default `core` tool mode, since the index is
+  already in the prompt; reachable through `run_tool`).
 - `read_skill(name)`: the full body (capped at 6000 characters).
 
 Both count toward the per-turn tool limit. `actions:` in the frontmatter is checked against

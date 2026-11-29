@@ -4,6 +4,7 @@
 import { resolveProxy } from './proc.ts'
 // The SDK is loaded on the first turn, not at startup: a bot that never calls the API doesn't pay its memory.
 import type Anthropic from '@anthropic-ai/sdk'
+import { compactTranscript } from '../contextWindow.ts'
 import { ProviderError, type LlmProvider, type TurnInput, type TurnResult, type Usage } from '../types.ts'
 
 export interface AnthropicProviderOptions {
@@ -76,6 +77,7 @@ export class AnthropicProvider implements LlmProvider {
     const deadline = Date.now() + turn.timeoutMs
     let text = ''
     let stop = ''
+    const sent: { name: string, text: string, block: Anthropic.Beta.BetaToolResultBlockParam }[] = []
 
     for (let i = 0; i < turn.maxTurns; i++) {
       const remaining = deadline - Date.now()
@@ -110,9 +112,13 @@ export class AnthropicProvider implements LlmProvider {
         if (block.type !== 'tool_use') continue
         // Tool calls run one at a time: the bot has one body, parallel moves would preempt each other.
         const r = await turn.tools.call(block.name, block.input)
-        results.push({ type: 'tool_result', tool_use_id: block.id, content: r.text, is_error: !r.ok })
+        const entry: Anthropic.Beta.BetaToolResultBlockParam = { type: 'tool_result', tool_use_id: block.id, content: r.text, is_error: !r.ok }
+        results.push(entry)
+        sent.push({ name: block.name, text: r.text, block: entry })
       }
       messages.push({ role: 'user', content: results })
+      // Keep the transcript bounded: older snapshots and long old results shrink (from the originals).
+      compactTranscript(sent).forEach((text, k) => { sent[k]!.block.content = text })
       if (i === turn.maxTurns - 1) stop = 'max_turns'
     }
     return { text, usage, detail: stop }

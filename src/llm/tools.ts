@@ -8,6 +8,8 @@ import { PRIORITY, type Agent, type ActionResult, type Caller, type Logger } fro
 import type { Memory } from './memory.ts'
 import { fmtEvent } from './memory.ts'
 import type { ToolCallRecord, ToolHost, ToolSpec } from './types.ts'
+import { truncateResult } from './contextWindow.ts'
+import { fmtToolLine, searchTools, selectTools, signature, type ToolSelectionOptions } from './toolset.ts'
 
 /** The parts of Agent the tools need (lets tests use a fake). */
 export type ToolAgent = Pick<Agent, 'username' | 'actionCatalog' | 'act' | 'observe' | 'say' | 'whisper' | 'currentAction' | 'log'>
@@ -44,6 +46,10 @@ export interface BotToolsOptions {
   allowOutsideTurn?: boolean
   /** Extra built-in tools (e.g. list_skills / read_skill from a context pack). */
   extra?: ExtraTool[]
+  /** Which tools are listed to the model (toolset.ts). Default: core set + find_tool/describe_tool/run_tool. Profile: llm.tools. */
+  selection?: ToolSelectionOptions
+  /** Tool results longer than this are cut (head and tail kept, the rest readable with fetch_result). Default 2000. */
+  maxResultChars?: number
 }
 
 /** A tool added from outside (context pack skills): JSON-schema'd via zod, plain-text result. */
@@ -62,12 +68,21 @@ interface Builtin {
   run (args: any, scope: TurnScope): Promise<{ ok: boolean, text: string }> | { ok: boolean, text: string }
 }
 
-const MAX_RESULT_CHARS = 4000
+/** Tools whose results are already bounded reading aids: cut only at this size. */
+const READER_TOOLS = new Set(['fetch_result', 'describe_tool', 'read_skill', 'find_tool'])
+const READER_MAX_CHARS = 6000
+/** Full texts of cut results kept for fetch_result. */
+const KEPT_RESULTS = 20
 
 export class BotTools implements ToolHost {
   readonly agent: ToolAgent
   readonly memory: Memory
-  private readonly opts: Required<Omit<BotToolsOptions, 'exclude' | 'log' | 'allowOutsideTurn' | 'extra'>> & { exclude: string[] }
+  private readonly opts: Required<Omit<BotToolsOptions, 'exclude' | 'log' | 'allowOutsideTurn' | 'extra' | 'selection' | 'maxResultChars'>> & { exclude: string[], maxResultChars: number }
+  /** Tool listing (toolset.ts); live-updatable with configureSelection. */
+  selection: ToolSelectionOptions
+  private readonly meta = new Map<string, Builtin>()
+  private readonly kept = new Map<number, string>()
+  private nextResultId = 1
   private readonly external: TurnScope | null
   private readonly log: Logger
   private readonly builtins = new Map<string, Builtin>()
@@ -82,10 +97,13 @@ export class BotTools implements ToolHost {
       startGraceMs: opts.startGraceMs ?? 1500,
       maxChatChars: opts.maxChatChars ?? 400,
       exclude: opts.exclude ?? ['llm_usage', 'goal', 'goal_cancel'],
-      priority: opts.priority ?? PRIORITY.llm
+      priority: opts.priority ?? PRIORITY.llm,
+      maxResultChars: opts.maxResultChars ?? 2000
     }
+    this.selection = { ...opts.selection }
     this.external = opts.allowOutsideTurn ? { maxToolCalls: Infinity, maxChatMessages: Infinity, calls: [], chatCount: 0 } : null
     this.defineBuiltins()
+    this.defineMeta()
     for (const t of opts.extra ?? []) this.addTool(t)
   }
 
@@ -116,7 +134,12 @@ export class BotTools implements ToolHost {
 
   list (): ToolSpec[] {
     const builtinSpecs = [...this.builtins.values()].filter(b => b.available?.() ?? true).map(b => b.spec)
-    const actions = this.agent.actionCatalog()
+    return selectTools(builtinSpecs, this.actionSpecs(), [...this.meta.values()].map(m => m.spec), this.selection)
+  }
+
+  /** Every catalog action the model may use, as tool specs (listed or not). */
+  actionSpecs (): ToolSpec[] {
+    return this.agent.actionCatalog()
       .filter(a => !this.builtins.has(a.name) && !this.opts.exclude.includes(a.name))
       .map(a => ({
         name: a.name,
@@ -125,13 +148,46 @@ export class BotTools implements ToolHost {
           : a.description,
         inputSchema: cleanSchema(a.inputSchema)
       }))
-    return [...builtinSpecs, ...actions]
+  }
+
+  /** Everything callable (built-ins, also unlisted ones, and actions), for find_tool and describe_tool. */
+  private callable (): ToolSpec[] {
+    return [...[...this.builtins.values()].filter(b => b.available?.() ?? true).map(b => b.spec), ...this.actionSpecs()]
+  }
+
+  /** True when tools beyond the listed ones are reached through run_tool (core mode). */
+  get coreMode (): boolean {
+    return (this.selection.mode ?? 'core') === 'core'
+  }
+
+  /**
+   * Signatures of unlisted tools that match a request, for the turn's user message, so the
+   * model can call them with run_tool without a find_tool round trip. Empty in 'all' mode.
+   */
+  hintsFor (text: string, n = this.selection.hints ?? 5): string[] {
+    if (!this.coreMode || n <= 0 || !text.trim()) return []
+    const listed = new Set(this.list().map(t => t.name))
+    // Only confident matches (a word in the tool's name, or several in its description): no noise for small talk.
+    return searchTools(this.callable().filter(t => !listed.has(t.name)), text, n, 2).map(t => fmtToolLine(t, 90))
+  }
+
+  /** Live update of the tool listing (profile llm.tools via config). */
+  configureSelection (s: ToolSelectionOptions): void {
+    this.selection = { ...this.selection, ...s }
   }
 
   async call (name: string, args: unknown): Promise<{ ok: boolean, text: string }> {
     const scope = this.scope ?? this.external
     if (!scope) return { ok: false, text: 'no active turn; tool calls are only accepted while the bot is thinking' }
     if (scope === this.external && scope.calls.length > 100) scope.calls.splice(0, 50)
+    // run_tool is a wrapper: the call is checked, limited and recorded as the tool it runs.
+    if (name === 'run_tool') {
+      const a = (args ?? {}) as { name?: unknown, args?: unknown }
+      if (typeof a.name !== 'string' || !a.name) return { ok: false, text: 'run_tool needs name (a tool from find_tool) and args' }
+      if (a.name === 'run_tool' || this.meta.has(a.name)) return { ok: false, text: `call ${a.name} directly, not through run_tool` }
+      name = a.name
+      args = a.args ?? {}
+    }
     const started = Date.now()
     let out: { ok: boolean, text: string }
     if (scope.calls.length >= scope.maxToolCalls) {
@@ -143,14 +199,25 @@ export class BotTools implements ToolHost {
         out = { ok: false, text: `error: ${(e as Error).message}` }
       }
     }
-    if (out.text.length > MAX_RESULT_CHARS) out = { ok: out.ok, text: out.text.slice(0, MAX_RESULT_CHARS) + ' ...(truncated)' }
+    const full = out.text
+    out = { ok: out.ok, text: this.bound(name, full) }
     scope.calls.push({ name, args, ok: out.ok, result: out.text, ms: Date.now() - started })
-    this.log.debug(`${name} -> ${out.ok ? 'ok' : 'fail'}`, { tool: name, args, ok: out.ok, ms: Date.now() - started, result: out.text.slice(0, 160) })
+    this.log.debug(`${name} -> ${out.ok ? 'ok' : 'fail'}`, { tool: name, args, ok: out.ok, ms: Date.now() - started, result: full.slice(0, 160) })
     return out
   }
 
+  /** Cuts a long result to head and tail, keeping the full text for fetch_result. */
+  private bound (name: string, text: string): string {
+    if (READER_TOOLS.has(name)) return text.length > READER_MAX_CHARS ? truncateResult(text, READER_MAX_CHARS) : text
+    if (text.length <= this.opts.maxResultChars) return text
+    const id = this.nextResultId++
+    this.kept.set(id, text)
+    if (this.kept.size > KEPT_RESULTS) this.kept.delete(this.kept.keys().next().value!)
+    return truncateResult(text, this.opts.maxResultChars, id)
+  }
+
   private async dispatch (name: string, args: unknown, scope: TurnScope): Promise<{ ok: boolean, text: string }> {
-    const builtin = this.builtins.get(name)
+    const builtin = this.builtins.get(name) ?? this.meta.get(name)
     if (builtin && !(builtin.available?.() ?? true)) return { ok: false, text: `${name} is not available right now` }
     if (builtin) {
       const parsed = builtin.schema.safeParse(args)
@@ -235,6 +302,42 @@ export class BotTools implements ToolHost {
       const notes = this.memory.recall(query)
       return { ok: true, text: notes.length ? notes.map(n => `- ${n.about ? `[${n.about}] ` : ''}${n.text}`).join('\n') : '(no matching notes)' }
     })
+    add('fetch_result', 'Read more of a tool result that was cut ("fetch_result id=N").', z.object({
+      id: z.number().int().min(1),
+      offset: z.number().int().min(0).default(0)
+    }), ({ id, offset }) => {
+      const full = this.kept.get(id)
+      if (full === undefined) return { ok: false, text: `no kept result ${id} (only the last ${KEPT_RESULTS} cut results are kept)` }
+      const part = full.slice(offset, offset + 4000)
+      const rest = full.length - offset - part.length
+      return { ok: true, text: part + (rest > 0 ? `\n...[${rest} more chars; fetch_result id=${id} offset=${offset + part.length}]` : '') }
+    })
+  }
+
+  /** find_tool / describe_tool / run_tool: listed only in core mode, so the model reaches the whole catalog. */
+  private defineMeta (): void {
+    const add = (name: string, description: string, schema: z.ZodObject, run: Builtin['run']) => {
+      this.meta.set(name, { spec: { name, description, inputSchema: cleanSchema(z.toJSONSchema(schema, { io: 'input' }) as Record<string, unknown>) }, schema, run })
+    }
+    add('find_tool', 'Search all your other tools (actions not listed here) by words, e.g. "farm wheat", "chest", "torch", "blueprint". Returns signatures; call one with run_tool. Without a query: all tool names.', z.object({
+      query: z.string().optional().describe('what you want to do, a few words')
+    }), ({ query }) => {
+      const listed = new Set(this.list().map(t => t.name))
+      const all = this.callable()
+      if (!query?.trim()) return { ok: true, text: `Tools (call unlisted ones with run_tool): ${all.filter(t => !listed.has(t.name)).map(t => t.name).join(', ')}` }
+      const hits = searchTools(all, query, 10)
+      if (!hits.length) return { ok: true, text: 'no matching tool; try other words, or find_tool without a query for all names' }
+      return { ok: true, text: hits.map(t => `${listed.has(t.name) ? '' : '[run_tool] '}${fmtToolLine(t, 160)}`).join('\n') }
+    })
+    add('describe_tool', 'Full description and parameter schema of one tool, when its find_tool line is not enough.', z.object({ name: z.string().min(1) }), ({ name }) => {
+      const t = this.callable().find(x => x.name === name)
+      if (!t) return { ok: false, text: `unknown tool "${name}"` }
+      return { ok: true, text: `${signature(t)}\n${t.description}\nschema: ${JSON.stringify(t.inputSchema)}` }
+    })
+    add('run_tool', 'Run any tool by name with its parameters (tools found with find_tool or suggested in the message).', z.object({
+      name: z.string().min(1),
+      args: z.record(z.string(), z.unknown()).optional().describe('the tool\'s parameters')
+    }), () => ({ ok: false, text: 'run_tool is handled by the tool host' }))
   }
 
   private chat (scope: TurnScope, to: string | undefined, msg: string): { ok: boolean, text: string } {

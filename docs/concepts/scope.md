@@ -47,7 +47,7 @@ are done: the Minecraft side moved into `src/adapters/minecraft-java` (see
 | `src/core/` (top level) | 26 | 0 | 0 | core | Agent lifecycle, action lock, chat queue, storage, toggles, danger zones, logging, fleets, [profiles](/guide/profiles), the trip planner (`trip.ts`), the needs, idle and site settings and the site book (`needs.ts`, `sites.ts`), and `adapter.ts` (the GameAdapter interface and capabilities). `index.ts` still re-exports the Minecraft helpers (`goto`, `goals`, `isHostile`, ...) so [variants](/concepts/variants-profiles) and scripts keep their imports. |
 | `src/core/journal/` | 14 | 0 | 0 | core | Storage, aggregation, rollups, queries and death reports (death message parsing, cause tracking); the capture of game events moved to the adapter. |
 | `src/adapters/minecraft-java/` | 46 | 28 | 32 | minecraft | `adapter.ts` (Mineflayer, pathfinder, session events), helpers, modded blocks, refusal watch, journal capture, getting air (`air.ts`), [reflexes](/concepts/world#reflexes), the behaviour library, the needs provider (`needs/`: urgencies, idle chores, site checks), the stock NPC behaviours, the [scene](/guide/scenes) actions, and the server platforms (`platforms/neoforge`, `vanilla`, `paper`). |
-| `src/llm/` (with `providers/`, `eval/`) | 26 | 0 | 0 | core | Providers, prompts, goals, autonomy requests, budgets, quota pause, pricing, usage, MCP bridge. The online check and the danger check go through the adapter. |
+| `src/llm/` (with `providers/`, `eval/`) | 29 | 0 | 0 | core | Providers, prompts, context size (tool selection, history window, request sizes), goals, autonomy requests, budgets, quota pause, pricing, usage, MCP bridge. The online check and the danger check go through the adapter. |
 | `src/context/` | 6 | 0 | 0 | core | [Context packs](/guide/context-pack), memory files, procedures and hooks are markdown and YAML. |
 | `src/brains/` (top level) | 4 | 0 | 0 | core | `command`, `llm`, `hooks` (game events through `agent.adapter`), `index`. Reflexes moved to the adapter. |
 | `src/brains/intents/` | 10 | 0 | 0 | mixed | The parser, layers, pipeline and slots are text processing; the pattern table names Minecraft actions and items. |
@@ -59,7 +59,7 @@ are done: the Minecraft side moved into `src/adapters/minecraft-java` (see
 | `src/cli.ts` | 1 | 0 | 0 | core | Argument parsing, run, fleet, list. |
 | `variants/` | 5 | 0 | 0 | minecraft | No direct imports, but every variant picks Minecraft skills, reflexes and settings. |
 | `profiles/` | YAML | | | mixed | The keys are generic (brains, LLM, listen modes); values name Minecraft items, blocks and behaviours. |
-| `scripts/` | 39 | 1 | 24 | mixed | Live tests and benchmarks (`guard-bench`, `pvp-bench`, `survival-bench`, `smoke-test`, `fight-test`, `air-test`, ...) drive a real bot on a Minecraft server (`pvp-bench` also imports `minecraft-protocol`); `gen-docs`, `parity`, `adapter-lint`, `scope-check` and `llm-*` are generic. |
+| `scripts/` | 44 | 1 | 27 | mixed | Live tests and benchmarks (`guard-bench`, `pvp-bench`, `survival-bench`, `smoke-test`, `fight-test`, `air-test`, ...) drive a real bot on a Minecraft server (`pvp-bench` also imports `minecraft-protocol`); `gen-docs`, `parity`, `adapter-lint`, `scope-check` and `llm-*` are generic. |
 | `blueprints/` | YAML | | | minecraft | Block palettes and [schematics](/guide/blueprints#import) imported from Minecraft formats. |
 
 Before the split (v0.1.0), 13 of 37 files in `src/core/` and 24 of 66 in `src/brains/`

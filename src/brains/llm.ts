@@ -12,7 +12,7 @@ import { sumBuckets, fmtTotals, type UsageBucket } from '../llm/usage.ts'
 import { createProvider } from '../llm/providers/index.ts'
 import { ProxyMetrics } from '../llm/proxyMetrics.ts'
 import { CAVEMAN_URL } from '../llm/providers/proc.ts'
-import { LlmRuntime, type LimitOptions, type RuntimeOptions, type TriggerOptions } from '../llm/runtime.ts'
+import { LlmRuntime, type LimitOptions, type RuntimeOptions, type TriggerOptions, type WindowOptions } from '../llm/runtime.ts'
 import type { LlmProvider } from '../llm/types.ts'
 import type { MemoryOptions } from '../llm/memory.ts'
 import type { BotToolsOptions } from '../llm/tools.ts'
@@ -45,6 +45,8 @@ export interface LlmBrainOptions {
   prices?: Record<string, Price>
   /** Persistent goals and continuation limits (maxTurns, timeoutMin, ...). Profile: llm.goals. */
   goals?: GoalOptions
+  /** History and snapshot window per turn (historyTokens, ...). Profile: llm.window. */
+  window?: WindowOptions
 }
 
 // Every agent with an llm brain, for llmRuntime() and the llm_usage action.
@@ -155,7 +157,9 @@ export const llmBrain = (opts: LlmBrainOptions = {}) => {
         triggers: { ...opts.triggers, ...(opts.tickMs !== undefined ? { tickMs: opts.tickMs } : {}), ...triggersFromProfile },
         limits: { ...opts.budget, ...(s.budget ?? {}) },
         memory: { ...opts.memory, ...(ctx?.pack.memory ? { store: ctx.pack.memory } : {}) },
-        tools: { exclude: ['llm_usage', 'context_status'], ...opts.tools, extra: [...extra, ...(opts.tools?.extra ?? [])] },
+        // Profile llm.tools: { mode: core | all, addCore, hints, ... } (src/llm/toolset.ts).
+        tools: { exclude: ['llm_usage', 'context_status'], ...opts.tools, extra: [...extra, ...(opts.tools?.extra ?? [])], selection: { ...opts.tools?.selection, ...(s.tools ?? {}) } },
+        window: { ...opts.window, ...(s.window ?? {}) },
         mcp: opts.mcp,
         replyWithFinalText: opts.replyWithFinalText,
         prices: opts.prices,
