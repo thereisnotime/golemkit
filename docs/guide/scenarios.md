@@ -148,8 +148,9 @@ category  pass  rate  mean time  damage  deaths  stuck  errors  baseline
 movement  5/8   63%   34.2 s     3.1     1       12 s   0       75% (-13%)
 ```
 
-Results go to `data/scenarios/<time>-<bot>/` (`results.json` per scenario, `scorecard.json`, bot
-data per scenario) and a summary line to `data/scenarios/results.jsonl`. Harness errors (a setup
+Results go to `data/scenarios/<time>-<bot>[-<category>]/` (`results.json` per scenario,
+`scorecard.json`, `bot.log`, bot data per scenario; `--log-level debug` puts the movement
+planner's plans and steps in `bot.log`) and a summary line to `data/scenarios/results.jsonl`. Harness errors (a setup
 command failed) are listed but left out of the pass rate.
 
 The baseline is a JSON file: `scripts/scenarios/baselines/<profile>.json` for an in-repo profile,
@@ -159,6 +160,10 @@ its pass rate falls more than `--max-drop` (default 0.2) below the baseline with
 `--min-runs` (2) runs on both sides; the runner then exits 1. Newly failing and newly passing
 scenario ids are listed. `--save-baseline` writes the run as the baseline (merged: categories not
 run keep their numbers).
+
+Several categories can run at once with a bot name each (`SCENARIO_BOT=ScnSafe
+SCENARIO_PARALLEL=1 just scenarios safety`); `SCENARIO_PARALLEL` skips the start-of-run cleanup of
+force-loaded chunks that would pull the ground from under the other runs.
 
 Exit codes: 0 fine, 1 regression, 2 usage, 3 no test server.
 

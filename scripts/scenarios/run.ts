@@ -3,7 +3,7 @@
 // a comparison with the stored baseline.
 //   node scripts/scenarios/run.ts [movement|safety|needs|all] [--runs N] [--seed S] [--bot pax|<instance-dir>]
 //        [--only <kind>] [--id <category/kind#seed>] [--baseline file] [--save-baseline] [--max-drop 0.2]
-//        [--gate] [--list]
+//        [--gate] [--list] [--log-level debug]
 // Exit: 0 fine, 1 a category regressed beyond --max-drop, 2 usage, 3 no test server.
 // --gate (the autonomy scenario gate): exit 1 on a regression; with no baseline yet, or a better
 // pass rate, the baseline file is written (in an instance repo it is committed with the change).
@@ -39,7 +39,8 @@ const { values, positionals } = parseArgs({
     'min-runs': { type: 'string', default: '2' },
     gate: { type: 'boolean' },
     list: { type: 'boolean' },
-    verbose: { type: 'boolean', short: 'v' }
+    verbose: { type: 'boolean', short: 'v' },
+    'log-level': { type: 'string' }
   }
 })
 
@@ -92,10 +93,11 @@ async function main (): Promise<number> {
     await rcon.command('forceload remove all')
     await rcon.command(`setworldspawn ${TESTSERVER.worldSpawn.x} ${TESTSERVER.worldSpawn.y} ${TESTSERVER.worldSpawn.z}`)
   }
-  configureLogging({ level: values.verbose ? 'info' : 'warn' })
   const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19)
-  const outDir = join(ROOT, 'data', 'scenarios', `${stamp}-${bot!.name}`)
+  const outDir = join(ROOT, 'data', 'scenarios', `${stamp}-${bot!.name}${which === 'all' ? '' : `-${which}`}`)
   mkdirSync(outDir, { recursive: true })
+  // the bot's log goes to bot.log in the run dir (--log-level debug shows the movement planner's steps)
+  configureLogging({ level: values['log-level'] ?? (values.verbose ? 'info' : 'warn'), file: join(outDir, 'bot.log') })
   log(`${scenarios.length} scenario(s) for ${bot!.name}, seed ${seed}, ${runs} per category; results in ${outDir}`)
   const driver = new McScenarioDriver({ rcon, bot: bot!, dataDir: join(outDir, 'bots'), log })
   const ac = new AbortController()
