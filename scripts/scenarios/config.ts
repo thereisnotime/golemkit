@@ -33,16 +33,15 @@ export const TESTSERVER = {
 }
 
 /**
- * MC_PLATFORM for the bot that joins it (GOLEM_TESTSERVER_PLATFORM overrides). On the NeoForge
- * server the bot joins as a vanilla client, which NeoForge accepts when no mod is required: with
- * the neoforge platform, minecraft-protocol 1.68 rejects plain NeoForge 21.1's command tree
- * ("impossible command tree": NeoForge's own argument types throw the parse off) and drops the
- * connection. The world, mobs and rules are still NeoForge's.
+ * MC_PLATFORM for the bot that joins it (GOLEM_TESTSERVER_PLATFORM overrides): the production
+ * platform, neoforge, on the NeoForge server. (It used to join as a vanilla client: minecraft-protocol
+ * read NeoForge's own command argument types out of step and disconnected with "impossible command
+ * tree"; platforms/neoforge/commandTree.ts reads them now.)
  */
 export function platformOf (type: TestServerType): 'neoforge' | 'vanilla' | 'paper' {
   const o = env.GOLEM_TESTSERVER_PLATFORM
   if (o === 'neoforge' || o === 'vanilla' || o === 'paper') return o
-  return type === 'PAPER' ? 'paper' : 'vanilla'
+  return type === 'PAPER' ? 'paper' : type === 'NEOFORGE' ? 'neoforge' : 'vanilla'
 }
 
 /**

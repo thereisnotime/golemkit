@@ -7,6 +7,7 @@ import { listFromEnv } from '../../../../core/definition.ts'
 import { ChannelStore } from './channelStore.ts'
 import { attachNeoForge } from './handshake.ts'
 import { installTolerantParser } from './tolerantParser.ts'
+import { attachCommandTree } from './commandTree.ts'
 import { RegistryCache, applyModdedRegistries, type RegistrySnapshot } from './registries.ts'
 import { solidifyUnknownBlocks } from '../../modded.ts'
 import type { ServerConfig } from '../../../../core/definition.ts'
@@ -23,6 +24,7 @@ export function neoforgePlatform (server: ServerConfig): ServerPlatform {
     describe: () => `${channels.size} known NeoForge channels`,
     attach (bot, ctx) {
       attachNeoForge(bot._client, channels, m => ctx.log.debug(m))
+      attachCommandTree(bot._client, (bot._client as { version?: string }).version ?? server.version ?? '1.21.1', m => ctx.log.warn(m))
       bot._client.on('neoforge_failed' as any, (failures: Record<string, unknown>) => {
         const { changed, unknown } = channels.learn(failures)
         channels.save()

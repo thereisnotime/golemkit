@@ -97,6 +97,16 @@ level).
 Consequences: inventories and containers can be incomplete when they hold modded items; the
 bot doesn't know recipes from the server (mineflayer uses minecraft-data's vanilla recipes).
 
+The command tree has a second problem: NeoForge sends a NeoForge client its own argument types
+(`/config showfile <mod> <type>` uses `neoforge:modid` and `neoforge:enum`, and every player sees
+it), numbered by the synced `minecraft:command_argument_type` registry (plain 21.1: 56 and 57).
+minecraft-protocol knows only the vanilla ids 0-53. On a modded server the tree usually failed to
+parse and was dropped; on plain NeoForge it parsed out of step (41 nodes, root index 71) and
+minecraft-protocol disconnected with "Server sent an impossible command tree". `commandTree.ts`
+adds the registry's argument types whose wire layout it knows to the protocol before the play
+state's parser is built, and drops a tree that still doesn't add up (an argument type with no
+known layout, a dangling index) instead of letting it end the connection.
+
 ## 4. Modded item and entity names
 
 During login NeoForge sends its frozen registries: every item, entity type, block and so on,

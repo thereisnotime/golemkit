@@ -36,11 +36,15 @@ container with rootless podman, never docker:
 
 - container `golemkit-testserver`, volume `golemkit-testserver-data`, image
   `docker.io/itzg/minecraft-server:java21` (about 900 MB, reused across runs);
-- NeoForge 1.21.1 (21.1.268), the production platform. The bot joins it as a vanilla client
-  (`MC_PLATFORM=vanilla`, which NeoForge accepts when no mod is required): with the neoforge
-  platform, minecraft-protocol 1.68 rejects plain NeoForge's command tree ("impossible command
-  tree") and drops the connection. `GOLEM_TESTSERVER_TYPE=VANILLA|PAPER` and
-  `GOLEM_TESTSERVER_PLATFORM` change that;
+- NeoForge 1.21.1 (21.1.268), the production platform, and the bot joins it as a NeoForge client
+  (`MC_PLATFORM=neoforge`); `GOLEM_TESTSERVER_TYPE=VANILLA|PAPER` and `GOLEM_TESTSERVER_PLATFORM`
+  change that. Joining with the neoforge platform used to fail with "impossible command tree":
+  NeoForge shows every player `/config showfile <mod> <type>`, whose argument types
+  (`neoforge:modid`, `neoforge:enum`, ids from the synced `command_argument_type` registry) were
+  unknown to minecraft-protocol, so it read the tree out of step and dropped the connection. The
+  neoforge platform now adds those types from the registry sync before the play state's parser is
+  built, and drops a tree it still can't read instead of disconnecting
+  (`platforms/neoforge/commandTree.ts`);
 - offline mode, difficulty normal, a fixed seed and a flat world (bedrock, 124 stone, 3 dirt, grass
   at y 64; no trees, caves, lakes or structures, so every feature is the scenario's own; the
   surface is above y 40 so slimes don't spawn on it as they do in a default superflat world);
