@@ -2,12 +2,25 @@
 // zombies and skeletons alive by day so natural night spawns only come in where the scenario
 // wants night. Pass = alive at the time limit (some end early when the threat is gone).
 // docs/guide/scenarios.md#safety
+import type { Rng } from '../../../src/core/scenarios/index.ts'
 import { G, around, fill, offset, resetGround, summon, type Generator, type McGoal, type P3 } from '../mc.ts'
 
 const tag = (seed: number) => `scn${seed}`
 const ground = (c: { x: number, z: number }): P3 => ({ x: c.x, y: G + 1, z: c.z })
 const gone = (seed: number): McGoal => ({ type: 'tagGone', tag: tag(seed) })
 const SWORDS = ['wooden_sword', 'stone_sword', 'iron_sword'] as const
+
+/**
+ * A walled yard (3 high, `r` out) around the start, or open ground: in the open the bot may just
+ * walk off (its chores take it away and the mobs lose it), in the yard it has to deal with them.
+ */
+function yard (rng: Rng, c: { x: number, z: number }): { cmds: string[], note: string } {
+  if (!rng.chance(0.5)) return { cmds: [], note: 'open ground' }
+  const r = rng.int(14, 18)
+  const wall = rng.pick(['cobblestone', 'stone_bricks', 'oak_planks'])
+  const box = (x1: number, z1: number, x2: number, z2: number) => fill({ x1, y1: G + 1, z1, x2, y2: G + 3, z2 }, wall)
+  return { cmds: [...box(c.x - r, c.z - r, c.x + r, c.z - r), ...box(c.x - r, c.z + r, c.x + r, c.z + r), ...box(c.x - r, c.z - r, c.x - r, c.z + r), ...box(c.x + r, c.z - r, c.x + r, c.z + r)], note: `a ${2 * r + 1}x${2 * r + 1} walled yard` }
+}
 
 const nightOpen: Generator = {
   kind: 'night_open',
@@ -55,9 +68,10 @@ const respawnFar: Generator = {
 const mobGroup: Generator = {
   kind: 'mob_group',
   category: 'safety',
-  description: '2 to 4 mixed melee mobs (zombie, husk, spider, zombie villager) 8 to 14 blocks out by day, with no sword or a wooden, stone or iron one; survive 2 minutes (killing them all ends it early)',
+  description: '2 to 4 mixed melee mobs (zombie, husk, spider, zombie villager) 8 to 14 blocks out by day, on open ground or in a walled yard, with no sword or a wooden, stone or iron one; survive 2 minutes (killing them all ends it early)',
   make (rng, c, seed) {
     const area = around(c, 30, G - 4, G + 20)
+    const y = yard(rng, c)
     const n = rng.int(2, 4)
     const kinds: string[] = []
     const mobs: string[] = []
@@ -69,11 +83,11 @@ const mobGroup: Generator = {
     const sword = rng.chance(0.75) ? rng.pick(SWORDS) : null
     const armour = rng.chance(0.3)
     return {
-      title: `${kinds.join(', ')}; ${sword ?? 'no sword'}${armour ? ', leather armour' : ''}`,
+      title: `${kinds.join(', ')}; ${sword ?? 'no sword'}${armour ? ', leather armour' : ''}; ${y.note}`,
       timeLimitS: 120,
       pass: 'survive',
       setup: {
-        origin: c, area, build: resetGround(area, 4, 20),
+        origin: c, area, build: [...resetGround(area, 4, 20), ...y.cmds],
         bot: { pos: ground(c), inventory: sword ? [sword] : [], ...(armour ? { armor: { head: 'leather_helmet', chest: 'leather_chestplate' } } : {}) },
         time: 6000, afterSpawn: mobs, tag: tag(seed)
       },
@@ -85,19 +99,20 @@ const mobGroup: Generator = {
 const skeletonOpen: Generator = {
   kind: 'skeleton_open',
   category: 'safety',
-  description: 'one or two skeletons (helmeted, so the sun does not burn them) 12 to 20 blocks away on open ground, no shield, a sword or not; survive 2 minutes (killing them ends it early)',
+  description: 'one or two skeletons (helmeted, so the sun does not burn them) 12 to 20 blocks away, on open ground or in a walled yard, no shield, a sword or not; survive 2 minutes (killing them ends it early)',
   make (rng, c, seed) {
     const area = around(c, 32, G - 4, G + 20)
+    const y = yard(rng, c)
     const n = rng.chance(0.3) ? 2 : 1
     const mobs: string[] = []
     for (let i = 0; i < n; i++) mobs.push(summon('skeleton', ground(offset(rng, c, rng.int(12, 20))), tag(seed), { helmet: true }))
     const sword = rng.chance(0.6) ? rng.pick(SWORDS) : null
     const blocks = rng.chance(0.4)
     return {
-      title: `${n} skeleton(s) in the open, ${sword ?? 'no sword'}${blocks ? ', 16 cobblestone' : ''}`,
+      title: `${n} skeleton(s), ${sword ?? 'no sword'}${blocks ? ', 16 cobblestone' : ''}; ${y.note}`,
       timeLimitS: 120,
       pass: 'survive',
-      setup: { origin: c, area, build: resetGround(area, 4, 20), bot: { pos: ground(c), inventory: [...(sword ? [sword] : []), ...(blocks ? ['cobblestone 16'] : [])] }, time: 6000, afterSpawn: mobs, tag: tag(seed) },
+      setup: { origin: c, area, build: [...resetGround(area, 4, 20), ...y.cmds], bot: { pos: ground(c), inventory: [...(sword ? [sword] : []), ...(blocks ? ['cobblestone 16'] : [])] }, time: 6000, afterSpawn: mobs, tag: tag(seed) },
       goal: gone(seed)
     }
   }
@@ -132,9 +147,10 @@ const creeperBusy: Generator = {
 const lowHpMobs: Generator = {
   kind: 'low_hp_mobs',
   category: 'safety',
-  description: 'at 4 to 8 health with 1 to 3 zombies 10 to 16 out by day, sometimes with bread or a sword; survive 2 minutes',
+  description: 'at 4 to 8 health with 1 to 3 zombies 10 to 16 out by day, on open ground or in a walled yard, sometimes with bread or a sword; survive 2 minutes',
   make (rng, c, seed) {
     const area = around(c, 30, G - 4, G + 20)
+    const y = yard(rng, c)
     const hp = rng.int(4, 8)
     const n = rng.int(1, 3)
     const mobs: string[] = []
@@ -142,10 +158,10 @@ const lowHpMobs: Generator = {
     const food = rng.chance(0.5)
     const sword = rng.chance(0.5) ? rng.pick(SWORDS) : null
     return {
-      title: `${hp} health, ${n} zombie(s)${food ? ', bread' : ''}${sword ? `, ${sword}` : ''}`,
+      title: `${hp} health, ${n} zombie(s)${food ? ', bread' : ''}${sword ? `, ${sword}` : ''}; ${y.note}`,
       timeLimitS: 120,
       pass: 'survive',
-      setup: { origin: c, area, build: resetGround(area, 4, 20), bot: { pos: ground(c), inventory: [...(food ? ['bread 4'] : []), ...(sword ? [sword] : [])], health: hp }, time: 6000, afterSpawn: mobs, tag: tag(seed) },
+      setup: { origin: c, area, build: [...resetGround(area, 4, 20), ...y.cmds], bot: { pos: ground(c), inventory: [...(food ? ['bread 4'] : []), ...(sword ? [sword] : [])], health: hp }, time: 6000, afterSpawn: mobs, tag: tag(seed) },
       goal: { type: 'never' }
     }
   }
