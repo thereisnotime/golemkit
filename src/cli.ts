@@ -1,5 +1,7 @@
 // golemkit CLI.
-//   node src/cli.ts run <profile|variant> [--username NAME] [--owners a,b] [--dig]
+//   node src/cli.ts run <profile|variant|instance-dir> [--username NAME] [--owners a,b] [--dig]
+//                                                  (no name: $GOLEM_INSTANCE; docs/guide/instances.md)
+//   node src/cli.ts check <instance-dir> [--only lint,typecheck,test]   the instance's gate
 //   node src/cli.ts fleet <name|file.yaml>        (fleets/<name>.yaml)
 //   node src/cli.ts list
 //   node src/cli.ts actions <profile|variant>
@@ -12,9 +14,13 @@ import { flushCompileCache } from 'node:module'
 import { parseArgs } from 'node:util'
 import { Agent, Fleet, serverFromEnv, createLogger, configureLogging, installCrashHandlers, type BotDefinition, type InstanceOptions, type ServerConfig } from './core/index.ts'
 import { parseFleetFile, resolveUsername, fleetServerConfig, fleetAddresses } from './core/fleetFile.ts'
-import { loadProfile, mergeOptions, PROFILES_DIR, type LoadedProfile } from './core/profile.ts'
+import { loadProfile, mergeOptions, parseProfile, PROFILES_DIR, type LoadedProfile } from './core/profile.ts'
+import { findInstanceDir, instanceLoader, instancePaths, type InstancePaths } from './core/instance.ts'
+import { checkInstance } from './core/instanceCheck.ts'
+import { installReloadHooks, addReloadRoot } from './core/reload/hooks.ts'
+import { AutonomySupervisor } from './core/autonomy/supervisor.ts'
 import { memlogInterval, startMemLog } from './core/memlog.ts'
-import { validateBehaviorConfig, defaultBehaviorRegistry } from './brains/behaviors/index.ts'
+import { validateBehaviorConfig, behaviorRegistryFor } from './brains/behaviors/index.ts'
 import { formatStatus, staleAfter, fmtDuration, type BotStatus } from './core/status.ts'
 import { CodeReloader } from './core/reload/reloader.ts'
 
@@ -23,9 +29,9 @@ const VARIANTS_DIR = join(ROOT, 'variants')
 const FLEETS_DIR = join(ROOT, 'fleets')
 const log = createLogger('golemkit')
 
-/** Where a variant name points (variants/<name>.ts, variants/<name>/index.ts or a path). */
-function variantFile (name: string): string {
-  const candidates = [join(VARIANTS_DIR, `${name}.ts`), join(VARIANTS_DIR, name, 'index.ts'), resolve(name)]
+/** Where a variant name points (variants/<name>.ts, variants/<name>/index.ts or a path, relative to `base`). */
+function variantFile (name: string, base = process.cwd()): string {
+  const candidates = [join(VARIANTS_DIR, `${name}.ts`), join(VARIANTS_DIR, name, 'index.ts'), resolve(base, name)]
   const file = candidates.find(f => f.endsWith('.ts') && existsSync(f))
   if (!file) throw new Error(`no variant or profile "${name}" (looked in ${VARIANTS_DIR} and ${join(ROOT, PROFILES_DIR)})`)
   return file
@@ -39,19 +45,48 @@ async function loadVariant (name: string): Promise<BotDefinition> {
   return def
 }
 
-interface Target { def: BotDefinition, profile: LoadedProfile | null, file: string }
+interface Target {
+  def: BotDefinition
+  profile: LoadedProfile | null
+  /** The variant file, or for an instance its profile file (the reloader's key). */
+  file: string
+  /** Builds the definition for a code generation (instances: variant + instance code). */
+  load?: (gen: number) => Promise<BotDefinition>
+  instance?: InstancePaths
+}
 
-/** A name is a profile if profiles/<name>.yaml exists, otherwise a variant. */
+/** fail before connecting: unknown behaviour names and bad options are config errors */
+function checkBehaviors (profile: LoadedProfile, def: BotDefinition): void {
+  if (!profile.profile.behaviors) return
+  validateBehaviorConfig(profile.profile.behaviors, behaviorRegistryFor(def), `${profile.file}: behaviors`)
+  if (!def.brains.some(b => b.name === 'behaviors')) log.warn(`${profile.file} sets behaviors but variant ${def.name} has no behaviorsBrain(); they will not run`)
+}
+
+/** An instance directory: its golem.yaml, the variant, and its src/index.ts on top (docs/guide/instances.md). */
+async function resolveInstance (dir: string): Promise<Target> {
+  const paths = instancePaths(dir)
+  // `golemkit` imports from the instance code, and its src/ following the code generations
+  installReloadHooks(ROOT)
+  addReloadRoot(paths.dir)
+  const profile = parseProfile(readFileSync(paths.profileFile, 'utf8'), paths.name, paths.profileFile, { contextDir: paths.contextDir, dataDir: paths.dataDir })
+  paths.name = profile.name
+  const vfile = variantFile(profile.profile.variant, paths.dir)
+  const load = instanceLoader(vfile, paths.entry)
+  const def = await load(0)
+  checkBehaviors(profile, def)
+  profile.options.settings = { ...profile.options.settings, instance: { name: paths.name, dir: paths.dir } }
+  return { def, profile, file: paths.profileFile, load, instance: paths }
+}
+
+/** An instance directory (or its golem.yaml), else a profile if profiles/<name>.yaml exists, otherwise a variant. */
 async function resolveTarget (name: string): Promise<Target> {
+  const inst = findInstanceDir(name)
+  if (inst) return resolveInstance(inst)
   const profile = loadProfile(name, join(ROOT, PROFILES_DIR))
   if (profile) {
     const def = await loadVariant(profile.profile.variant)
     const file = variantFile(profile.profile.variant)
-    if (profile.profile.behaviors) {
-      // fail before connecting: unknown behaviour names and bad options are config errors
-      validateBehaviorConfig(profile.profile.behaviors, defaultBehaviorRegistry(), `${profile.file}: behaviors`)
-      if (!def.brains.some(b => b.name === 'behaviors')) log.warn(`${profile.file} sets behaviors but variant ${def.name} has no behaviorsBrain(); they will not run`)
-    }
+    checkBehaviors(profile, def)
     return { def, profile, file }
   }
   return { def: await loadVariant(name), profile: null, file: variantFile(name) }
@@ -70,13 +105,14 @@ function fleetPath (name: string): string {
   throw new Error(`no fleet "${name}" (looked in ${FLEETS_DIR})`)
 }
 
-function runFleet (fleet: Fleet, staggerMs: number | ((server: string) => number), reloader: CodeReloader): void {
+function runFleet (fleet: Fleet, staggerMs: number | ((server: string) => number), reloader: CodeReloader, autonomy: AutonomySupervisor[] = []): void {
   let stopping = false
   const shutdown = async () => {
     if (stopping) process.exit(1)
     stopping = true
     log.info('shutting down')
     reloader.stop()
+    for (const a of autonomy) a.stop()
     await fleet.stop()
     setTimeout(() => process.exit(0), 300)
   }
@@ -91,13 +127,23 @@ function runFleet (fleet: Fleet, staggerMs: number | ((server: string) => number
     startMemLog({ intervalS: memEvery, log: createLogger('memlog'), sources: () => fleet.agents.map(a => ({ name: a.username, counts: () => a.memStats() })) })
   }
   fleet.start(staggerMs)
+  for (const a of autonomy) a.start()
   // With NODE_COMPILE_CACHE set (the justfile does), write the cache once the bots are up, so the
   // next start skips the TypeScript stripper even when this process is killed instead of stopped.
   if (process.env.NODE_COMPILE_CACHE) setTimeout(() => { try { flushCompileCache() } catch {} }, 60_000).unref()
 }
 
-/** Every status.json under data/bots/ (data/bots/<bot>/ and data/bots/<server>/<bot>/), relative to the working directory like the agents' data. */
+/**
+ * Every status.json under data/bots/ (data/bots/<bot>/ and data/bots/<server>/<bot>/), relative to
+ * the working directory like the agents' data, plus $GOLEM_INSTANCE's data/status.json.
+ */
 function findStatusFiles (root = join('data', 'bots')): string[] {
+  const inst = findInstanceDir(process.env.GOLEM_INSTANCE)
+  const extra = inst && existsSync(join(inst, 'data', 'status.json')) ? [join(inst, 'data', 'status.json')] : []
+  return [...extra, ...botStatusFiles(root)]
+}
+
+function botStatusFiles (root: string): string[] {
   if (!existsSync(root)) return []
   const out: string[] = []
   for (const d of readdirSync(root, { withFileTypes: true })) {
@@ -117,6 +163,8 @@ function readStatus (file: string): BotStatus | null {
 
 /** `status [name]`: one bot in detail (by username, profile or data dir name), or one line per bot. */
 function printStatus (name: string | undefined, json: boolean): boolean {
+  const inst = findInstanceDir(name)
+  if (inst) { process.env.GOLEM_INSTANCE = inst; name = undefined }
   const all = findStatusFiles().map(f => ({ file: f, s: readStatus(f) })).filter((x): x is { file: string, s: BotStatus } => !!x.s)
   const now = Date.now()
   const want = name?.toLowerCase()
@@ -146,6 +194,8 @@ function printStatus (name: string | undefined, json: boolean): boolean {
 
 /** `reload [name]`: SIGHUP to the process of each running bot that matches (by its status file). */
 function signalReload (name: string | undefined): boolean {
+  const inst = findInstanceDir(name)
+  if (inst) { process.env.GOLEM_INSTANCE = inst; name = undefined }
   const now = Date.now()
   const want = name?.toLowerCase()
   const live = findStatusFiles().map(f => ({ file: f, s: readStatus(f) }))
@@ -186,7 +236,8 @@ async function main (): Promise<void> {
       verbose: { type: 'boolean', short: 'v' },
       quiet: { type: 'boolean', short: 'q' },
       json: { type: 'boolean' },
-      watch: { type: 'boolean', short: 'w' }
+      watch: { type: 'boolean', short: 'w' },
+      only: { type: 'string' }
     }
   })
   installCrashHandlers(log)
@@ -197,7 +248,9 @@ async function main (): Promise<void> {
     dir: values['log-dir']
   }
   configureLogging(cliLogging)
-  const [cmd, arg] = positionals
+  const [cmd, argIn] = positionals
+  // run / check / status / reload with no name: the instance in $GOLEM_INSTANCE
+  const arg = argIn ?? (cmd && ['run', 'check', 'actions'].includes(cmd) ? process.env.GOLEM_INSTANCE || undefined : undefined)
   /** --host/--port: they beat the environment, profiles and fleet files. */
   const serverFlags: Partial<ServerConfig> = {
     ...(values.host ? { host: values.host } : {}),
@@ -207,8 +260,8 @@ async function main (): Promise<void> {
 
   switch (cmd) {
     case 'run': {
-      if (!arg) throw new Error('usage: run <profile|variant>')
-      const { def, profile, file } = await resolveTarget(arg)
+      if (!arg) throw new Error('usage: run <profile|variant|instance-dir> (or set GOLEM_INSTANCE)')
+      const { def, profile, file, load, instance } = await resolveTarget(arg)
       const flags: InstanceOptions = {
         username: values.username,
         owners: values.owners?.split(',').map(s => s.trim()).filter(Boolean),
@@ -218,13 +271,24 @@ async function main (): Promise<void> {
       if (profile?.profile.logging) configureLogging({ ...profile.profile.logging, file: profile.profile.logging.file ?? undefined, dir: profile.profile.logging.dir ?? undefined })
       configureLogging(cliLogging)
       const target: ServerConfig = { ...serverFromEnv(), ...profile?.server, ...serverFlags }
-      if (profile) log.info(`profile ${profile.name} (variant ${def.name})`)
+      if (instance) log.info(`instance ${instance.name} at ${instance.dir} (variant ${def.name}${instance.entry ? ', with its own code' : ''})`)
+      else if (profile) log.info(`profile ${profile.name} (variant ${def.name})`)
       const fleet = new Fleet()
-      const reloader = new CodeReloader({ root: ROOT, agents: () => fleet.agents })
+      const reloader = new CodeReloader({ root: ROOT, agents: () => fleet.agents, instanceDirs: instance ? [instance.dir] : [] })
       const agent = new Agent(def, target, mergeOptions(profile?.options, flags))
-      reloader.manage(agent, file)
+      reloader.manage(agent, file, load)
       fleet.add(agent)
-      runFleet(fleet, 0, reloader)
+      const autonomy = instance ? [new AutonomySupervisor({ agent, instance: { name: instance.name, dir: instance.dir }, golemkitRoot: ROOT })] : []
+      if (!instance && (profile?.options.settings?.autonomy as { enabled?: boolean } | undefined)?.enabled) log.warn('autonomy needs an instance directory (docs/guide/autonomy.md); it stays off for an in-repo profile')
+      runFleet(fleet, 0, reloader, autonomy)
+      break
+    }
+    case 'check': {
+      const dir = findInstanceDir(arg)
+      if (!dir) throw new Error(`usage: check <instance-dir> (no golem.yaml in ${arg ?? '(none)'})`)
+      const steps = await checkInstance(dir, ROOT, values.only?.split(',').map(x => x.trim()).filter(Boolean))
+      for (const st of steps) console.log(`${st.ok ? 'ok  ' : 'FAIL'} ${st.name.padEnd(9)} ${(st.ms / 1000).toFixed(1)} s  ${st.ok ? st.output.split('\n')[0] : `\n${st.output}`}`)
+      if (steps.some(st => !st.ok)) process.exitCode = 1
       break
     }
     case 'fleet': {
@@ -236,13 +300,17 @@ async function main (): Promise<void> {
       if (plan.logging) configureLogging({ ...plan.logging, file: plan.logging.file ?? undefined, dir: plan.logging.dir ?? undefined })
       configureLogging(cliLogging)
       const fleet = new Fleet()
-      const reloader = new CodeReloader({ root: ROOT, agents: () => fleet.agents })
+      const targets: (Target & { entry: typeof plan.agents[number] })[] = []
       for (const p of plan.agents) {
-        const { def, profile, file } = p.profile ? await resolveTarget(p.profile) : { def: await loadVariant(p.variant!), profile: null, file: variantFile(p.variant!) }
+        const t: Target = p.profile ? await resolveTarget(p.profile) : { def: await loadVariant(p.variant!), profile: null, file: variantFile(p.variant!) }
+        targets.push({ ...t, entry: p })
+      }
+      const reloader = new CodeReloader({ root: ROOT, agents: () => fleet.agents, instanceDirs: [...new Set(targets.flatMap(t => t.instance ? [t.instance.dir] : []))] })
+      for (const { def, profile, file, load, entry: p } of targets) {
         const merged = mergeOptions(profile?.options, p.options)
         const opts = resolveUsername(p, merged.username ?? def.username ?? def.name, plan.multiServer, merged)
         const agent = new Agent(def, fleetServerConfig(p, profile?.server, serverFlags), opts)
-        reloader.manage(agent, file)
+        reloader.manage(agent, file, load)
         fleet.add(agent, p.server)
       }
       // the address each bot really connects to (after profiles and flags), grouped
@@ -293,7 +361,8 @@ async function main (): Promise<void> {
     default:
       console.log([
         'usage: cli.ts <command> [options]',
-        '  run <profile|variant>  [--username X] [--owners a,b] [--dig] [--host H] [--port P]',
+        '  run <profile|variant|instance-dir>  [--username X] [--owners a,b] [--dig] [--host H] [--port P]   (no name: $GOLEM_INSTANCE)',
+        '  check <instance-dir>   the instance\'s gate: reload/adapter rules, typecheck against this checkout, its tests [--only lint,typecheck,test]',
         '  fleet <name|file>      run fleets/<name>.yaml or a file',
         '  list                   variants, profiles and fleets',
         '  actions <name>         a profile\'s or variant\'s actions',

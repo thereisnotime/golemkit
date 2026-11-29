@@ -1,0 +1,9 @@
+- [x] instance.ts: find, paths, defineInstance, applyInstance, instanceLoader; profile `name`, `dataDir`, `autonomy`, context/data defaults
+- [x] resolve hook: golemkit aliases, instance roots; register.ts for tests
+- [x] CodeReloader: definition loaders, instance dirs scanned, watched, pulled
+- [x] behaviours brain: a definition's own behaviours (behaviorRegistryFor)
+- [x] cli: run/actions/check/status/reload with instance dirs, GOLEM_INSTANCE; just run default, just check-instance
+- [x] lint rules shared in src/core/lint.ts; instance check (lint, typecheck with generated tsconfig, tests)
+- [x] autonomy: settings + toggles, detector, planner, brief and commit message rules, secret scrubber, runner, supervisor, crash marker, runs journal, owner action
+- [x] tests: instance loading and generations, alias, reloader with two repos, check; detector, planner, brief, commit message, exec timeout, whole runs against throwaway repos (push, check failure, uncommitted, no change, conflict, framework PR with gh faked), supervisor, action
+- [x] docs: instances, autonomy, live-config, config, cli, hot-reload, profiles, AGENTS.md; golden fixtures

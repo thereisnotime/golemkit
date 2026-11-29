@@ -103,6 +103,9 @@ processes, the MCP HTTP server) carries `// reload-ok-file: why`.
 | `reload.watch` | off | a `.ts` file under `src/` or `variants/` changes; waits `reload.watchDebounceMs` (1500) after the last change |
 | `reload.git` | off | `git pull --ff-only` in the repo every `reload.gitIntervalS` (300 s), reload when HEAD moves |
 
+With an [instance directory](./instances) its `src/` is reloadable too: `reload.watch` watches it,
+and `reload.git` pulls the instance repo as well as golemkit (either HEAD moving reloads once).
+
 In a fleet a trigger reloads every bot of the process; `reload.watch` and `reload.git` are on
 when any bot has them on. Turn them on in game (`!config_set reload.git true`) or in the profile:
 

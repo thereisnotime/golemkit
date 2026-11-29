@@ -7,11 +7,12 @@
 //   brains: [commandBrain(), reflexes(), behaviorsBrain({ defaults: { keep_fed: true } }), llmBrain()]
 //
 // See docs/guide/behaviors.md.
-import { defineBrain, type Agent } from '../../core/index.ts'
+import { defineBrain, type Agent, type BotDefinition } from '../../core/index.ts'
 import { NpcController, NeedsLayer, INTERRUPT_ACTION, helpDesk, type SelectOptions, type BlackboardOptions, type NeedsProvider } from '../npc/index.ts'
 import type { Caller } from '../../core/index.ts'
 import { defineAction, noParams, ok } from '../../core/index.ts'
 import { BehaviorRegistry } from './registry.ts'
+import type { BehaviorDefinition } from './types.ts'
 import { BehaviorRuntime } from './runtime.ts'
 import { mergeConfigs, validateBehaviorConfig, type BehaviorConfig } from './config.ts'
 import { attachRuntime, behaviorActions, fmtOptions, runtimeFor } from './actions.ts'
@@ -44,6 +45,12 @@ let shared: BehaviorRegistry | null = null
 export function defaultBehaviorRegistry (): BehaviorRegistry {
   shared ??= new BehaviorRegistry(defaultBehaviors())
   return shared
+}
+
+/** The library plus a definition's own behaviours (an instance's, BotDefinition.behaviors). */
+export function behaviorRegistryFor (def: Pick<BotDefinition, 'behaviors'> | undefined): BehaviorRegistry {
+  const extra = (def?.behaviors ?? []) as BehaviorDefinition<any>[]
+  return extra.length ? new BehaviorRegistry([...defaultBehaviors(), ...extra]) : defaultBehaviorRegistry()
 }
 
 const interrupt = defineAction({
@@ -109,7 +116,7 @@ export const behaviorsBrain = (opts: BehaviorsBrainOptions = {}) => {
   return defineBrain({
     name,
     start (agent: Agent) {
-      const library = opts.registry ?? defaultBehaviorRegistry()
+      const library = opts.registry ?? behaviorRegistryFor(agent.definition)
       // both blocks are checked on their own first, so errors say where they come from
       validateBehaviorConfig(opts.defaults, library, `variant ${agent.definition.name} behaviors`)
       validateBehaviorConfig(agent.settings.behaviors, library, 'profile behaviors')

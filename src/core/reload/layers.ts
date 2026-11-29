@@ -52,3 +52,13 @@ export function isReloadablePath (rel: string): boolean {
   if (!p.endsWith('.ts') || p.includes('node_modules/')) return false
   return RELOADABLE_ROOTS.some(r => p.startsWith(r)) && !isStablePath(p)
 }
+
+/** Directories of an instance (docs/guide/instances.md) whose .ts files reload: all of its code. */
+export const INSTANCE_RELOADABLE_ROOTS: readonly string[] = ['src/']
+
+/** True for a .ts file of an instance that a reload replaces. `rel` is relative to the instance dir. */
+export function isInstanceReloadablePath (rel: string): boolean {
+  const p = rel.replace(/\\/g, '/').replace(/^\.\//, '')
+  if (!p.endsWith('.ts') || p.includes('node_modules/')) return false
+  return INSTANCE_RELOADABLE_ROOTS.some(r => p.startsWith(r))
+}

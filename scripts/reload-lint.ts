@@ -10,42 +10,17 @@
 import { readFileSync, readdirSync, statSync } from 'node:fs'
 import { join, relative, resolve, sep } from 'node:path'
 import { isReloadablePath, RELOADABLE_ROOTS } from '../src/core/reload/layers.ts'
+import { lintSource, type ReloadLintHit } from '../src/core/lint.ts'
+
+export { lintSource, type ReloadLintHit } from '../src/core/lint.ts'
 
 const ROOT = resolve(import.meta.dirname, '..')
-
-/** emitter.on( and friends, unless the receiver is a scope (scope.on, this.scope.on, sessionScope.on). */
-const LISTEN = /([\w$.?!\]\)]+?)\??\.(on|once|prependListener|prependOnceListener|addListener)\s*\(/g
-const TIMER = /(^|[^\w.$])(setInterval|setTimeout)\s*\(/
-const SLEEP = /new Promise[^\n]*setTimeout\s*\(/
 
 function walk (p: string): string[] {
   let st
   try { st = statSync(p) } catch { return [] }
   if (!st.isDirectory()) return p.endsWith('.ts') ? [p] : []
   return readdirSync(p).flatMap(n => n === 'node_modules' ? [] : walk(join(p, n)))
-}
-
-export interface ReloadLintHit { file: string, line: number, what: string, text: string }
-
-/** Violations in one file's source (exported for the test). */
-export function lintSource (file: string, src: string): ReloadLintHit[] {
-  const hits: ReloadLintHit[] = []
-  if (/^\/\/ reload-ok-file:/m.test(src)) return hits
-  const lines = src.split('\n')
-  lines.forEach((raw, i) => {
-    const t = raw.trim()
-    if (t.startsWith('*') || t.startsWith('/*') || t.startsWith('//')) return
-    if (/reload-ok:/.test(raw) || /\/\/\s*reload-ok:/.test(lines[i - 1] ?? '')) return
-    const line = raw.replace(/\s\/\/.*$/, '').replace(/'(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*"|`(?:[^`\\]|\\.)*`/g, "''")
-    for (const m of line.matchAll(LISTEN)) {
-      const recv = m[1]!.replace(/[?!]$/, '')
-      if (/(^|\.)\w*[sS]cope$/.test(recv)) continue
-      hits.push({ file, line: i + 1, what: `${recv}.${m[2]}()`, text: t })
-    }
-    const tm = TIMER.exec(line)
-    if (tm && !(tm[2] === 'setTimeout' && SLEEP.test(line))) hits.push({ file, line: i + 1, what: `${tm[2]}()`, text: t })
-  })
-  return hits
 }
 
 export function lintTree (root = ROOT): ReloadLintHit[] {

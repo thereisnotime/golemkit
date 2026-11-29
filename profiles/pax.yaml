@@ -1,6 +1,10 @@
 # Pax: test LLM companion on mc02. Claude Sonnet 5.5 through a subscription token
 #, in its own isolated login (.auth/pax). Obeys ${MC_OWNER:-Robin} only.
 #   just run pax
+# Pax is moving to its own instance repo, thereisnotime/golemkit-mc-pax (golem.yaml there is a copy
+# of this file with autonomy on; docs/guide/instances.md). Until fenrir runs `just run
+# ../golemkit-mc-pax`, this profile keeps working as before; after the switch, change Pax there
+# and delete this file and profiles/pax/.
 variant: companion
 description: Test LLM companion (Sonnet 5.5, subscription token), obeys ${MC_OWNER:-Robin}
 username: Pax

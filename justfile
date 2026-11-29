@@ -30,9 +30,9 @@ setup:
     @test -f .env || (cp .env.example .env && echo "{{YELLOW}}created .env from .env.example{{NORMAL}}")
     @echo "{{GREEN}}✔ ready, run: just run{{NORMAL}}"
 
-# Run a profile (profiles/) or a variant (variants/); extra args go to the CLI (--username X --owners a,b --dig -v)
+# Run a profile (profiles/), a variant (variants/) or an instance directory (default $GOLEM_INSTANCE, else buddy); extra args go to the CLI (--username X --owners a,b --dig -v)
 [group('run')]
-run name="buddy" *args:
+run name=env("GOLEM_INSTANCE", "buddy") *args:
     @echo "{{BOLD}}{{GREEN}}==> starting {{name}}{{NORMAL}}"
     {{node}} {{node_flags}} --env-file-if-exists=.env src/cli.ts run {{name}} {{args}}
 
@@ -174,6 +174,11 @@ blueprint-fetch *args:
 [group('deploy')]
 image tag="golemkit":
     podman build -t {{tag}} .
+
+# An instance directory's gate: reload/adapter rules on its code, typecheck against this checkout, its tests (docs/guide/instances.md)
+[group('check')]
+check-instance dir=env("GOLEM_INSTANCE", "") *args:
+    @node src/cli.ts check {{dir}} {{args}}
 
 # Typecheck + unit tests + the adapter line + hot reload ownership
 [group('check')]

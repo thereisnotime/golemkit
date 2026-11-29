@@ -12,7 +12,7 @@ scopeNote: "run, fleet and list are game-agnostic; probes, live tests and benchm
 | group | recipe | |
 |---|---|---|
 | setup | `just setup` | `npm ci`, create `.env` from `.env.example` if missing |
-| run | `just run [name] [flags]` | run one [profile](/guide/profiles) or [variant](/concepts/variants-profiles) (default `buddy`) |
+| run | `just run [name] [flags]` | run one [profile](/guide/profiles), [variant](/concepts/variants-profiles) or [instance directory](/guide/instances) (default `$GOLEM_INSTANCE`, else `buddy`) |
 | run | `just dev [name] [flags]` | same, restart on file changes |
 | run | `just fleet [name]` | run a [fleet file](/guide/running#a-fleet): `fleets/<name>.yaml` or a path (default `example`) |
 | bots | `just bots` | list variants, profiles and [fleets](/concepts/architecture#fleets-and-multiple-servers) |
@@ -41,6 +41,7 @@ scopeNote: "run, fleet and list are game-agnostic; probes, live tests and benchm
 | docs | `just docs-build` | static HTML in `docs/.vitepress/dist` |
 | deploy | `just image [tag]` | build the container image with podman ([Deployment](/guide/deployment)) |
 | check | `just check` | typecheck + unit tests + adapter lint + reload lint |
+| check | `just check-instance [dir] [--only lint,typecheck,test]` | an [instance](/guide/instances#the-check)'s gate: reload and adapter rules on its code, typecheck against this checkout, its tests (`node src/cli.ts check <dir>`) |
 | check | `just typecheck`, `just test`, `just lint-adapters`, `just lint-reload` | the parts of `check` on their own; `lint-reload` fails on listeners and timers outside a Scope in reloadable code ([Hot reload](/guide/hot-reload#writing-code-that-reloads-cleanly)) |
 | check | `just parity [--save-intents]` | offline parity checks: tsc, unit tests (golden snapshots, packet replay), intents bench against its baseline, scope-check counts |
 

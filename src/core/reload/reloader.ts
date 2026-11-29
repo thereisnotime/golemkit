@@ -5,13 +5,13 @@
 // always at a quiet moment (quiet.ts). Old generations stay in memory (Node can't unload a
 // module), so after reload.maxGenerations it restarts the process once, at a quiet moment.
 import { readdirSync, statSync, watch as fsWatch } from 'node:fs'
-import { join, relative, sep } from 'node:path'
+import { dirname, isAbsolute, join, relative, sep } from 'node:path'
 import { execFile } from 'node:child_process'
 import type { Agent, CodeReloadOutcome } from '../agent.ts'
 import type { BotDefinition } from '../definition.ts'
 import { createLogger, type Logger } from '../log.ts'
-import { installReloadHooks, generationUrl } from './hooks.ts'
-import { isReloadablePath, isStablePath, RELOADABLE_ROOTS } from './layers.ts'
+import { installReloadHooks, generationUrl, addReloadRoot } from './hooks.ts'
+import { isReloadablePath, isStablePath, RELOADABLE_ROOTS, INSTANCE_RELOADABLE_ROOTS } from './layers.ts'
 import { quietMoment, type QuietVerdict } from './quiet.ts'
 import { reloadSettings, type ReloadSettings } from './settings.ts'
 import { fmtCounts } from './scope.ts'
@@ -24,10 +24,15 @@ export interface ReloaderOptions {
   log?: Logger
   /** Loads a module URL (tests pass their own). Default: dynamic import(). */
   importer?: (url: string) => Promise<unknown>
-  /** Runs git with these arguments in root and returns stdout (tests pass their own). */
-  git?: (args: string[]) => Promise<string>
-  /** Watches root/src and root/variants; calls back with changed paths relative to root. Returns a closer. */
-  watch?: (root: string, onChange: (rel: string) => void) => () => void
+  /**
+   * Instance directories (docs/guide/instances.md) whose src/ reloads too: scanned, watched with
+   * reload.watch and pulled with reload.git (when they are git repos of their own).
+   */
+  instanceDirs?: string[]
+  /** Runs git with these arguments in `cwd` (root or an instance dir) and returns stdout (tests pass their own). */
+  git?: (args: string[], cwd: string) => Promise<string>
+  /** Watches root/src and root/variants (and each instance's src/); calls back with changed paths relative to root, absolute for instance files. Returns a closer. */
+  watch?: (root: string, onChange: (rel: string) => void, instanceDirs: string[]) => () => void
   /** Ends the process for the memory restart. Default: stop every agent, then process.exit(code). */
   exit?: (code: number, reason: string) => void | Promise<void>
   /** How often pending work is checked, ms. Default 1000. */
@@ -59,14 +64,14 @@ export interface ReloadReport {
 
 interface Pending { reason: string, force: boolean, since: number, notify: ((m: string) => void)[] }
 
-const defaultGit = (root: string) => (args: string[]): Promise<string> => new Promise((resolve, reject) => {
-  execFile('git', ['-C', root, ...args], { timeout: 60_000, maxBuffer: 1 << 20 }, (err, stdout, stderr) => {
+const defaultGit = (args: string[], cwd: string): Promise<string> => new Promise((resolve, reject) => {
+  execFile('git', ['-C', cwd, ...args], { timeout: 60_000, maxBuffer: 1 << 20 }, (err, stdout, stderr) => {
     if (err) reject(new Error((stderr || err.message).trim().split('\n')[0]))
     else resolve(stdout.trim())
   })
 })
 
-const defaultWatch = (root: string, onChange: (rel: string) => void): (() => void) => {
+const defaultWatch = (root: string, onChange: (rel: string) => void, instanceDirs: string[]): (() => void) => {
   const watchers = RELOADABLE_ROOTS.map(dir => {
     try {
       return fsWatch(join(root, dir), { recursive: true }, (_ev, file) => {
@@ -74,11 +79,21 @@ const defaultWatch = (root: string, onChange: (rel: string) => void): (() => voi
       })
     } catch { return null }
   })
+  for (const inst of instanceDirs) {
+    for (const dir of INSTANCE_RELOADABLE_ROOTS) {
+      try {
+        watchers.push(fsWatch(join(inst, dir), { recursive: true }, (_ev, file) => { if (file) onChange(join(inst, dir, String(file))) }))
+      } catch {}
+    }
+  }
   return () => { for (const w of watchers) w?.close() }
 }
 
-/** Every .ts file under root/src and root/variants with its mtime. */
-function scanSources (root: string): Map<string, number> {
+/**
+ * Every .ts file under root/src and root/variants with its mtime (keys relative to root), and
+ * under each instance's src/ (absolute keys).
+ */
+function scanSources (root: string, instanceDirs: string[] = []): Map<string, number> {
   const out = new Map<string, number>()
   const walk = (dir: string) => {
     let names: string[]
@@ -93,8 +108,26 @@ function scanSources (root: string): Map<string, number> {
     }
   }
   for (const d of RELOADABLE_ROOTS) walk(join(root, d))
+  const inst = new Map<string, number>()
+  const walkAbs = (dir: string) => {
+    let names: string[]
+    try { names = readdirSync(dir) } catch { return }
+    for (const n of names) {
+      if (n === 'node_modules' || n.startsWith('.')) continue
+      const p = join(dir, n)
+      let st
+      try { st = statSync(p) } catch { continue }
+      if (st.isDirectory()) walkAbs(p)
+      else if (n.endsWith('.ts')) inst.set(p, st.mtimeMs)
+    }
+  }
+  for (const i of instanceDirs) for (const d of INSTANCE_RELOADABLE_ROOTS) walkAbs(join(i, d))
+  for (const [k, v] of inst) out.set(k, v)
   return out
 }
+
+/** A definition source: how one agent's code is imported for a generation. */
+export type DefinitionLoader = (gen: number) => Promise<BotDefinition>
 
 export class CodeReloader {
   readonly root: string
@@ -106,13 +139,16 @@ export class CodeReloader {
   restartReason: string | null = null
   private nextGen = 1
   private readonly files = new Map<Agent, string>()
+  private readonly loaders = new Map<string, DefinitionLoader>()
+  readonly instanceDirs: string[]
+  private readonly heads = new Map<string, string>()
   private pending: Pending | null = null
   private running = false
   private timer: ReturnType<typeof setInterval> | null = null
   private readonly log: Logger
   private readonly importer: (url: string) => Promise<unknown>
-  private readonly git: (args: string[]) => Promise<string>
-  private readonly watchFn: (root: string, onChange: (rel: string) => void) => () => void
+  private readonly git: (args: string[], cwd: string) => Promise<string>
+  private readonly watchFn: (root: string, onChange: (rel: string) => void, instanceDirs: string[]) => () => void
   private readonly exitFn: (code: number, reason: string) => void | Promise<void>
   private readonly now: () => number
   private readonly tickMs: number
@@ -121,7 +157,6 @@ export class CodeReloader {
   private readonly changed = new Set<string>()
   private gitBusy = false
   private gitNext = 0
-  private head: string | null = null
   private mtimes: Map<string, number>
   private lastWhy: string | undefined
   private exiting = false
@@ -131,7 +166,8 @@ export class CodeReloader {
     this.root = opts.root
     this.log = opts.log ?? createLogger('reload')
     this.importer = opts.importer ?? (url => import(url))
-    this.git = opts.git ?? defaultGit(opts.root)
+    this.git = opts.git ?? defaultGit
+    this.instanceDirs = opts.instanceDirs ?? []
     this.watchFn = opts.watch ?? defaultWatch
     this.now = opts.now ?? Date.now
     this.tickMs = opts.tickMs ?? 1000
@@ -140,18 +176,32 @@ export class CodeReloader {
       setTimeout(() => process.exit(code), 300)
     })
     this.agents = opts.agents
-    if (opts.hooks !== false) installReloadHooks(opts.root)
-    this.mtimes = scanSources(opts.root)
+    if (opts.hooks !== false) {
+      installReloadHooks(opts.root)
+      for (const d of this.instanceDirs) addReloadRoot(d)
+    }
+    this.mtimes = scanSources(opts.root, this.instanceDirs)
   }
 
   private agentList (): Agent[] {
     return this.agents().filter(a => this.files.has(a))
   }
 
-  /** Puts an agent under hot reload; `variantFile` is the file its definition came from. */
-  manage (agent: Agent, variantFile: string): void {
+  /**
+   * Puts an agent under hot reload; `variantFile` is the file its definition came from (agents
+   * with the same one share an import). `load` builds the definition for a generation when it
+   * takes more than importing that file (an instance adds its own code on top); then `variantFile`
+   * is only the key.
+   */
+  manage (agent: Agent, variantFile: string, load?: DefinitionLoader): void {
     this.files.set(agent, variantFile)
+    if (load) this.loaders.set(variantFile, load)
     agent.reloader = this
+  }
+
+  /** The repos reload.git pulls: the golemkit root and each instance dir. */
+  private repos (): string[] {
+    return [this.root, ...this.instanceDirs]
   }
 
   /** Starts the background check (pending reloads, the watch and git triggers, the memory restart). */
@@ -159,7 +209,7 @@ export class CodeReloader {
     if (this.timer) return
     this.timer = setInterval(() => { void this.tick() }, this.tickMs)
     this.timer.unref?.()
-    void this.git(['rev-parse', 'HEAD']).then(h => { this.head = h }, () => {})
+    for (const dir of this.repos()) void this.git(['rev-parse', 'HEAD'], dir).then(h => { this.heads.set(dir, h) }, () => {})
   }
 
   stop (): void {
@@ -261,7 +311,7 @@ export class CodeReloader {
     const gen = this.nextGen++
     const report: ReloadReport = { ok: false, generation: this.generation, ms: 0, head: null, filesChanged: 0, stableChanged: [], agents: [] }
     try {
-      report.head = await this.git(['rev-parse', 'HEAD']).catch(() => null)
+      report.head = await this.git(['rev-parse', 'HEAD'], this.root).catch(() => null)
       const changes = this.scanChanges()
       report.filesChanged = changes.reloadable + changes.stable.length
       report.stableChanged = changes.stable
@@ -269,8 +319,8 @@ export class CodeReloader {
       this.loaded++
       try {
         for (const file of new Set(this.files.values())) {
-          const mod = await this.importer(generationUrl(file, gen)) as { default?: BotDefinition }
-          const def = mod?.default
+          const load = this.loaders.get(file)
+          const def = load ? await load(gen) : (await this.importer(generationUrl(file, gen)) as { default?: BotDefinition })?.default
           if (!def?.name || !Array.isArray(def.skills) || !Array.isArray(def.brains)) throw new Error(`${relative(this.root, file)} has no default defineVariant({...}) export`)
           defs.set(file, def)
         }
@@ -312,15 +362,16 @@ export class CodeReloader {
 
   /** Files changed on disk since the last scan: reloadable count and the stable ones by name. */
   private scanChanges (): { reloadable: number, stable: string[] } {
-    const now = scanSources(this.root)
+    const now = scanSources(this.root, this.instanceDirs)
     let reloadable = 0
     const stable: string[] = []
     for (const [f, m] of now) {
       if (this.mtimes.get(f) === m) continue
-      if (isStablePath(f)) stable.push(f)
+      if (isAbsolute(f)) reloadable++
+      else if (isStablePath(f)) stable.push(f)
       else if (isReloadablePath(f)) reloadable++
     }
-    for (const f of this.mtimes.keys()) if (!now.has(f) && isReloadablePath(f)) reloadable++
+    for (const f of this.mtimes.keys()) if (!now.has(f) && (isAbsolute(f) || isReloadablePath(f))) reloadable++
     this.mtimes = now
     return { reloadable, stable }
   }
@@ -338,8 +389,8 @@ export class CodeReloader {
     const s = this.settings()
     // reload.watch
     if (s.anyWatch && !this.closeWatch) {
-      this.closeWatch = this.watchFn(this.root, rel => this.onFileChange(rel, s.watchDebounceMs))
-      this.log.info('watching src/ and variants/ for changes (reload.watch)')
+      this.closeWatch = this.watchFn(this.root, rel => this.onFileChange(rel, s.watchDebounceMs), this.instanceDirs)
+      this.log.info(`watching src/ and variants/${this.instanceDirs.length ? ` and ${this.instanceDirs.map(d => join(d, 'src')).join(', ')}` : ''} for changes (reload.watch)`)
     } else if (!s.anyWatch && this.closeWatch) {
       this.closeWatch()
       this.closeWatch = null
@@ -370,7 +421,7 @@ export class CodeReloader {
   }
 
   private onFileChange (rel: string, debounceMs: number): void {
-    if (!rel.endsWith('.ts') || (!isReloadablePath(rel) && !isStablePath(rel))) return
+    if (!rel.endsWith('.ts') || (!isAbsolute(rel) && !isReloadablePath(rel) && !isStablePath(rel))) return
     this.changed.add(rel)
     if (this.watchTimer) clearTimeout(this.watchTimer)
     this.watchTimer = setTimeout(() => {
@@ -382,22 +433,29 @@ export class CodeReloader {
     this.watchTimer.unref?.()
   }
 
-  /** git pull --ff-only; queues a reload when HEAD moved. */
+  /** git pull --ff-only in golemkit and each instance repo; queues one reload when any HEAD moved. */
   async pullOnce (): Promise<boolean> {
     if (this.gitBusy) return false
     this.gitBusy = true
+    const moved: string[] = []
     try {
-      const before = this.head ?? await this.git(['rev-parse', 'HEAD'])
-      await this.git(['pull', '--ff-only', '--quiet'])
-      const after = await this.git(['rev-parse', 'HEAD'])
-      this.head = after
-      if (after === before) return false
-      this.log.info(`git: HEAD moved ${before.slice(0, 7)} -> ${after.slice(0, 7)}`)
-      void this.request({ reason: `git ${before.slice(0, 7)}..${after.slice(0, 7)}` })
+      for (const dir of this.repos()) {
+        const name = dir === this.root ? 'git' : `git ${relative(dirname(dir), dir)}`
+        try {
+          const before = this.heads.get(dir) ?? await this.git(['rev-parse', 'HEAD'], dir)
+          await this.git(['pull', '--ff-only', '--quiet'], dir)
+          const after = await this.git(['rev-parse', 'HEAD'], dir)
+          this.heads.set(dir, after)
+          if (after === before) continue
+          this.log.info(`${name}: HEAD moved ${before.slice(0, 7)} -> ${after.slice(0, 7)}`)
+          moved.push(`${name} ${before.slice(0, 7)}..${after.slice(0, 7)}`)
+        } catch (e) {
+          this.log.warn(`${name} pull failed: ${(e as Error).message}`)
+        }
+      }
+      if (!moved.length) return false
+      void this.request({ reason: moved.join(', ') })
       return true
-    } catch (e) {
-      this.log.warn(`git pull failed: ${(e as Error).message}`)
-      return false
     } finally {
       this.gitBusy = false
     }

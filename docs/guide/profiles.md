@@ -16,6 +16,9 @@ just run pax         # profiles/pax.yaml
 just run pax -v      # same, with debug logging
 ```
 
+A bot can also live in a directory (and repo) of its own, with its profile as `golem.yaml`, its
+context pack, code, tests and data: see [Instance directories](./instances).
+
 ## Personal values from the environment
 
 Profiles, their context packs (AGENTS.md, USER.md, skills, hooks.yaml), [fleet files](/guide/running#a-fleet) and scene

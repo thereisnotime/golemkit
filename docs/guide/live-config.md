@@ -190,6 +190,36 @@ can't change their own.
 | `reload.maxGenerations` | 1–1000 | old code stays in memory: after this many reloads the process restarts once at a quiet moment (default 20) |
 | `reload.actionWaitS` | 0–600 | how long a reload lets the running job finish before stopping it, s (default 20; follow and guard start again on the new code) |
 | `reload.restartExitCode` | 1–255 | exit code of that restart, non-zero so `Restart=on-failure` brings it back (default 75) |
+| `autonomy.enabled` | on/off | [autonomy](./autonomy): look for problems (death loops, stuck, repeated failures, crashes) and start a coding agent on the instance repo by itself (default off; `autonomy run` works either way) |
+| `autonomy.git` | on/off | commit a change that passed the check (default off: left uncommitted in the run worktree) |
+| `autonomy.push` | on/off | push that commit to the instance branch after pull --rebase (default off) |
+| `autonomy.frameworkPrs` | on/off | open a golemkit PR from a branch for fixes that belong in the framework (default off: a proposal file only) |
+| `autonomy.checkIntervalS` | 30–86400 | seconds between two looks at the journal and status (default 300) |
+| `autonomy.minGapMinutes` | 0–10080 | minutes between the end of one run and the next (default 30) |
+| `autonomy.cooldownMinutes` | 0–100000 | the same problem is worked on at most this often, minutes (default 360) |
+| `autonomy.maxAttempts` | 1–100 | runs per problem within autonomy.attemptWindowHours before it is left to the owner (default 3) |
+| `autonomy.attemptWindowHours` | 1–10000 | window for autonomy.maxAttempts, hours (default 72) |
+| `autonomy.maxRunsPerDay` | 0–100 | runs a day at most, manual ones included (default 4) |
+| `autonomy.dailyMinutes` | 0–1440 | agent minutes a day at most (default 120) |
+| `autonomy.maxCostUsdPerDay` | 0–10000 | agent cost a day at most in USD, when the agent reports it (default 0 = no limit) |
+| `autonomy.maxBudgetUsd` | 0.1–1000 | one run's spending limit in USD, {maxBudgetUsd} in autonomy.agentCommand (default 5) |
+| `autonomy.runTimeoutMinutes` | 1–720 | one run's time limit; the agent is killed after it (default 30) |
+| `autonomy.checkTimeoutMinutes` | 1–240 | the check's time limit, minutes (default 10) |
+| `autonomy.keepWorktrees` | on/off | keep the worktree of runs that committed or changed nothing (default off; failed and uncommitted runs keep theirs) |
+| `autonomy.windowHours` | 1–720 | journal look-back of the detector, hours (default 24) |
+| `autonomy.deathLoop.deaths` | 2–100 | this many deaths within autonomy.deathLoop.minutes are a death loop (default 3) |
+| `autonomy.deathLoop.minutes` | 1–1440 | window of a death loop, minutes (default 30) |
+| `autonomy.deathsPerCause` | 1–1000 | this many deaths of one cause within autonomy.windowHours are a problem (default 6) |
+| `autonomy.stuckMinutes` | 1–10080 | status stuck for this long is a problem, minutes (default 30) |
+| `autonomy.samePosMinutes` | 1–10080 | in one spot this long while it wants to work is a problem, minutes (default 90) |
+| `autonomy.samePosRadius` | 0–1000 | blocks it may move and still be in the same spot (default 4) |
+| `autonomy.failures.count` | 2–1000 | the same action failing with the same message this often is a problem (default 6) |
+| `autonomy.failures.minutes` | 1–10080 | window for autonomy.failures.count, minutes (default 60) |
+| `autonomy.idleBlockerMinutes` | 1–10080 | idle or stuck with a blocker this long is a problem, minutes (default 90) |
+| `autonomy.crashes` | 0–100 | crashes within autonomy.windowHours that are a problem (default 1, 0 = ignore crashes) |
+| `autonomy.regression.hours` | 0.5–168 | hours before and after an autonomy commit compared for a regression (default 6) |
+| `autonomy.regression.factor` | 1–100 | deaths + failures after the commit above this many times the rate before = regression (default 2) |
+| `autonomy.regression.minEvents` | 1–1000 | fewest deaths + failures after a commit for a regression (default 4) |
 | `trips.enabled` | on/off | [trips](./behaviors#trips) that behaviours start: prepare (food from own chests, weapon, health) and turn back when food or daylight runs short (default on) |
 | `trips.food` | 0–64 | food items to top up to from the pantry (own and configured chests near home) before a trip (default 8) |
 | `trips.minFood` | 0–64 | fewest food items to leave with; food trips are exempt (default 4) |

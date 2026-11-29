@@ -84,3 +84,9 @@ export {
   type MaterialSource, type MaterialSourcesSettings
 } from './materialSources.ts'
 export { baseAnchored, baseAnchoredKeys, baseAnchoredPlaces } from './baseAnchored.ts'
+export { defineInstance, applyInstance, findInstanceDir, instancePaths, INSTANCE_PROFILE_FILES, type InstanceDefinition, type InstancePaths } from './instance.ts'
+export {
+  AUTONOMY_DEFAULTS, autonomySettings, detectProblems, manualProblem, normalize as normalizeProblem, planRun, usage as autonomyUsage,
+  buildBrief, cleanCommitMessage, scrubSecrets, STANDING_RULES,
+  type AutonomySettings, type Problem, type ProblemKind, type StatusSample, type CrashRecord, type AutonomyCommit, type RunRecord, type RunOutcome, type PlanDecision
+} from './autonomy/index.ts'

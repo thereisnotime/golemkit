@@ -26,6 +26,11 @@ export interface BotDefinition {
   onSpawn? (agent: Agent, bot: GameClient): void
   /** The game this variant plays; Minecraft Java by default. */
   adapter?: AdapterFactory
+  /**
+   * Extra armable behaviours (defineBehavior definitions) for the behaviours brain, on top of the
+   * built-in library: an instance's own (docs/guide/instances.md).
+   */
+  behaviors?: readonly { name: string }[]
 }
 
 /** A variant: a kind of bot (skills + brains + defaults). `defineBot` is the older name. */

@@ -31,6 +31,8 @@ import { minecraftJava } from '../adapters/minecraft-java/adapter.ts'
 import { Scope, bindClientScope, type ScopeCounts } from './reload/scope.ts'
 import type { CodeReloader } from './reload/reloader.ts'
 import { reloadAction } from './reload/action.ts'
+import type { AutonomySupervisor } from './autonomy/supervisor.ts'
+import { autonomyAction } from './autonomy/action.ts'
 
 export interface ChatMessage {
   from: string
@@ -175,6 +177,8 @@ export class Agent extends TypedEmitter<AgentEvents> {
   generation = 0
   /** Set by the process's CodeReloader when hot reload is available (src/core/reload/reloader.ts). */
   reloader: CodeReloader | null = null
+  /** Set by the CLI when the bot runs from an instance directory (src/core/autonomy, docs/guide/autonomy.md). */
+  autonomy: AutonomySupervisor | null = null
   private reloading = false
   /** When the bot last got hurt (adapter `hurt`), for the quiet-moment check. */
   lastHurtAt = 0
@@ -258,7 +262,7 @@ export class Agent extends TypedEmitter<AgentEvents> {
     for (const skill of this.skills) {
       for (const action of skill.actions ?? []) this.registerAction(action, skill.capabilities)
     }
-    for (const a of [statusAction, reloadAction]) if (!this.actions.has(a.name)) this.registerAction(a)
+    for (const a of [statusAction, reloadAction, autonomyAction]) if (!this.actions.has(a.name)) this.registerAction(a)
   }
 
   /** The current code generation's scope (brain start level); see docs/guide/hot-reload.md. */

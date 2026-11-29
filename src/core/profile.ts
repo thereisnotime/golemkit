@@ -14,6 +14,7 @@ import { dirname, isAbsolute, join, resolve } from 'node:path'
 import YAML from 'yaml'
 import { z } from 'zod'
 import { ReloadSettingsSchema } from './reload/settings.ts'
+import { AutonomySettingsSchema } from './autonomy/settings.ts'
 import type { InstanceOptions, ServerConfig } from './definition.ts'
 import { expandEnv } from './definition.ts'
 import { LoggingSchema } from './fleetFile.ts'
@@ -75,7 +76,13 @@ const IntentLayerSchema = z.object({
 
 export const ProfileSchema = z.object({
   variant: z.string().describe('variant name (variants/<name>.ts) or path'),
+  /** Instance name (docs/guide/instances.md); default the profile file name, or the instance directory name. */
+  name: z.string().regex(/^[\w.-]+$/).optional(),
   description: z.string().optional(),
+  /** Where the bot keeps its data (storage, journal, status, autonomy runs), relative to the profile file. Default data/bots/<username>, or data/ in an instance. */
+  dataDir: z.string().optional(),
+  /** Autonomy mode (docs/guide/autonomy.md): find problems in the journal and status, start a coding agent on the instance repo. Lands in settings.autonomy. */
+  autonomy: AutonomySettingsSchema.strict().optional().describe('autonomy: detect problems and let a coding agent fix the instance (off by default)'),
   username: z.string().optional(),
   owners: z.array(z.string()).optional(),
   canDig: z.boolean().optional(),
@@ -275,7 +282,14 @@ export function unknownProfileKeys (raw: unknown, schema: z.ZodType = ProfileSch
   return out
 }
 
-export function parseProfile (text: string, name = 'profile', file = '(inline)'): LoadedProfile {
+export interface ParseProfileOptions {
+  /** Context pack directory to use when the profile has no `context:` key (an instance's context/). */
+  contextDir?: string
+  /** Data directory when the profile has no `dataDir:` key (an instance's data/). */
+  dataDir?: string
+}
+
+export function parseProfile (text: string, name = 'profile', file = '(inline)', popts: ParseProfileOptions = {}): LoadedProfile {
   const raw = YAML.parse(expandEnv(text))
   const profile = ProfileSchema.parse(raw)
   const unknown = unknownProfileKeys(raw)
@@ -292,7 +306,9 @@ export function parseProfile (text: string, name = 'profile', file = '(inline)')
   if (profile.npcMode !== undefined) settings.npcMode = profile.npcMode
   if (profile.status !== undefined) settings.status = { ...(settings.status as object | undefined), ...(profile.status === true ? {} : profile.status === false ? { file: false, alert: false } : profile.status) }
   if (profile.reload !== undefined) settings.reload = { ...(settings.reload as object | undefined), ...profile.reload }
+  if (profile.autonomy !== undefined) settings.autonomy = { ...(settings.autonomy as object | undefined), ...profile.autonomy }
   if (profile.askHelp !== undefined) settings.askHelp = { ...(settings.askHelp as object | undefined), ...(typeof profile.askHelp === 'boolean' ? { enabled: profile.askHelp } : profile.askHelp) }
+  if (profile.name) name = profile.name
   settings.profileName = name   // so the bot can tell which profile it is (observe: profile)
   if (profile.llm) settings.llm = { ...(settings.llm as object | undefined), ...profile.llm }
   if (profile.intents) {
@@ -324,8 +340,11 @@ export function parseProfile (text: string, name = 'profile', file = '(inline)')
     const build = (settings.build ?? {}) as { blueprintDirs?: string | string[] }
     settings.build = { ...build, blueprintDirs: [...[build.blueprintDirs ?? []].flat(), ...[profile.blueprints].flat().map(d => resolveDir(d, file))] }
   }
-  const context = resolveContext(profile.context, name, file)
+  const context = profile.context === undefined && popts.contextDir
+    ? (CONTEXT_FILES.some(f => existsSync(join(popts.contextDir!, f))) ? resolve(popts.contextDir) : undefined)
+    : resolveContext(profile.context, name, file)
   if (context !== undefined) settings.context = context
+  const dataDir = profile.dataDir ? (isAbsolute(profile.dataDir) || file === '(inline)' ? resolve(profile.dataDir) : resolve(dirname(file), profile.dataDir)) : popts.dataDir
   return {
     name,
     file,
@@ -336,6 +355,7 @@ export function parseProfile (text: string, name = 'profile', file = '(inline)')
       ...(profile.persona ? { persona: profile.persona } : {}),
       ...(profile.owners ? { owners: profile.owners } : {}),
       ...(profile.canDig !== undefined ? { canDig: profile.canDig } : {}),
+      ...(dataDir ? { dataDir } : {}),
       settings
     }
   }
