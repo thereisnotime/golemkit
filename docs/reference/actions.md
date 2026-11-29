@@ -309,13 +309,25 @@ No parameters.
 
 ### `retreat`
 
-Back off from nearby hostile mobs (used by reflexes at low health).
+Get away from the hostile mobs around by the escape the safety planner rates best (home, a shelter, a pillar, a sprint), then heal (used by reflexes).
 
 *internal*
 
 | param | type | required | default | description |
 |---|---|---|---|---|
 | `distance` | number (6..32) |  | `18` |  |
+
+### `shelter`
+
+Close itself in until morning (or until the mobs leave) by whatever works where it is: walk out of a protected area and off ice or water first, then dig down and seal the hole, or wall itself in with carried blocks, or pillar up out of melee reach. Used by stay_safe.
+
+*long-running*
+
+| param | type | required | default | description |
+|---|---|---|---|---|
+| `method` | `auto` \| `dig` \| `enclose` \| `pillar` |  | `"auto"` | how; auto lets the safety planner pick |
+| `untilDay` | boolean |  | `true` | stay until morning instead of until the mobs leave |
+| `maxMinutes` | number (0.5..15) |  | `15` | give up waiting after this long |
 
 ### `hunt`
 
@@ -468,7 +480,7 @@ Show one setting, what it does and whether it was changed in game.
 
 ### `config_set`
 
-Change a setting live (owners only), e.g. config_set llm.listen all, config_set reflexes.retreatBelow 6. Persists until config_reset.
+Change a setting live (owners only), e.g. config_set llm.listen all, config_set reflexes.eatBelow 12. Persists until config_reset.
 
 *non-exclusive*
 

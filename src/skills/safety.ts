@@ -8,7 +8,7 @@ import { defineAction, ok, fail, z, fmtPos, goals, goto, sleep, checkAborted } f
 import { safetyPlan, safetySettings, exitPoint, toDawnS, type SafetySituation, type SafetyDecision, type SafetyOption, type SafetySettings } from './safetyPlan.ts'
 import { homeThroughThreats } from './retreatPlan.ts'
 import { threatsAround, defenceOf, difficultyOf, bestCarriedWeapon } from './retreat.ts'
-import { fillerBlock, bestFood, roofAbove, pitHere } from './survival.ts'
+import { fillerBlock, bestFood, roofAbove, shelteredHere } from './survival.ts'
 import { getHome, homeOffset, sameDimension, findStandable, dryLandOffsets } from './navigation.ts'
 import { creeperFuseLit } from './fight.ts'
 import { creeperSettingsOf, nearBase, litFor } from './creeper.ts'
@@ -123,7 +123,6 @@ export function readSituation (bot: Bot, agent: Agent, o: SituationOpts = {}): S
   const onIce = /ice/.test(floor?.name ?? '')
   const inWater = /water/.test(feetName)
   const s = safetyOf(agent)
-  const pit = pitHere(bot, agent)
   return {
     health: bot.health,
     food: bot.food,
@@ -140,7 +139,7 @@ export function readSituation (bot: Bot, agent: Agent, o: SituationOpts = {}): S
     bed: agent.getAction?.('sleep') && dawn > 0 ? (d => d === null ? null : { dist: d })(bedDist(bot)) : null,
     threats,
     roofed: roofAbove(bot, 12) !== null,
-    sealed: pit?.act === 'stay' || agent.currentAction?.name === 'bunker',
+    sealed: shelteredHere(bot) || agent.currentAction?.name === 'bunker',
     onIce,
     inWater,
     diggable: !!floor && floor.boundingBox === 'block' && !onIce && (blocks > 0 || HAND_DROPS.test(floor.name) || items.some(i => /_pickaxe$/.test(i.name))),
@@ -201,7 +200,7 @@ async function enclose (ctx: ActionContext): Promise<{ ok: boolean, note: string
   return left === 0 ? { ok: true, note: `walled in with ${placed} blocks` } : { ok: false, note: `walled in ${placed} of ${cells.length}, ${left} open` }
 }
 
-/** Walk somewhere first (out of protection, onto land). Movement seam: the local movement planner replaces this goto once it lands. */
+/** Walk somewhere first (out of protection, onto land). goto hands over to the local movement planner (localMove.ts) when the pathfinder fails or stalls. */
 async function walkTo (ctx: ActionContext, x: number, y: number | null, z: number): Promise<boolean> {
   try {
     await goto(ctx.bot, y === null ? new goals.GoalNearXZ(x, z, 2) : new goals.GoalNear(x, y, z, 1), ctx.signal)

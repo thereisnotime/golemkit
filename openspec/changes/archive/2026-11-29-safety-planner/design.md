@@ -11,7 +11,7 @@ Each safety rule answered one incident with its own thresholds, and the order be
 - **Eat** is a prefix: 1.6 s of eating under whatever reaches it, then the best other option with the food (and sprint) it gives.
 - **Hard rules** stay outside the scores: a lit creeper within 6 blocks (evade or shield, techniques.creeperEscape), then drowning. The reflex referee is unchanged.
 - **Hysteresis** is `stick`: the running option is that much cheaper. Walking home no longer flips to digging in at a distance limit.
-- **Movement seam**: shelter walks with goto (GoalNearXZ / GoalNear) to the exit or land spot; the local movement planner being built on another branch replaces `walkTo` in safety.ts when it lands.
+- **Movement**: shelter walks with goto (GoalNearXZ / GoalNear) to the exit or land spot; goto hands over to the local movement planner (localMove.ts, landed alongside) when the pathfinder fails. `walkTo` in safety.ts is the one place to change if shelter should call localMove directly.
 
 ## Risks
 - The constants (nightDps 0.25, landed 0.5, turnHits 2) are estimates from the incident logs, not measurements; every one is a live toggle. With no home, the planner digs in at night unless well geared, which is more cautious than before.

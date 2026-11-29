@@ -316,9 +316,9 @@ status shows it as `event`.
 
 The numbers are estimates, not a simulation: `landed`, `nightDps` and the death spread are
 guesses from watching duels and the death log, and the planner knows nothing about terrain beyond
-the snapshot. Not done: digging sideways into a wall as a shelter method, and the unified local
-movement planner (being built separately): `shelter` walks to land and out of protection with
-`goto` for now, the seam is `walkTo` in `safety.ts`.
+the snapshot. Not done: digging sideways into a wall as a shelter method. `shelter` walks to land
+and out of protection with `goto`, which hands over to the [local movement
+planner](#local-movement-planner) when the pathfinder fails (`walkTo` in `safety.ts`).
 
 #### Before the planner
 
