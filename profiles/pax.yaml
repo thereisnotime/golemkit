@@ -117,10 +117,12 @@ behaviors:
   collect_drops: { radius: 16 }   # pick up dropped items nearby (including its own after dying)
   keep_tools_upgraded: { upTo: iron, armour: true }   # stone tools asap (sword right after the pickaxe), then furnace + iron tools and iron armour;
                                                       # short of wood: its own chests, else a wood need for chop_wood_loop
+  meet_needs: {}                  # the needs driver (docs/guide/requirements.md): weapon, food, bed, pickaxe, shelter, then tools
+                                  # and gear, each planned from what is around (chests, a reachable tree, animals, sheep...)
   chop_wood_loop: { enabled: false, rings: [32, 64, 128, 250] }   # armed by npc mode / at runtime; no tree close: remembered trees,
                                                                   # then rings out to 250 blocks with a trip there and back
   keep_spawn_bed: { homeRange: 6, graceSeconds: 12, ask: true }   # a bed by home (fortress, approved by ${MC_OWNER:-Robin}) as respawn point:
-                              # own bed, else one from its chests, else crafted (shears or sheep); at night a short sleep,
+                              # own bed, else one from its chests, else made (requirements planner); at night a short sleep,
                               # asking players still up to go to bed; redone when it respawns away from home
   # Spawn-proofing (owner's OK on 2026-11-23 for torches around home and farm:1 in the fortress):
   # Pax got into creeper/skeleton/zombie fights by home. By day, once a Minecraft day per area or

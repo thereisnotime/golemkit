@@ -403,7 +403,17 @@ can't change their own.
 | `spawnBed.urgent` | on/off | ([spawn first](./start-over#after-settling-spawn-first)) with a home and the respawn point not at it, getting a bed there and setting the point comes before gear, farm and wood work (default on) |
 | `spawnBed.score` | 0–79 | keep_spawn_bed score while the respawn point is not at home with urgent on (default 42: above gear 28, farm 30, wood 38, below starving 45 and food) |
 | `spawnBed.normalScore` | 0–79 | keep_spawn_bed score otherwise (default 24) |
-| `spawnBed.fromString` | on/off | short of wool for a bed, craft white wool from string (4 each), carried or from its chests (default on) |
+| `requirements.enabled` | on/off | ([requirements planner](./requirements)) meet_needs works through the requirement goals (default on) |
+| `requirements.goals` | list | goals in priority order (default weapon, food, bed, pickaxe, shelter, stone_tools, iron_pickaxe, shield, iron_armour, iron_tools) |
+| `requirements.foodPoints` | 1–200 | food points the food goal keeps carried (default 20) |
+| `requirements.shelterBlocks` | 0–256 | blocks the shelter goal keeps carried (default 16) |
+| `requirements.radius` | 8–128 | how far the planner looks for trees, stone, ore, grass and animals (default 48) |
+| `requirements.searchAtNight` | on/off | plan to go looking for things out of sight at night too (default off) |
+| `requirements.avoidMinutes` | 0–1440 | a source whose step failed is skipped this long, so the next plan takes another (default 10) |
+| `requirements.maxSteps` | 1–60 | steps one obtain or trip preparation takes at most (default 12) |
+| `requirements.survivalScore` | 0–79 | meet_needs score for weapon, food, bed, pickaxe, shelter (default 33) |
+| `requirements.toolsScore` | 0–79 | meet_needs score for the tool tiers (default 27) |
+| `requirements.gearScore` | 0–79 | meet_needs score for shield and armour (default 22) |
 | `stash.enabled` | on/off | ([stashing precious things](./start-over#stashing-precious-things)) put precious things (stash.kinds) into a chest at home when weak or right after a start-over settles (default on) |
 | `stash.kinds` | names | pack kinds that count as precious: gem, treasure, metal, ore, dust, ammo, seeds, light, fuel, material, plant, wood, stone, block, gear, food (default gem, treasure, metal, ore, dust) |
 | `stash.keep` | names | item names never stashed (comma separated; prefix* and *suffix work) |

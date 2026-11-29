@@ -54,11 +54,14 @@ flowchart TD
   class ORE,FUEL,DIA,DT inst
 ```
 
-The decision is a pure function, `nextToolUpgrade(inventory, nearby, gameMode, { upTo, kinds, armour })`
-in `src/skills/progression.ts`. It returns one step (`craft`, `gather`, `craft_furnace`,
-`smelt`, `creative_get`) or nothing, and is unit tested. A step it can't do (no iron ore seen)
-ends the plan, so the bot stops at the best tier it can reach and says so. In creative mode it
-takes the tools with `creative_get` and never gathers.
+The order is a pure function, `upgradeGoals(inventory, { upTo, kinds, armour, bucket, shield, mining })`
+in `src/skills/progression.ts`: the goals still ahead, first to last. How to get each one (wood,
+sticks, a crafting table, cobblestone, a furnace, ore, fuel, its chests) is the
+[requirements planner](./requirements)'s, the same one trips, the bed and `meet_needs` use;
+`nextUpgrade` gives the first goal it can plan and its steps (unit tested in
+`test/progression.test.ts`). A goal it can't plan now (no iron ore seen) is passed over for the
+next one, so the bot stops at the best tier it can reach and says why. In creative mode it takes
+the tools with `creative_get` and never gathers.
 
 ### The iron chain
 
@@ -70,23 +73,20 @@ Iron goes, in order (`ironChain` in `src/skills/progression.ts`, unit tested):
    can set it: `ctx.bb.setNeed('bucket', 1)`, exported as `BUCKET_NEED` from
    `behaviors/tools.ts`) the bucket comes before the pickaxe and the [gear need](./needs-and-idle#needs)
    is urgent (0.6). A water or lava bucket counts;
-3. a shield (1 ingot, 6 planks of any kind) with `shield` (on by default). It doesn't wait its turn:
-   as soon as there is an ingot it is not the one the next item needs right now, the shield is made
-   (it blocks skeleton arrows and creeper blasts), and the gear need ranks a shield it can make now
-   at 0.7;
+3. a shield (1 ingot, 6 planks of any kind) with `shield` (on by default); the gear need ranks a
+   shield it can make now at 0.7;
 4. with `armour`: chestplate (8), leggings (7), helmet (5), boots (4), the most protection per
    ingot first. Any iron, diamond or netherite piece, carried or worn, covers its slot;
 5. the other tools below iron: sword (2), axe (3), shovel (1).
 
-Ingots wait for the next item in line while more iron is to be had (raw iron to smelt, ore in sight,
-prospecting); with no more iron to be had they go to the first item further down they pay for, so 2
-ingots and no ore become a shield, not a sword. Worn armour and the shield in the offhand count as
+With no more iron to be had for the next item, the planner passes it over and the ingots go to the
+first item further down they pay for, so 2 ingots and no ore become a shield, not a sword. Worn armour and the shield in the offhand count as
 held (they are not in `inventory.items()`, which made the planner want a second helmet before).
 Safe mining's shield-first rule (below) still turns the very first ingot into a shield when
 `mining.gear` asks for one.
 
-**Smelting.** Coal, then charcoal from logs (burnt with planks), then planks as the last resort for
-any batch. The furnace it puts down is remembered as the place `furnace`; with no furnace within 32
+**Smelting.** The fuel the planner finds cheapest: coal or charcoal it holds, else planks or logs
+(planks burn 1.5 smelts each; charcoal is made when that is cheaper than the wood it saves). The furnace it puts down is remembered as the place `furnace`; with no furnace within 32
 blocks it walks to that one (within 128 blocks, forgotten when it is gone), else home first, so the
 furnace goes by home and not at the bottom of a mine.
 
@@ -97,18 +97,15 @@ for every stone tool still to come.
 
 ### Short of wood
 
-**Planks per kind.** Recipes take planks of one kind: two spruce planks make sticks, one oak and one spruce plank
-make nothing. The planner counts wood that way (`usablePlankUnits`: a lone plank of a kind no
-log in the inventory turns into counts for nothing), and `ensureSticks` / `ensureTool` top up
-one kind from the logs (`plankTopUp`). Before that fix Pax looped for hours on "could not make
-sticks for a stone pickaxe" while carrying spruce logs, because it held 1 oak and 1 spruce plank
-and counted them as the 2 planks the sticks needed.
+**Planks per kind.** Sticks, tables, chests and tools take any planks (a tag recipe: the server
+mixes them, `mixedRecipe.ts`); stairs, slabs and boats take one kind. The planner reads the tags
+from the recipe data, so 1 oak and 1 spruce plank do make sticks.
 
-When the next step needs logs, `upgrade_tools` first takes logs (then planks of one kind) out of
-the bot's own chests within 48 blocks (the ones it placed and `storage.chests` from the profile,
-those known to hold wood first), then fells a tree within 32 blocks. If neither works the step
-fails with "needs wood: ..." and `data.need = 'wood'`. `keep_tools_upgraded` then sets the `wood`
-need on the [blackboard](/concepts/architecture#fleets-and-multiple-servers), which makes `chop_wood_loop` run at a higher score (38 instead of 30)
+When the next step needs wood, the planner takes logs or planks from the bot's own chests (when
+container memory says they are there), else plans to chop the nearest tree it can reach: trees in
+the unreachable-tree memory don't count, and a tree whose felling fails is skipped for
+`requirements.avoidMinutes` so the next plan takes another one. If felling fails, the step fails
+with `data.need = 'wood'`; `keep_tools_upgraded` then sets the `wood` need on the [blackboard](/concepts/architecture#fleets-and-multiple-servers), which makes `chop_wood_loop` run at a higher score (38 instead of 30)
 and search further out (see [the wood ladder](#the-wood-ladder)). Its failure back-off has a retry key, the
 usable wood it holds: as soon as that changes (a tree felled, the owner hands over logs) the
 back-off ends and the upgrade runs again, instead of waiting out 60, 120, 240... seconds.
@@ -287,21 +284,12 @@ turn-back it walks home and says so. `chop_tree` rings past 64 blocks are trips 
 
 ### Iron and gear from its chests
 
-Before planning, `upgrade_tools` takes what the steps ahead need out of its own and configured
-chests near home (the pure `upgradeTakes` in `src/skills/progression.ts` and `gearWant` in
-`src/skills/storagePlan.ts`), counting only what it doesn't already carry:
+What its own and configured chests near home hold ([container memory](/guide/search#container-memory))
+is part of the planner's world: cobblestone, iron ingots, raw iron, coal, charcoal, diamonds, a
+shield, armour pieces are taken out when that is the cheapest way to the next goal, and armour and a
+shield go on after the run.
 
-- cobblestone for every tool still below stone;
-- iron ingots, then raw iron, for every iron tool still to make, the iron armour with `armour`,
-  and the shield safe mining wants first;
-- coal, then charcoal, to smelt the raw iron it will hold (one per 8);
-- diamonds with `up_to=diamond`;
-- a shield when it has none, and an iron, diamond or netherite piece for each armour slot it
-  neither wears nor carries; these go on right away.
-
-`keep_tools_upgraded` runs for this even when the plan has nothing else to do (no ore in sight),
-going by [container memory](/guide/search#container-memory): it walks over only when it saw the
-items there. On Pax that is the 9 iron ingots and the shield in the second chest by home. Iron and
+It walks over only when it saw the items there. On Pax that is the 9 iron ingots and the shield in the second chest by home. Iron and
 fuel it carries are kept out of [deposit_when_full](/guide/behaviors#storing-at-home-deposit-when-full)
 until the iron tools and armour are done.
 

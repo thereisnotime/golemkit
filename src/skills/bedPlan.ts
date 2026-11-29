@@ -1,30 +1,17 @@
 // Pure planning for keep_spawn_bed: where the respawn point is (from server messages and
 // where the bot comes back after dying), where to put a bed near home, what to do next to get
-// one (inventory, own chests, craft from wool and planks, shear or hunt sheep, search rings),
+// one (inventory, own chests; anything else is the requirements planner's: requirePlan.ts),
 // and how long to stay in bed at night while other players are still up. No Mineflayer here;
 // the skill (bed.ts) and the behaviour feed it plain data. Unit-tested in test/bed-plan.test.ts.
-import { nextRing, recordSearch, type SearchRecord } from './foodPlan.ts'
-import { plankTopUp, samePlanks } from './toolkit.ts'
 import { toggleSettings } from '../core/toggles.ts'
 
 export interface Pos { x: number, y: number, z: number }
 export type Facing = 'north' | 'south' | 'east' | 'west'
 
-/** Wool colours in the order of the sheep's wool metadata (low 4 bits). */
-export const WOOL_COLOURS = [
-  'white', 'orange', 'magenta', 'light_blue', 'yellow', 'lime', 'pink', 'gray',
-  'light_gray', 'cyan', 'purple', 'blue', 'brown', 'green', 'red', 'black'
-] as const
-
-/** Default search rings around home for sheep, smallest first. */
-export const SHEEP_RINGS = [64, 128, 250] as const
-/** An empty sheep ring is not searched again for this long. */
-export const SHEEP_RING_MEMORY_MS = 30 * 60_000
 /** Respawning this close to the bed counts as respawning at the bed. */
 export const RESPAWN_NEAR_BED = 4
 
 const BED_RE = /^(?:[a-z0-9_]+:)?([a-z_]+)_bed$/
-const WOOL_RE = /^(?:[a-z0-9_]+:)?([a-z_]+)_wool$/
 
 export const isBedItem = (name: string): boolean => BED_RE.test(name)
 
@@ -264,25 +251,6 @@ export function planBedSpot (center: Pos, at: CellAt, o: BedSpotOptions = {}): B
 
 // ------------------------------------------------------------------ what to do next
 
-/** Wool counts per colour. */
-export function woolByColour (inv: Record<string, number>): Record<string, number> {
-  const out: Record<string, number> = {}
-  for (const [k, v] of Object.entries(inv)) {
-    const m = WOOL_RE.exec(k)
-    if (m && v > 0 && (WOOL_COLOURS as readonly string[]).includes(m[1]!)) out[m[1]!] = (out[m[1]!] ?? 0) + v
-  }
-  return out
-}
-
-/** The colour with the most wool (white on ties), or null with no wool at all. */
-export function bestWool (inv: Record<string, number>): { colour: string, count: number } | null {
-  let best: { colour: string, count: number } | null = null
-  for (const [colour, count] of Object.entries(woolByColour(inv))) {
-    if (!best || count > best.count || (count === best.count && colour === 'white')) best = { colour, count }
-  }
-  return best
-}
-
 export interface OwnChest extends Pos {
   contents: Record<string, number>
   /** Never looked inside (contents is empty only because it doesn't know). */
@@ -290,7 +258,6 @@ export interface OwnChest extends Pos {
 }
 
 export interface BedWorld {
-  now: number
   home: (Pos & { dimension?: string }) | null
   /** The bot is in home's dimension. */
   inHomeDim: boolean
@@ -302,40 +269,25 @@ export interface BedWorld {
   inv: Record<string, number>
   /** Its own chests near home with what it last saw in them. */
   chests: readonly OwnChest[]
-  /** Unsheared adult sheep in sight that it may shear. */
-  shearable: number
-  /** Unsheared adult sheep in sight that it may kill (herd spared). */
-  huntable: number
-  night: boolean
-  searches: readonly SearchRecord[]
   /** Actions it has. */
-  can: { craft: boolean, hunt: boolean, shear: boolean, search: boolean, withdraw: boolean, place: boolean, use: boolean }
+  can: { withdraw: boolean, place: boolean, use: boolean, obtain: boolean }
 }
 
 export interface BedStepOptions {
   /** How close to home the bed must be to count. Default 8. */
   homeRange?: number
-  rings?: readonly number[]
-  ringMemoryMs?: number
-  /** Craft white wool from string (4 string make 1 wool), carried or from its chests near home. Default true. */
-  fromString?: boolean
 }
-
-/** String for one wool (the vanilla 2x2 recipe). */
-export const STRING_PER_WOOL = 4
 
 export type BedStep =
   | { do: 'use', bed: Pos, why: string }
   | { do: 'place', item: string, why: string }
   | { do: 'withdraw', item: string, count: number, from: Pos, why: string }
-  /** Look inside one of its chests near home it never opened (a bed or wool may be in it). */
+  /** Look inside one of its chests near home it never opened (a bed may be in it). */
   | { do: 'look', at: Pos, why: string }
-  | { do: 'craft', item: string, count: number, why: string }
-  | { do: 'shear', why: string }
-  | { do: 'hunt', count: number, why: string }
-  | { do: 'search', radius: number, covered: number, why: string }
-  /** Nothing it can do right now; back off. `need: 'wood'` asks chop_wood_loop for wood. */
-  | { do: 'stuck', why: string, need?: 'wood', retryInMs?: number }
+  /** No bed to hand: the requirements planner gets one (craft from wool and planks, wool by shearing, hunting, string...). */
+  | { do: 'obtain', why: string }
+  /** Nothing it can do right now; back off. */
+  | { do: 'stuck', why: string }
 
 /** Whether the job is done: the respawn point is a bed at home that is still there. */
 export function spawnDone (w: Pick<BedWorld, 'home' | 'spawn' | 'spawnBed'>, homeRange = 8): boolean {
@@ -344,10 +296,9 @@ export function spawnDone (w: Pick<BedWorld, 'home' | 'spawn' | 'spawnBed'>, hom
 
 /**
  * The next step towards a respawn point at home, or null when it is already there. In order:
- * click a bed of its own near home, place a bed from the inventory, take one from its chests,
- * craft one (3 wool of one colour + 3 planks of one kind, planks from logs first), take wool
- * from its chests, shear sheep (shears made from 2 iron), hunt sheep, search rings for sheep
- * by day. "stuck" carries the reason to back off with.
+ * click a bed of its own near home, place a bed from the inventory, take one from its chests
+ * (looking into ones it never opened first), else get one through the requirements planner.
+ * "stuck" carries the reason to back off with.
  */
 export function nextBedStep (w: BedWorld, o: BedStepOptions = {}): BedStep | null {
   const homeRange = o.homeRange ?? 8
@@ -363,57 +314,12 @@ export function nextBedStep (w: BedWorld, o: BedStepOptions = {}): BedStep | nul
       const item = Object.keys(c.contents).find(k => isBedItem(k) && (c.contents[k] ?? 0) > 0)
       if (item) return { do: 'withdraw', item, count: 1, from: { x: c.x, y: c.y, z: c.z }, why: `a ${item} in my chest` }
     }
-    // a chest by home it never looked into may hold a bed: look before crafting or waiting for day
+    // a chest by home it never looked into may hold a bed: look before making one
     const unknown = w.chests.find(c => c.unknown)
     if (unknown) return { do: 'look', at: { x: unknown.x, y: unknown.y, z: unknown.z }, why: `my chest at ${unknown.x} ${unknown.y} ${unknown.z} may hold a bed; I haven't looked inside yet` }
   }
-  if (!w.can.craft) return { do: 'stuck', why: 'no bed and I can\'t craft one' }
-  const wool = bestWool(w.inv)
-  if (wool && wool.count >= 3) {
-    if (samePlanks(w.inv).count >= 3) return { do: 'craft', item: `${wool.colour}_bed`, count: 1, why: `3 ${wool.colour} wool and planks: crafting a bed` }
-    const top = plankTopUp(w.inv, 3)
-    if (top && top !== 'enough' && (w.inv[top.planks] ?? 0) + top.runs * 4 >= 3) return { do: 'craft', item: top.planks, count: (w.inv[top.planks] ?? 0) + top.runs * 4, why: 'planks for the bed' }
-    return { do: 'stuck', why: 'I have the wool for a bed but no wood for 3 planks', need: 'wood' }
-  }
-  // wool in its chests that makes 3 of one colour together with what it carries
-  if (w.can.withdraw) {
-    const have = woolByColour(w.inv)
-    let pick: { item: string, count: number, from: Pos } | null = null
-    for (const c of w.chests) {
-      for (const [colour, n] of Object.entries(woolByColour(c.contents))) {
-        const want = 3 - (have[colour] ?? 0)
-        if (n >= want && (!pick || want < pick.count)) pick = { item: `${colour}_wool`, count: want, from: { x: c.x, y: c.y, z: c.z } }
-      }
-    }
-    if (pick) return { do: 'withdraw', ...pick, why: `${pick.item} in my chest` }
-  }
-  // spider string: 4 make a white wool; what it carries first, then string in its chests near home
-  if (o.fromString !== false) {
-    const white = woolByColour(w.inv).white ?? 0
-    const whiteNeed = Math.max(0, 3 - white)
-    const want = whiteNeed * STRING_PER_WOOL
-    const string = w.inv.string ?? 0
-    if (whiteNeed > 0 && string >= want) return { do: 'craft', item: 'white_wool', count: whiteNeed, why: `${string} string: ${whiteNeed} white wool for a bed (${STRING_PER_WOOL} string each)` }
-    if (whiteNeed > 0 && w.can.withdraw) {
-      const c = w.chests.find(c => string + (c.contents.string ?? 0) >= want)
-      if (c) return { do: 'withdraw', item: 'string', count: want - string, from: { x: c.x, y: c.y, z: c.z }, why: `string in my chest makes ${whiteNeed} white wool` }
-    }
-  }
-  const need = 3 - (wool?.count ?? 0)
-  const shears = (w.inv.shears ?? 0) > 0
-  if (shears && w.shearable > 0 && w.can.shear) return { do: 'shear', why: `need ${need} more wool, shearing sheep` }
-  if (!shears && (w.inv.iron_ingot ?? 0) >= 2 && w.shearable > 0 && w.can.shear) return { do: 'craft', item: 'shears', count: 1, why: 'shears to get wool' }
-  if (w.huntable > 0 && w.can.hunt) return { do: 'hunt', count: Math.min(need, 3, w.huntable), why: `need ${need} more wool, hunting sheep` }
-  if (w.night) return { do: 'stuck', why: 'it is night; I look for sheep by day' }
-  const rings = [...(o.rings?.length ? o.rings : SHEEP_RINGS)].sort((a, b) => a - b)
-  const memory = o.ringMemoryMs ?? SHEEP_RING_MEMORY_MS
-  if (w.can.search) {
-    const ring = nextRing(w.searches, rings, w.now, memory)
-    if (ring) return { do: 'search', radius: ring.radius, covered: ring.covered, why: ring.covered ? `no sheep within ${ring.covered}, looking ${ring.radius} out` : `looking for sheep ${ring.radius} out` }
-  }
-  const empty = w.searches.filter(s => !s.found && w.now - s.at < memory)
-  const retryInMs = empty.length ? Math.max(0, Math.min(...empty.map(s => s.at + memory - w.now))) : undefined
-  return { do: 'stuck', why: `no sheep found within ${rings[rings.length - 1]}`, ...(retryInMs !== undefined ? { retryInMs } : {}) }
+  if (!w.can.obtain) return { do: 'stuck', why: 'no bed and no way to make one' }
+  return { do: 'obtain', why: 'no bed: making one' }
 }
 
 // ------------------------------------------------------------------ spawn first
@@ -427,11 +333,9 @@ export interface SpawnFirstSettings {
   urgent: boolean
   score: number
   normalScore: number
-  /** Craft white wool from string when short of wool. */
-  fromString: boolean
 }
 
-export const SPAWN_FIRST_DEFAULTS: SpawnFirstSettings = { urgent: true, score: 42, normalScore: 24, fromString: true }
+export const SPAWN_FIRST_DEFAULTS: SpawnFirstSettings = { urgent: true, score: 42, normalScore: 24 }
 
 /** settings.spawnBed with per-key fallback. */
 export function spawnFirstSettings (raw: unknown): SpawnFirstSettings {
@@ -447,11 +351,6 @@ export function spawnFirstSettings (raw: unknown): SpawnFirstSettings {
 export function spawnBedScore (step: BedStep | null, s: SpawnFirstSettings = SPAWN_FIRST_DEFAULTS): number {
   if (!step || step.do === 'stuck') return 0
   return s.urgent ? s.score : s.normalScore
-}
-
-/** Records a sheep search (keeps a dozen). */
-export function recordSheepSearch (searches: readonly SearchRecord[], radius: number, found: boolean, now: number): SearchRecord[] {
-  return recordSearch(searches, { radius, at: now, found }, SHEEP_RING_MEMORY_MS * 3)
 }
 
 // ------------------------------------------------------------------ staying in bed at night

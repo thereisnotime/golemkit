@@ -330,21 +330,6 @@ export function seedWant (wanted: number, seedName = 'wheat_seeds'): Record<stri
   return wanted > 0 ? { [seedName]: Math.ceil(wanted) } : {}
 }
 
-/**
- * Gear to take out of its chests: a shield when it has none, and armour pieces for slots it
- * neither wears nor carries (iron or better). `held` counts worn and carried items. Pure.
- */
-export function gearWant (held: Record<string, number>, chestHas: Record<string, number>): Record<string, number> {
-  const out: Record<string, number> = {}
-  if (!(held.shield ?? 0) && (chestHas.shield ?? 0) > 0) out.shield = 1
-  for (const slot of ['helmet', 'chestplate', 'leggings', 'boots']) {
-    if (Object.keys(held).some(k => k.endsWith(`_${slot}`) && (held[k] ?? 0) > 0)) continue
-    const pick = ['netherite', 'diamond', 'iron'].map(t => `${t}_${slot}`).find(n => (chestHas[n] ?? 0) > 0)
-    if (pick) out[pick] = 1
-  }
-  return out
-}
-
 const IRON_OR_BETTER = /^(iron|diamond|netherite)_/
 
 /**

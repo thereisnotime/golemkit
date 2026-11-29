@@ -2734,6 +2734,7 @@
       "gather_materials",
       "upgrade_tools",
       "dig_mine",
+      "obtain",
       "pickup_items",
       "we_status",
       "we_select",
@@ -5809,6 +5810,38 @@
         "longRunning": true
       },
       {
+        "name": "obtain",
+        "description": "Get something by working out what it takes from what is around and doing the steps: my chests, crafting (with the table and sticks it needs), chopping, mining (making the pickaxe first), smelting (furnace and fuel), hunting, shearing, fishing or a farm. Takes an item (iron_pickaxe, white_bed, bread) or a goal: weapon, food, bed, pickaxe, shelter, stone_tools, iron_pickaxe, iron_tools, shield, iron_armour, bucket. When something is missing it says what and why; plan_only explains the plan without doing it.",
+        "inputSchema": {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "type": "object",
+          "properties": {
+            "goal": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 40,
+              "description": "an item name or a goal (weapon, food, bed, shield, ...)"
+            },
+            "plan_only": {
+              "default": false,
+              "description": "only say the plan",
+              "type": "boolean"
+            },
+            "max_steps": {
+              "description": "steps at most (default requirements.maxSteps)",
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 60
+            }
+          },
+          "required": [
+            "goal"
+          ]
+        },
+        "exclusive": true,
+        "longRunning": true
+      },
+      {
         "name": "pickup_items",
         "description": "Walk over dropped items lying nearby to pick them up. Skips drops it kept running out of air going for (deep water).",
         "inputSchema": {
@@ -6833,7 +6866,7 @@
         "longRunning": false
       }
     ],
-    "help": "commands: !pos !hp !stop !say !config_list !config_get !config_set !config_reset !come !follow !goto !goto_player !look_at !jump !attack !guard !hunt !gear_up !pvp !attack_player !spare_player !hunt_player !pvp_list !eat !sleep !wake !pillar !climb_out !bunker !get_down !inventory !drop !equip !collect !recall_events !last_death !history !goto_death !protect !feed_player !wander !set_home !go_home !remember_place !forget_place !places !goto_place !flee !prepare_trip !craft !smelt !deposit !withdraw !list_container !check_chests !where_stored !place_chest !harvest !plant !till !find_food !start_farm !tend_farm !gather_seeds !forage !breed !repair_farm !plot_farm !fish !food_sources !find_target !bring_item !fetch_drops !chop_tree !place_block !break_block !build !build_plan !build_road !connect_buildings !remove_road !road_list !blueprint_list !blueprint_search !blueprint_show !blueprint_pick !blueprint_import !blueprint_capture !blueprint_design !blueprint_delete !blueprint_rename !gather_materials !upgrade_tools !dig_mine !pickup_items !we_status !we_select !we_set !we_replace !we_walls !we_outline !we_hollow !we_copy !we_cut !we_paste !we_rotate !we_flip !we_undo !we_redo !we_schem_list !we_schem_load !we_schem_save !we_raw !we_build !place_bed !set_spawn !shear !light_up !recover_items !projects !project !plan_base !work_on_base !check_base !secure_base !start_over !mods !mod_items !creative_get !status !reload !autonomy (!help <command> for details)"
+    "help": "commands: !pos !hp !stop !say !config_list !config_get !config_set !config_reset !come !follow !goto !goto_player !look_at !jump !attack !guard !hunt !gear_up !pvp !attack_player !spare_player !hunt_player !pvp_list !eat !sleep !wake !pillar !climb_out !bunker !get_down !inventory !drop !equip !collect !recall_events !last_death !history !goto_death !protect !feed_player !wander !set_home !go_home !remember_place !forget_place !places !goto_place !flee !prepare_trip !craft !smelt !deposit !withdraw !list_container !check_chests !where_stored !place_chest !harvest !plant !till !find_food !start_farm !tend_farm !gather_seeds !forage !breed !repair_farm !plot_farm !fish !food_sources !find_target !bring_item !fetch_drops !chop_tree !place_block !break_block !build !build_plan !build_road !connect_buildings !remove_road !road_list !blueprint_list !blueprint_search !blueprint_show !blueprint_pick !blueprint_import !blueprint_capture !blueprint_design !blueprint_delete !blueprint_rename !gather_materials !upgrade_tools !dig_mine !obtain !pickup_items !we_status !we_select !we_set !we_replace !we_walls !we_outline !we_hollow !we_copy !we_cut !we_paste !we_rotate !we_flip !we_undo !we_redo !we_schem_list !we_schem_load !we_schem_save !we_raw !we_build !place_bed !set_spawn !shear !light_up !recover_items !projects !project !plan_base !work_on_base !check_base !secure_base !start_over !mods !mod_items !creative_get !status !reload !autonomy (!help <command> for details)"
   },
   "variant:villager": {
     "actions": [
@@ -6931,6 +6964,7 @@
       "gather_materials",
       "upgrade_tools",
       "dig_mine",
+      "obtain",
       "pickup_items",
       "we_status",
       "we_select",
@@ -9743,6 +9777,38 @@
         "longRunning": true
       },
       {
+        "name": "obtain",
+        "description": "Get something by working out what it takes from what is around and doing the steps: my chests, crafting (with the table and sticks it needs), chopping, mining (making the pickaxe first), smelting (furnace and fuel), hunting, shearing, fishing or a farm. Takes an item (iron_pickaxe, white_bed, bread) or a goal: weapon, food, bed, pickaxe, shelter, stone_tools, iron_pickaxe, iron_tools, shield, iron_armour, bucket. When something is missing it says what and why; plan_only explains the plan without doing it.",
+        "inputSchema": {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "type": "object",
+          "properties": {
+            "goal": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 40,
+              "description": "an item name or a goal (weapon, food, bed, shield, ...)"
+            },
+            "plan_only": {
+              "default": false,
+              "description": "only say the plan",
+              "type": "boolean"
+            },
+            "max_steps": {
+              "description": "steps at most (default requirements.maxSteps)",
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 60
+            }
+          },
+          "required": [
+            "goal"
+          ]
+        },
+        "exclusive": true,
+        "longRunning": true
+      },
+      {
         "name": "pickup_items",
         "description": "Walk over dropped items lying nearby to pick them up. Skips drops it kept running out of air going for (deep water).",
         "inputSchema": {
@@ -10693,7 +10759,7 @@
         "longRunning": false
       }
     ],
-    "help": "commands: !pos !hp !stop !say !come !follow !goto !goto_player !look_at !jump !attack !guard !hunt !gear_up !pvp !attack_player !spare_player !hunt_player !pvp_list !eat !sleep !wake !pillar !climb_out !bunker !get_down !inventory !drop !equip !wander !set_home !go_home !remember_place !forget_place !places !goto_place !flee !prepare_trip !craft !smelt !deposit !withdraw !list_container !check_chests !where_stored !place_chest !harvest !plant !till !find_food !start_farm !tend_farm !gather_seeds !forage !breed !repair_farm !plot_farm !fish !food_sources !find_target !bring_item !fetch_drops !chop_tree !place_block !break_block !build !build_plan !build_road !connect_buildings !remove_road !road_list !blueprint_list !blueprint_search !blueprint_show !blueprint_pick !blueprint_import !blueprint_capture !blueprint_design !blueprint_delete !blueprint_rename !gather_materials !upgrade_tools !dig_mine !pickup_items !we_status !we_select !we_set !we_replace !we_walls !we_outline !we_hollow !we_copy !we_cut !we_paste !we_rotate !we_flip !we_undo !we_redo !we_schem_list !we_schem_load !we_schem_save !we_raw !we_build !place_bed !set_spawn !shear !light_up !recover_items !projects !project !plan_base !work_on_base !check_base !secure_base !start_over !status !reload !autonomy (!help <command> for details)"
+    "help": "commands: !pos !hp !stop !say !come !follow !goto !goto_player !look_at !jump !attack !guard !hunt !gear_up !pvp !attack_player !spare_player !hunt_player !pvp_list !eat !sleep !wake !pillar !climb_out !bunker !get_down !inventory !drop !equip !wander !set_home !go_home !remember_place !forget_place !places !goto_place !flee !prepare_trip !craft !smelt !deposit !withdraw !list_container !check_chests !where_stored !place_chest !harvest !plant !till !find_food !start_farm !tend_farm !gather_seeds !forage !breed !repair_farm !plot_farm !fish !food_sources !find_target !bring_item !fetch_drops !chop_tree !place_block !break_block !build !build_plan !build_road !connect_buildings !remove_road !road_list !blueprint_list !blueprint_search !blueprint_show !blueprint_pick !blueprint_import !blueprint_capture !blueprint_design !blueprint_delete !blueprint_rename !gather_materials !upgrade_tools !dig_mine !obtain !pickup_items !we_status !we_select !we_set !we_replace !we_walls !we_outline !we_hollow !we_copy !we_cut !we_paste !we_rotate !we_flip !we_undo !we_redo !we_schem_list !we_schem_load !we_schem_save !we_raw !we_build !place_bed !set_spawn !shear !light_up !recover_items !projects !project !plan_base !work_on_base !check_base !secure_base !start_over !status !reload !autonomy (!help <command> for details)"
   },
   "profile:apprentice": {
     "actions": [
@@ -12497,6 +12563,7 @@
       "gather_materials",
       "upgrade_tools",
       "dig_mine",
+      "obtain",
       "pickup_items",
       "we_status",
       "we_select",
@@ -15572,6 +15639,38 @@
         "longRunning": true
       },
       {
+        "name": "obtain",
+        "description": "Get something by working out what it takes from what is around and doing the steps: my chests, crafting (with the table and sticks it needs), chopping, mining (making the pickaxe first), smelting (furnace and fuel), hunting, shearing, fishing or a farm. Takes an item (iron_pickaxe, white_bed, bread) or a goal: weapon, food, bed, pickaxe, shelter, stone_tools, iron_pickaxe, iron_tools, shield, iron_armour, bucket. When something is missing it says what and why; plan_only explains the plan without doing it.",
+        "inputSchema": {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "type": "object",
+          "properties": {
+            "goal": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 40,
+              "description": "an item name or a goal (weapon, food, bed, shield, ...)"
+            },
+            "plan_only": {
+              "default": false,
+              "description": "only say the plan",
+              "type": "boolean"
+            },
+            "max_steps": {
+              "description": "steps at most (default requirements.maxSteps)",
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 60
+            }
+          },
+          "required": [
+            "goal"
+          ]
+        },
+        "exclusive": true,
+        "longRunning": true
+      },
+      {
         "name": "pickup_items",
         "description": "Walk over dropped items lying nearby to pick them up. Skips drops it kept running out of air going for (deep water).",
         "inputSchema": {
@@ -16596,6 +16695,6 @@
         "longRunning": false
       }
     ],
-    "help": "commands: !pos !hp !stop !say !config_list !config_get !config_set !config_reset !come !follow !goto !goto_player !look_at !jump !attack !guard !hunt !gear_up !pvp !attack_player !spare_player !hunt_player !pvp_list !eat !sleep !wake !pillar !climb_out !bunker !get_down !inventory !drop !equip !collect !recall_events !last_death !history !goto_death !protect !feed_player !wander !set_home !go_home !remember_place !forget_place !places !goto_place !flee !prepare_trip !craft !smelt !deposit !withdraw !list_container !check_chests !where_stored !place_chest !harvest !plant !till !find_food !start_farm !tend_farm !gather_seeds !forage !breed !repair_farm !plot_farm !fish !food_sources !find_target !bring_item !fetch_drops !chop_tree !place_block !break_block !build !build_plan !build_road !connect_buildings !remove_road !road_list !blueprint_list !blueprint_search !blueprint_show !blueprint_pick !blueprint_import !blueprint_capture !blueprint_design !blueprint_delete !blueprint_rename !gather_materials !upgrade_tools !dig_mine !pickup_items !we_status !we_select !we_set !we_replace !we_walls !we_outline !we_hollow !we_copy !we_cut !we_paste !we_rotate !we_flip !we_undo !we_redo !we_schem_list !we_schem_load !we_schem_save !we_raw !we_build !place_bed !set_spawn !shear !light_up !recover_items !projects !project !plan_base !work_on_base !check_base !secure_base !start_over !mods !mod_items !creative_get !status !reload !autonomy (!help <command> for details)"
+    "help": "commands: !pos !hp !stop !say !config_list !config_get !config_set !config_reset !come !follow !goto !goto_player !look_at !jump !attack !guard !hunt !gear_up !pvp !attack_player !spare_player !hunt_player !pvp_list !eat !sleep !wake !pillar !climb_out !bunker !get_down !inventory !drop !equip !collect !recall_events !last_death !history !goto_death !protect !feed_player !wander !set_home !go_home !remember_place !forget_place !places !goto_place !flee !prepare_trip !craft !smelt !deposit !withdraw !list_container !check_chests !where_stored !place_chest !harvest !plant !till !find_food !start_farm !tend_farm !gather_seeds !forage !breed !repair_farm !plot_farm !fish !food_sources !find_target !bring_item !fetch_drops !chop_tree !place_block !break_block !build !build_plan !build_road !connect_buildings !remove_road !road_list !blueprint_list !blueprint_search !blueprint_show !blueprint_pick !blueprint_import !blueprint_capture !blueprint_design !blueprint_delete !blueprint_rename !gather_materials !upgrade_tools !dig_mine !obtain !pickup_items !we_status !we_select !we_set !we_replace !we_walls !we_outline !we_hollow !we_copy !we_cut !we_paste !we_rotate !we_flip !we_undo !we_redo !we_schem_list !we_schem_load !we_schem_save !we_raw !we_build !place_bed !set_spawn !shear !light_up !recover_items !projects !project !plan_base !work_on_base !check_base !secure_base !start_over !mods !mod_items !creative_get !status !reload !autonomy (!help <command> for details)"
   }
 }

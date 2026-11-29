@@ -98,7 +98,7 @@ export interface TripPrep {
   equipWeapon: boolean
   /** What is missing, short ("no weapon", "food 1 of 4 items", "health 8/20 (needs 12)"). */
   missing: string[]
-  /** The same as kinds, for the remedies (tripRemedies). */
+  /** The same as kinds, for the requirements planner (a refused trip declares them as goals). */
   lacks?: TripLack[]
   /** Starving and the trip is for food: it goes whatever is missing, and the food rule of the budget is off (home has nothing either). */
   starving?: boolean
@@ -142,25 +142,6 @@ export function planTripPrep (kit: TripKit, s: TripSettings, kind: TripKind, wai
     ...(lacks.length ? { lacks } : {}),
     ...(starving ? { starving: true } : {})
   }
-}
-
-/** A way to make a refused trip ready: make a weapon from what it carries, get the materials for one, get food. */
-export type TripRemedy = 'make_weapon' | 'materials_for_weapon' | 'get_food'
-
-/**
- * What to work on when a trip is refused, instead of asking again every half hour with the same
- * kit: no weapon -> make one when it carries the materials, else get the materials (wood); no
- * food -> get food when it can (a food behaviour, an action that finds some). Health has no
- * remedy here (eating is the food reflex's, resting is the time's). Pure.
- */
-export function tripRemedies (lacks: readonly TripLack[], can: { makeWeapon: boolean, getMaterials: boolean, getFood: boolean }): TripRemedy[] {
-  const out: TripRemedy[] = []
-  if (lacks.includes('weapon')) {
-    if (can.makeWeapon) out.push('make_weapon')
-    else if (can.getMaterials) out.push('materials_for_weapon')
-  }
-  if (lacks.includes('food') && can.getFood) out.push('get_food')
-  return out
 }
 
 /** "not ready for a trip: no weapon, food 1 of 4 items". */

@@ -6,36 +6,7 @@ import type { ActionResult } from '../../../core/index.ts'
 import { activeTrip } from '../../../core/index.ts'
 import type { BehaviorContext } from '../../../brains/npc/index.ts'
 import { tripConfig, startBudget, turnedBackText, reportTurnBack, isTurnBack, type TripSpec } from '../../../skills/trip.ts'
-import type { TripPrep, TripLack } from '../../../core/index.ts'
-import { tripRemedies } from '../../../core/index.ts'
-import { WOOD_NEED } from './tools.ts'
-
-/**
- * Works on what a refused trip lacks: a weapon (upgrade_tools for a sword: it gets wood from any
- * reachable tree when there is none) and food (a short find_food by day). Returns what it did.
- * prepare_trip has already tried to craft a weapon from the inventory.
- */
-async function remedy (ctx: BehaviorContext, lacks: readonly TripLack[]): Promise<string[]> {
-  const bot = ctx.bot as Bot
-  const day = (() => { const t = bot.time?.timeOfDay ?? 6000; return t < 12_500 || t > 23_500 })()
-  const steps = tripRemedies(lacks, {
-    makeWeapon: false,
-    getMaterials: !!ctx.agent.getAction('upgrade_tools') && ctx.agent.canDig,
-    getFood: day && !!ctx.agent.getAction('find_food')
-  })
-  const done: string[] = []
-  for (const step of steps) {
-    if (step === 'materials_for_weapon') {
-      const r = await ctx.act('upgrade_tools', { up_to: 'stone', kinds: ['sword'], prospect: false })
-      if (!r.ok && (r.data as { need?: string } | undefined)?.need === 'wood') ctx.bb.setNeed(WOOD_NEED, 1)
-      done.push(`a sword: ${r.message}`)
-    } else if (step === 'get_food') {
-      const r = await ctx.act('find_food', { radius: 48, from: 'here', maxMinutes: 4 })
-      done.push(`food: ${r.message}`)
-    }
-  }
-  return done
-}
+import type { TripPrep } from '../../../core/index.ts'
 
 /**
  * Runs `go` as a trip: prepare_trip first (a refusal is returned as the result, so the
@@ -48,17 +19,8 @@ export async function tripRun (ctx: BehaviorContext, spec: TripSpec, go: () => P
   if (!s.enabled || activeTrip(bot) || (spec.distance !== undefined && spec.distance < s.minDistance)) return go()
   let prep: TripPrep | null = null
   if (ctx.agent.getAction('prepare_trip')) {
-    const prepare = () => ctx.act('prepare_trip', { purpose: spec.purpose, kind: spec.kind, waive: spec.waive ?? [], ...(spec.distance !== undefined ? { distance: Math.round(spec.distance) } : {}) })
-    let r = await prepare()
-    // refused: work on what is missing (core tripRemedies) and ask once more, instead of the same
-    // refusal every half hour ("no weapon, no food to take along" four times in a row, Pax, 29 Nov 2026)
-    if (!r.ok && (r.data as { notReady?: boolean } | undefined)?.notReady) {
-      const fixed = await remedy(ctx, (r.data as { lacks?: TripLack[] }).lacks ?? [])
-      if (fixed.length) {
-        const again = await prepare()
-        r = again.ok ? again : { ...again, message: `${again.message} (tried: ${fixed.join('; ')})` }
-      }
-    }
+    // prepare_trip gets what is missing itself (the requirements planner) before it refuses
+    const r = await ctx.act('prepare_trip', { purpose: spec.purpose, kind: spec.kind, waive: spec.waive ?? [], ...(spec.distance !== undefined ? { distance: Math.round(spec.distance) } : {}) })
     if (!r.ok) return r
     prep = (r.data as { prep?: TripPrep } | undefined)?.prep ?? null
   }

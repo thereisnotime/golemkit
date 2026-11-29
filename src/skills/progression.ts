@@ -1,22 +1,18 @@
 // Tool progression: wood -> stone -> iron -> diamond, the way a quick player does it.
-// nextToolUpgrade() is a pure planner (unit tested): given the inventory, what is nearby and
-// the game mode it returns the single next step towards better tools. upgradeTools() runs
-// those steps (craft, mine cobblestone, fell a tree, make a furnace, charcoal, smelt iron).
-// gather_materials, collect and big chops call autoUpgrade() first, which only does the
-// cheap steps (stone tools cost 3 cobblestone and 2 sticks once a wooden pickaxe exists).
+// upgradeGoals() is the order (pure, unit tested): a wooden pickaxe, a sword, stone tools, the
+// iron chain (pickaxe, bucket, shield, armour, the other tools), diamond. How to get each one
+// (wood, cobblestone, a table, a furnace, ore, fuel, charcoal, its chests) is the requirements
+// planner's (requirePlan.ts), the same planner every other "missing X" goes through.
+// gather_materials, collect and big chops call autoUpgrade() first, which only does the cheap
+// steps (stone tools cost 3 cobblestone and 2 sticks once a wooden pickaxe exists).
 import type { ActionContext, ActionResult } from '../core/index.ts'
 import { defineSkill, defineAction, z, ok, fail, checkAborted, needsSurvival, goals } from '../core/index.ts'
-import { TOOL_SHAPE, toolTier, inventoryCounts, plankUnits, usablePlankUnits, ensureTool, ensurePlanks, ensureSamePlanks, type ToolKind, type Tier } from './toolkit.ts'
-import { craftItem, smeltItem } from './crafting.ts'
-import { collectBlocks } from './gather.ts'
-import { fellTree } from './woodcutting.ts'
-import { takeWoodFromOwnChests, takeItemsFromOwnChests, chestView, chestTotals, fmtTally } from './containers.ts'
-import { gearWant } from './storagePlan.ts'
-import { heldCounts, equipGear } from './gear.ts'
-import { mineStone, miningState, depthOk, type MiningState } from './mining.ts'
+import { TOOL_SHAPE, toolTier, inventoryCounts, plankUnits, type ToolKind, type Tier } from './toolkit.ts'
+import { smeltItem } from './crafting.ts'
+import { equipGear } from './gear.ts'
+import { mineStone, miningState, type MiningState } from './mining.ts'
 import { notReadyText, shieldWouldDo } from './minePlan.ts'
 import { creativeGet } from './mods.ts'
-import { plankFuel } from './materials.ts'
 import { loadBlueprints } from './blueprint.ts'
 import { chooseWallMaterial, PLANKS_PER_TREE } from './efficiency.ts'
 import { actionTrip, isTurnBack } from './trip.ts'
@@ -24,43 +20,17 @@ import { digMineAction } from './stairMine.ts'
 import { getPlaces, setPlace, getHome, sameDimension } from './navigation.ts'
 import { gotoWithin, vec } from './world.ts'
 import { baseAnchored } from '../core/baseAnchored.ts'
+import { toolsOf, article, nextRequirement, describeStep, type Goal, type PlanOptions, type ReqWorld, type Knowledge, type NextRequirement, type ReqPlan, type ReqStep } from './requirePlan.ts'
+import { meetRequirements, inlineRunner, obtainAction, type ActRunner } from './requirements.ts'
 import { TIER_RANK as TIERS_BY_RANK } from './tiers.ts'
 
 export type UpTo = 'stone' | 'iron' | 'diamond'
 const TIER_RANK: Record<string, number> = { none: 0, ...TIERS_BY_RANK }
-const HEAD_ITEM: Record<'stone' | 'iron' | 'diamond', string> = { stone: 'cobblestone', iron: 'iron_ingot', diamond: 'diamond' }
 const STONE_HEADS = ['cobblestone', 'cobbled_deepslate', 'blackstone']
 export const ARMOUR: Record<string, number> = { iron_helmet: 5, iron_chestplate: 8, iron_leggings: 7, iron_boots: 4 }
 /** The order iron armour is made in: the most protection per ingot first. */
 export const ARMOUR_ORDER = ['iron_chestplate', 'iron_leggings', 'iron_helmet', 'iron_boots'] as const
 const GOOD_ARMOUR = /^(iron|diamond|netherite)_(helmet|chestplate|leggings|boots)$/
-
-/** What the bot knows about its surroundings (cheap to sense, see senseNearby). */
-export interface Nearby {
-  /** Natural stone it could mine within a short walk (exposed or a staircase away). Default true. */
-  stone?: boolean
-  /** Iron ore seen within range that it may go for (safe mining: shallow, or it is ready to go deep). */
-  ironOre?: boolean
-  /** Iron ore seen only deeper than mining.safeDepth while not ready (a cave trip it shouldn't make). */
-  ironOreDeep?: boolean
-  /** Coal ore seen within range. */
-  coalOre?: boolean
-  /** Diamond ore seen within range. */
-  diamondOre?: boolean
-  /** A furnace block within reach of a short walk. */
-  furnace?: boolean
-  /** Trees within range. Default true. */
-  trees?: boolean
-  /** A crafting table within reach (no 4 planks needed for one). */
-  craftingTable?: boolean
-}
-
-export type UpgradeStep =
-  | { do: 'craft', item: string, kind: ToolKind | 'armour' | 'item', tier: Tier, why: string }
-  | { do: 'gather', item: 'logs' | 'cobblestone' | 'raw_iron' | 'coal' | 'diamond', count: number, why: string }
-  | { do: 'craft_furnace', why: string }
-  | { do: 'smelt', input: string, count: number, fuel: string, why: string }
-  | { do: 'creative_get', item: string, why: string }
 
 export interface UpgradeOptions {
   /** Highest tier to aim for. Default iron. */
@@ -83,8 +53,6 @@ export interface UpgradeOptions {
 
 // the sword right after the pickaxe: combat (techniques, defend, bodyguard) assumes one
 const DEFAULT_KINDS: ToolKind[] = ['pickaxe', 'sword', 'axe', 'shovel']
-/** Up to this many raw iron are smelted with planks; more is worth making charcoal first. */
-export const SMALL_BATCH = 3
 
 /** Best tier held for a kind ('none' if no tool). */
 export function heldTier (inv: Record<string, number>, kind: ToolKind): Tier | 'none' {
@@ -97,86 +65,49 @@ const count = (inv: Record<string, number>, names: string[]) => names.reduce((n,
 const fuelItems = (inv: Record<string, number>) => (inv.coal ?? 0) + (inv.charcoal ?? 0)
 const logCount = (inv: Record<string, number>) => Object.entries(inv).reduce((n, [k, v]) => n + (/_(log|wood|stem|hyphae)$/.test(k) && !k.startsWith('stripped_') ? v : 0), 0)
 
-/** Sticks still to make for the given kinds, in planks (2 planks -> 4 sticks). */
-function stickPlanks (inv: Record<string, number>, sticks: number): number {
-  return 2 * Math.ceil(Math.max(0, sticks - (inv.stick ?? 0)) / 4)
-}
+const tierGoal = (kind: ToolKind, tier: Tier): Goal => ({ name: `${tier}_${kind}`, needs: [{ anyOf: toolsOf(kind, tier), label: `${article(tier)} ${tier} ${kind} or better` }] })
+const SHIELD: Goal = { name: 'shield', needs: [{ item: 'shield' }] }
+const BUCKETS = ['bucket', 'water_bucket', 'lava_bucket', 'powder_snow_bucket']
 
 /**
- * The single next step towards better tools, or null when there is nothing (more) to do
- * right now. Pure. Order: a wooden pickaxe first, then stone for every kind (cheap), then iron
- * (pickaxe first), then diamond. A step that can't be done (no iron ore known) is skipped, so
- * the bot stops at the best tier it can reach.
+ * The tool and gear goals still ahead, in order. Pure. A wooden pickaxe first (everything else
+ * needs one); a wooden sword while there is no cobblestone for a stone one (fighting with fists
+ * is what the bot did live); stone for every kind below stone; under safe mining a shield first
+ * when it closes the gear gap; the iron chain (ironChain); diamond tools when aiming that high.
+ * In creative and spectator there is nothing to plan.
  */
-export function nextToolUpgrade (inv: Record<string, number>, nearby: Nearby, gameMode: string | undefined, opts: UpgradeOptions = {}): UpgradeStep | null {
+export function upgradeGoals (inv: Record<string, number>, opts: UpgradeOptions = {}): Goal[] {
   const upTo = opts.upTo ?? 'iron'
   const kinds = opts.kinds ?? DEFAULT_KINDS
-  if (gameMode === 'spectator') return null
-  if (gameMode === 'creative') {
-    // Creative: no gathering. Get the best allowed pickaxe straight from the creative menu.
-    for (const kind of kinds) {
-      if (TIER_RANK[heldTier(inv, kind)]! < TIER_RANK[upTo]!) return { do: 'creative_get', item: `${upTo}_${kind}`, why: 'creative mode' }
-    }
-    return null
+  const rank = (k: ToolKind) => TIER_RANK[heldTier(inv, k)]!
+  const out: Goal[] = []
+  if (rank('pickaxe') === 0) out.push(tierGoal('pickaxe', 'wooden'))
+  if (kinds.includes('sword') && rank('sword') === 0 && count(inv, STONE_HEADS) < TOOL_SHAPE.sword.head) out.push(tierGoal('sword', 'wooden'))
+  for (const k of kinds) if (rank(k) < 2) out.push(tierGoal(k, 'stone'))
+  if (upTo === 'stone') return out
+  if (opts.mining?.shieldFirst && !inv.shield) out.push(SHIELD)
+  for (const w of ironChain(inv, kinds, opts)) {
+    if (w.kind === 'armour') {
+      const slot = w.item.split('_')[1]!
+      out.push({ name: w.item, needs: [{ anyOf: ['iron', 'diamond', 'netherite'].map(t => `${t}_${slot}`), label: `an iron ${slot} or better` }] })
+    } else if (w.item === 'bucket') out.push({ name: 'bucket', needs: [{ anyOf: BUCKETS, label: 'a bucket' }] })
+    else if (w.item === 'shield') { if (!out.includes(SHIELD)) out.push(SHIELD) } else out.push(tierGoal(w.kind as ToolKind, 'iron'))
   }
-  const trees = nearby.trees !== false
-  const stoneNear = nearby.stone !== false
-  const pick = TIER_RANK[heldTier(inv, 'pickaxe')]!
+  if (upTo === 'diamond') for (const k of kinds) if (rank(k) < 4) out.push(tierGoal(k, 'diamond'))
+  return out
+}
 
-  // 0. a wooden pickaxe: everything else needs one
-  if (pick === 0) {
-    const table = inv.crafting_table || nearby.craftingTable ? 0 : 4
-    const need = TOOL_SHAPE.pickaxe.head + stickPlanks(inv, 2) + table
-    const wood = usablePlankUnits(inv)
-    if (wood >= need) return { do: 'craft', item: 'wooden_pickaxe', kind: 'pickaxe', tier: 'wooden', why: 'no pickaxe' }
-    if (!trees) return null
-    return { do: 'gather', item: 'logs', count: Math.ceil((need - wood) / 4), why: 'wood for a wooden pickaxe' }
-  }
+/** Planner options for upgrades: diamonds only from ore in sight or diamonds held, never dug for. */
+export const UPGRADE_PLAN: PlanOptions = { searchCost: { 'ore:diamond': -1 } }
 
-  // 0b. no sword at all and no cobblestone for a stone one yet: a wooden sword, if the wood
-  // also leaves sticks for the stone pickaxe (fighting with fists is what the bot did live)
-  if (kinds.includes('sword') && heldTier(inv, 'sword') === 'none' && count(inv, STONE_HEADS) < TOOL_SHAPE.sword.head) {
-    const table = inv.crafting_table || nearby.craftingTable ? 0 : 4
-    // sticks for this sword and for every stone tool still to come
-    const sticks = TOOL_SHAPE.sword.sticks + kinds.filter(k => TIER_RANK[heldTier(inv, k)]! < 2).reduce((n, k) => n + TOOL_SHAPE[k].sticks, 0)
-    const need = TOOL_SHAPE.sword.head + stickPlanks(inv, sticks) + table
-    if (usablePlankUnits(inv) >= need) return { do: 'craft', item: 'wooden_sword', kind: 'sword', tier: 'wooden', why: 'no sword' }
-  }
+/** The next upgrade goal and its plan from a world snapshot. Pure. */
+export function nextUpgrade (w: ReqWorld, kb: Knowledge, opts: UpgradeOptions = {}): NextRequirement {
+  return nextRequirement(upgradeGoals(w.inv, opts), w, kb, UPGRADE_PLAN)
+}
 
-  // 1. stone, for every kind below stone
-  const belowStone = kinds.filter(k => TIER_RANK[heldTier(inv, k)]! < 2)
-  if (belowStone.length) {
-    const cobble = count(inv, STONE_HEADS)
-    const k = belowStone.find(k => TOOL_SHAPE[k].head <= cobble)
-    if (k) {
-      if (usablePlankUnits(inv) >= stickPlanks(inv, TOOL_SHAPE[k].sticks)) return { do: 'craft', item: `stone_${k}`, kind: k, tier: 'stone', why: `${HEAD_ITEM.stone} for a stone ${k}` }
-      if (trees) return { do: 'gather', item: 'logs', count: 1, why: `sticks for a stone ${k}` }
-    } else if (stoneNear) {
-      const heads = belowStone.reduce((n, k) => n + TOOL_SHAPE[k].head, 0)
-      // stone tools are cheap: mine everything at once, plus 8 for a furnace when iron is next
-      const furnace = upTo !== 'stone' && !nearby.furnace && !inv.furnace ? 8 : 0
-      return { do: 'gather', item: 'cobblestone', count: heads + furnace - cobble, why: `stone ${belowStone.join(', ')}` }
-    }
-  }
-  if (upTo === 'stone') return null
-
-  // 2. iron, in the order ironChain gives: pickaxe, bucket, shield, armour, the other tools
-  const chain = ironChain(inv, kinds, opts)
-  if (chain.length && TIER_RANK[heldTier(inv, 'pickaxe')]! >= 2) {
-    const step = ironStep(inv, nearby, chain, trees, stoneNear, !!opts.prospect && opts.mining?.ready !== false, !!opts.mining?.shieldFirst)
-    if (step) return step
-  }
-  if (upTo === 'iron') return null
-
-  // 3. diamond, only from diamonds held or ore seen (needs an iron pickaxe to mine)
-  const wantDiamond = kinds.filter(k => TIER_RANK[heldTier(inv, k)]! < 4)
-  if (wantDiamond.length && TIER_RANK[heldTier(inv, 'pickaxe')]! >= 3) {
-    const d = inv.diamond ?? 0
-    const k = wantDiamond.find(k => TOOL_SHAPE[k].head <= d)
-    if (k) return { do: 'craft', item: `diamond_${k}`, kind: k, tier: 'diamond', why: 'diamonds' }
-    if (nearby.diamondOre) return { do: 'gather', item: 'diamond', count: TOOL_SHAPE[wantDiamond[0]!].head - d, why: `a diamond ${wantDiamond[0]}` }
-  }
-  return null
+/** A plan of cheap steps only: crafting, and a few cobblestone (autoUpgrade). */
+export function cheapPlan (p: ReqPlan): boolean {
+  return p.steps.every(s => s.do === 'craft' || (s.do === 'mine' && /^(stone|deepslate)$/.test(s.block) && s.blocks <= 20))
 }
 
 /** One thing the iron chain still wants: what, the ingots it takes, and how it is crafted. */
@@ -216,187 +147,7 @@ export function chainIngots (chain: readonly IronWant[]): number {
   return chain.reduce((n, w) => n + w.ingots, 0)
 }
 
-function ironStep (inv: Record<string, number>, nearby: Nearby, chain: IronWant[], trees: boolean, stoneNear: boolean, prospect: boolean, shieldFirst: boolean): UpgradeStep | null {
-  const ingots = inv.iron_ingot ?? 0
-  const planks = usablePlankUnits(inv)
-  // safe mining wants a shield or armour before going deep: the first ingot (and 6 planks) is a shield
-  if (shieldFirst && ingots >= 1 && !inv.shield && planks >= 6) return { do: 'craft', item: 'shield', kind: 'item', tier: 'iron', why: 'a shield before mining deep' }
-  const affordable = (w: IronWant) => ingots >= w.ingots && (w.item !== 'shield' || planks >= 6)
-  const craft = (w: IronWant, why: string): UpgradeStep => ({ do: 'craft', item: w.item, kind: w.kind, tier: 'iron', why })
-  const first = chain[0]!
-  // a shield is one ingot and 6 planks and blocks arrows and creeper blasts: make it as soon as
-  // that ingot is there, unless it is the ingot the next item in line needs right now
-  const shieldWant = chain.find(w => w.item === 'shield')
-  if (shieldWant && first !== shieldWant && affordable(shieldWant) && (!affordable(first) || ingots >= first.ingots + 1)) return craft(shieldWant, 'a shield as soon as there is an ingot for it')
-  if (affordable(first)) return craft(first, 'iron ingots')
-  // the shield is next but there are no planks for it: logs, else on to the next thing
-  if (first.item === 'shield' && ingots >= 1 && planks < 6 && trees) return { do: 'gather', item: 'logs', count: 2, why: 'planks for a shield' }
-  // ingots for the next thing in line
-  const nextNeed = first.ingots
-  const raw = count(inv, ['raw_iron'])
-  const missing = nextNeed - ingots
-  const what = first.kind === 'item' || first.kind === 'armour' ? `a ${first.item.replace(/_/g, ' ')}` : `an iron ${first.kind}`
-  // not enough raw iron for the next item yet and more to be had: mine first, smelt once
-  if (raw > 0 && raw < missing && (nearby.ironOre || (prospect && stoneNear))) return { do: 'gather', item: 'raw_iron', count: missing - raw, why: `${what} (have ${raw} raw iron)` }
-  if (raw > 0) {
-    // smelt what we have (all of it: one furnace trip), needs a furnace and fuel
-    if (!nearby.furnace && !inv.furnace) {
-      // a furnace is crafted at a crafting table: one near, one carried, or 4 planks' worth of wood for one
-      const table = !!inv.crafting_table || !!nearby.craftingTable || usablePlankUnits(inv) >= 4
-      if (count(inv, STONE_HEADS) >= 8 && !table) return trees ? { do: 'gather', item: 'logs', count: 1, why: 'a crafting table for the furnace' } : null
-      if (count(inv, STONE_HEADS) >= 8) return { do: 'craft_furnace', why: 'a furnace to smelt iron' }
-      if (stoneNear) return { do: 'gather', item: 'cobblestone', count: 8 - count(inv, STONE_HEADS), why: 'a furnace' }
-      return null
-    }
-    const n = raw
-    const fuelNeed = Math.ceil(n / 8)
-    if (fuelItems(inv) >= fuelNeed) return { do: 'smelt', input: 'raw_iron', count: n, fuel: (inv.coal ?? 0) >= fuelNeed ? 'coal' : 'charcoal', why: 'iron ingots' }
-    // No coal. A few ingots: burn planks straight away (1.5 smelts each, no extra furnace run).
-    const plankFuel = Math.ceil(n / 1.5)
-    if (n <= SMALL_BATCH && plankUnits(inv) >= plankFuel) return { do: 'smelt', input: 'raw_iron', count: n, fuel: 'planks', why: 'iron ingots (planks as fuel, no coal)' }
-    // More: charcoal from logs first (one log -> one charcoal = 8 smelts), burnt with planks.
-    const logs = logCount(inv)
-    const log = Object.keys(inv).find(k => /_(log|wood|stem)$/.test(k) && !k.startsWith('stripped_') && (inv[k] ?? 0) > 0)
-    const spare = plankUnits(inv) - 4 * logs // planks held besides the logs
-    const want = fuelNeed - fuelItems(inv)
-    if (log && (spare >= 1 || logs >= 2)) return { do: 'smelt', input: log, count: Math.min(spare >= 1 ? logs : logs - 1, want), fuel: 'planks', why: 'charcoal to smelt iron' }
-    if (nearby.coalOre) return { do: 'gather', item: 'coal', count: want, why: 'fuel to smelt iron' }
-    // last resort: planks for the whole batch
-    if (plankUnits(inv) >= plankFuel) return { do: 'smelt', input: 'raw_iron', count: n, fuel: 'planks', why: 'iron ingots (planks as fuel, no coal or logs)' }
-    if (trees) return { do: 'gather', item: 'logs', count: want + 1, why: 'logs for charcoal' }
-    return null
-  }
-  if (nearby.ironOre && missing > 0) return { do: 'gather', item: 'raw_iron', count: missing, why: what }
-  if (prospect && stoneNear && missing > 0) return { do: 'gather', item: 'raw_iron', count: missing, why: `${what} (no ore in sight: digging for some)` }
-  // no more iron to be had from here: the ingots go to the first thing further down the line they pay for
-  const later = chain.find(affordable)
-  if (later) return craft(later, 'iron ingots')
-  return null
-}
-
-/**
- * What to take out of its own chests for the tool and armour upgrades still ahead (`chest` is
- * what its chests near home hold): cobblestone for stone tools below stone, iron ingots then raw
- * iron for every iron tool and armour piece still to make (and the shield safe mining wants
- * first), coal or charcoal to smelt the raw iron it will hold, diamonds for diamond tools. Only
- * what is short after what it carries. Pure.
- */
-export function upgradeTakes (inv: Record<string, number>, chest: Record<string, number>, opts: UpgradeOptions = {}): Record<string, number> {
-  const upTo = opts.upTo ?? 'iron'
-  const kinds = opts.kinds ?? DEFAULT_KINDS
-  const out: Record<string, number> = {}
-  const take = (name: string, n: number) => { const t = Math.min(Math.max(0, Math.floor(n)), chest[name] ?? 0); if (t > 0) out[name] = (out[name] ?? 0) + t; return t }
-  const belowStone = kinds.filter(k => TIER_RANK[heldTier(inv, k)]! < 2)
-  if (belowStone.length) take('cobblestone', belowStone.reduce((n, k) => n + TOOL_SHAPE[k].head, 0) - count(inv, STONE_HEADS))
-  if (upTo === 'stone') return out
-  const chain = ironChain(inv, kinds, opts)
-  const shield = opts.mining?.shieldFirst && !inv.shield && !chain.some(w => w.item === 'shield') ? 1 : 0
-  const ingotNeed = chainIngots(chain) + shield
-  let missing = ingotNeed - (inv.iron_ingot ?? 0) - (inv.raw_iron ?? 0)
-  if (missing > 0) missing -= take('iron_ingot', missing)
-  if (missing > 0) take('raw_iron', missing)
-  const raw = (inv.raw_iron ?? 0) + (out.raw_iron ?? 0)
-  if (raw > 0) {
-    let fuel = Math.ceil(raw / 8) - fuelItems(inv)
-    if (fuel > 0) fuel -= take('coal', fuel)
-    if (fuel > 0) take('charcoal', fuel)
-  }
-  if (upTo === 'diamond') {
-    const wantDiamond = kinds.filter(k => TIER_RANK[heldTier(inv, k)]! < 4)
-    if (wantDiamond.length) take('diamond', wantDiamond.reduce((n, k) => n + TOOL_SHAPE[k].head, 0) - (inv.diamond ?? 0))
-  }
-  return out
-}
-
-/** Steps that cost next to nothing (craft from what is held, or mine a few cobblestone for stone tools). */
-export function isCheapStep (s: UpgradeStep): boolean {
-  if (s.do === 'craft' || s.do === 'creative_get') return true
-  if (s.do === 'gather') return s.item === 'cobblestone' && s.count <= 20
-  if (s.do === 'craft_furnace') return true
-  return false
-}
-
-// ------------------------------------------------------------------ sensing and running
-
 type Ctx = Pick<ActionContext, 'bot' | 'agent' | 'signal' | 'log'>
-
-function seen (ctx: Ctx, names: string[], radius: number, exposedOnly = false, accept?: (p: { x: number, y: number, z: number }) => boolean): boolean {
-  const { bot } = ctx
-  const ids = names.map(n => bot.registry.blocksByName[n]?.id).filter((x): x is number => x !== undefined)
-  if (!ids.length) return false
-  const found = bot.findBlocks({ matching: ids, maxDistance: radius, count: exposedOnly || accept ? 64 : 1 })
-    .filter(p => !accept || accept(p))
-  if (!exposedOnly) return found.length > 0
-  // findBlocks also sees ore buried deep in loaded chunks; only ore with an open face is worth a trip
-  return found.some(p => [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]]
-    .some(([dx, dy, dz]) => /^(air|cave_air|water)$/.test(bot.blockAt(p.offset(dx!, dy!, dz!))?.name ?? '')))
-}
-
-/**
- * What is around, for nextToolUpgrade. Ore counts when it has an open face within 24 blocks
- * (caves, cliffs, our tunnels) and, under safe mining while not ready, is no deeper than
- * mining.safeDepth (deeper ore shows up as ironOreDeep instead).
- */
-export function senseNearby (ctx: Ctx, mining: MiningState = miningState(ctx.bot, ctx.agent.settings)): Nearby {
-  const ok = (p: { x: number, y: number, z: number }) => depthOk(ctx.bot, mining, p)
-  const iron = seen(ctx, ['iron_ore', 'deepslate_iron_ore'], 24, true, ok)
-  return {
-    stone: seen(ctx, ['stone', 'deepslate'], 32),
-    ironOre: iron,
-    ...(!iron && !mining.readiness.ready && mining.s.safe && seen(ctx, ['iron_ore', 'deepslate_iron_ore'], 24, true) ? { ironOreDeep: true } : {}),
-    coalOre: seen(ctx, ['coal_ore', 'deepslate_coal_ore'], 24, true, ok),
-    diamondOre: seen(ctx, ['diamond_ore', 'deepslate_diamond_ore'], 24, true, ok),
-    furnace: seen(ctx, ['furnace'], 16),
-    craftingTable: seen(ctx, ['crafting_table'], 16),
-    trees: true
-  }
-}
-
-function describe (s: UpgradeStep): string {
-  switch (s.do) {
-    case 'craft': return `craft a ${s.item}`
-    case 'gather': return `get ${s.count} ${s.item} (${s.why})`
-    case 'craft_furnace': return 'craft a furnace'
-    case 'smelt': return `smelt ${s.count} ${s.input} with ${s.fuel}`
-    case 'creative_get': return `take a ${s.item} from the creative menu`
-  }
-}
-
-/** Runs one step. Returns ok/fail with what happened. */
-export async function runUpgradeStep (ctx: Ctx, s: UpgradeStep, safe = true): Promise<ActionResult> {
-  const { bot, signal } = ctx
-  switch (s.do) {
-    case 'creative_get': {
-      const r = await creativeGet.run(ctx as ActionContext, { item: s.item, count: 1 })
-      return typeof r === 'object' && r ? r : fail(`could not take a ${s.item}`)
-    }
-    case 'craft': {
-      // a shield takes 6 planks: make them from logs first (the planner counts logs as planks)
-      if (s.item === 'shield') await ensureSamePlanks(bot, signal, 6).catch(e => { checkAborted(signal); ctx.log.debug('shield: no planks', { error: (e as Error).message }) })
-      if (s.kind === 'armour' || s.kind === 'item') return craftItem(bot, signal, s.item, 1)
-      const r = await ensureTool(bot, signal, s.kind, { minTier: s.tier })
-      return r.ok ? ok(r.message) : r
-    }
-    case 'craft_furnace': return craftItem(bot, signal, 'furnace', 1)
-    case 'smelt': {
-      if (s.fuel === 'planks') await ensurePlanks(bot, signal, Math.ceil(s.count / 1.5))
-      const fuel = s.fuel === 'planks' ? plankFuel(bot) : s.fuel
-      await toFurnace(ctx)
-      const r = await smeltItem(bot, signal, ctx.log, s.input, s.count, fuel)
-      // the furnace it put down (by home) is remembered and walked to next time
-      const placed = (r.data as { placed?: { x: number, y: number, z: number } } | undefined)?.placed
-      if (placed) setPlace(ctx.agent, FURNACE_PLACE, { ...placed, ...(bot.game?.dimension ? { dimension: bot.game.dimension } : {}) })
-      return r
-    }
-    case 'gather': {
-      if (s.item === 'logs') return getWood(ctx, s.count)
-      if (s.item === 'cobblestone') return mineStone(ctx, Math.max(1, s.count), { safe })
-      if (s.item === 'raw_iron') return collectOre(ctx, ['iron_ore', 'deepslate_iron_ore'], s.count, 'raw_iron', safe)
-      if (s.item === 'coal') return collectOre(ctx, ['coal_ore', 'deepslate_coal_ore'], s.count, 'coal', safe)
-      return collectOre(ctx, ['diamond_ore', 'deepslate_diamond_ore'], s.count, 'diamond', safe)
-    }
-  }
-}
 
 /** The place name of the furnace it put down (navigation places), used again for smelting. */
 export const FURNACE_PLACE = 'furnace'
@@ -428,45 +179,6 @@ async function toFurnace (ctx: Ctx): Promise<void> {
   }
 }
 
-/**
- * Wood for the next tool: logs or planks from the bot's own chests nearby first, then a tree
- * within 32 blocks. When neither works it fails with data.need = 'wood', so a wood behaviour
- * (chop_wood_loop, which searches wider rings) can pick it up instead of the same step failing
- * over and over.
- */
-async function getWood (ctx: Ctx, logs: number): Promise<ActionResult> {
-  const want = Math.max(2, logs * 4)
-  const chest = await takeWoodFromOwnChests(ctx, want).catch(e => { checkAborted(ctx.signal); return { took: {}, units: 0, notes: [(e as Error).message] } })
-  if (chest.units >= want) return ok(`took ${fmtTally(chest.took)} from my chest`)
-  // any reachable tree: 32 blocks, then 64 (trees it couldn't reach are skipped for a while, fellTree)
-  let r = await fellTree(ctx, { radius: 32, replant: true, makeAxe: true })
-  if (!r.ok && !/protected|digging is disabled|sheltered|couldn't get to any tree/.test(r.message)) {
-    const wider = await fellTree(ctx, { radius: 64, replant: true, makeAxe: true })
-    r = wider.ok ? wider : fail(`${r.message}; within 64: ${wider.message}`, wider.data)
-  }
-  const fromChest = chest.units ? `took ${fmtTally(chest.took)} from my chest, ` : ''
-  if (r.ok) return ok(`${fromChest}${r.message}`)
-  if (chest.units) return ok(`${fromChest}but ${r.message}`)
-  return fail(`needs wood: ${r.message}, and no wood in my chests nearby${chest.notes.length ? ` (${chest.notes.join('; ')})` : ''}`, { need: 'wood' })
-}
-
-async function collectOre (ctx: Ctx, blocks: string[], n: number, item: string, safe = true): Promise<ActionResult> {
-  let last: ActionResult = fail(`no ${blocks[0]} nearby`)
-  const m = miningState(ctx.bot, ctx.agent.settings)
-  const mining: MiningState = safe ? m : { ...m, s: { ...m.s, safe: false } }
-  for (const b of blocks) {
-    if (!seen(ctx, [b], 32, true, p => depthOk(ctx.bot, mining, p))) continue
-    last = await collectBlocks(ctx, b, n, { safe })
-    if (last.ok) return last
-  }
-  // none with an open face: prospect with a staircase down and a strip (ores beside it are mined)
-  if (item === 'raw_iron' || item === 'coal') {
-    if (mining.s.safe && !mining.readiness.ready) return fail(`${notReadyText(mining.readiness)}; no ${blocks[0]} within ${mining.s.safeDepth} blocks of the surface`, { notReady: true, need: mining.readiness.need })
-    return mineStone(ctx, n, { item, sources: blocks, minDepth: item === 'raw_iron' ? 16 : 6, maxSteps: 64, safe })
-  }
-  return last
-}
-
 /** The planner's view of safe mining: ready, and whether a shield would close the gear gap. Ready when safe mining is off. */
 export function miningGate (m: MiningState, safe = true): { ready: boolean, shieldFirst: boolean } {
   if (!safe || !m.s.safe) return { ready: true, shieldFirst: false }
@@ -484,100 +196,90 @@ export interface UpgradeRun extends UpgradeOptions {
   beginTrip? (): Promise<string | null>
 }
 
-const ORE_ITEMS = new Set(['raw_iron', 'coal', 'diamond'])
+/** Bots inside upgradeTools now (the steps it runs call autoUpgrade again: collect, chop_tree). */
+const upgrading = new WeakSet<object>()
 
-/** What its chests near home could give for the upgrades and gear ahead (upgradeTakes + gearWant); empty when nothing. */
-export function chestWants (ctx: Ctx, opts: UpgradeOptions = {}): { want: Record<string, number>, unknown: number } {
-  const { bot, agent } = ctx
-  const view = chestView(agent, bot)
-  if (!view.length) return { want: {}, unknown: 0 }
-  const t = chestTotals(view)
-  const inv = heldCounts(bot)
-  const mining = opts.mining ?? miningGate(miningState(bot, agent.settings), true)
-  const want = { ...upgradeTakes(inv, t.has, { ...opts, mining }), ...gearWant(heldCounts(bot), t.has) }
-  return { want, unknown: t.unknown }
+/** Runs planned steps inline; smelting goes to the furnace by home first and remembers one it puts down. */
+function upgradeRunner (ctx: Ctx): ActRunner {
+  const inline = inlineRunner(ctx as ActionContext)
+  return async (name, p) => {
+    if (name !== 'smelt') return inline(name, p)
+    const { bot, signal, log } = ctx
+    await toFurnace(ctx)
+    const r = await smeltItem(bot, signal, log, String(p.item), Number(p.count ?? 1), typeof p.fuel === 'string' ? p.fuel : undefined)
+    const placed = (r.data as { placed?: { x: number, y: number, z: number } } | undefined)?.placed
+    if (placed) setPlace(ctx.agent, FURNACE_PLACE, { ...placed, ...(bot.game?.dimension ? { dimension: bot.game.dimension } : {}) })
+    return r
+  }
 }
 
-/**
- * Takes from its own and configured chests near home what the next upgrades need (iron, coal,
- * cobblestone, diamonds) and gear it lacks (a shield, armour pieces), then puts the gear on.
- */
-export async function chestTopUp (ctx: Ctx, opts: UpgradeOptions = {}): Promise<{ took: Record<string, number>, notes: string[] }> {
-  const { want } = chestWants(ctx, opts)
-  if (!Object.keys(want).length) return { took: {}, notes: [] }
-  const r = await takeItemsFromOwnChests(ctx, want, 128, {}, chestView(ctx.agent, ctx.bot))
-  if (Object.keys(r.took).some(k => k === 'shield' || /_(helmet|chestplate|leggings|boots)$/.test(k))) await equipGear(ctx.bot).catch(() => [])
-  ctx.log.info?.(`upgrade_tools: took ${fmtTally(r.took)} from my chests${r.notes.length ? ` (${r.notes.join('; ')})` : ''}`)
-  return { took: r.took, notes: r.notes }
-}
+const isOreStep = (s: ReqStep) => s.do === 'mine' && /_ore$/.test(s.block)
 
 /**
- * Does the upgrade steps it can do now, one after another, until nothing is left, a step
- * fails or makes no progress. Reports every step truthfully.
+ * Works through upgradeGoals with the requirements planner: plan, run a step, plan again, until
+ * nothing is left, a step fails or makes no progress. Before going for ore it starts the ore
+ * trip (beginTrip). Not fit to go underground (safe mining) it says so and what to fix instead of
+ * "nothing to do". Reports every step truthfully.
  */
 export async function upgradeTools (ctx: Ctx, opts: UpgradeRun = {}): Promise<ActionResult> {
-  const { bot, log, agent } = ctx
-  const done: string[] = []
-  const notes: string[] = []
-  let need: string | undefined
-  const tiersBefore = toolSummary(inventoryCounts(bot), opts.kinds ?? DEFAULT_KINDS)
-  let lastKey = ''
-  let notReady = false
+  const { bot, agent } = ctx
+  const kinds = opts.kinds ?? DEFAULT_KINDS
+  const upTo = opts.upTo ?? 'iron'
+  if (bot.game?.gameMode === 'spectator') return ok('nothing to upgrade in spectator mode')
+  if (bot.game?.gameMode === 'creative') {
+    const took: string[] = []
+    for (const kind of kinds) {
+      if (TIER_RANK[heldTier(inventoryCounts(bot), kind)]! >= TIER_RANK[upTo]!) continue
+      const r = await creativeGet.run(ctx as ActionContext, { item: `${upTo}_${kind}`, count: 1 })
+      if (r && typeof r === 'object' && r.ok) took.push(`${upTo}_${kind}`)
+    }
+    return ok(took.length ? `took ${took.join(', ')} from the creative menu` : 'nothing to upgrade right now')
+  }
+  const before = toolSummary(inventoryCounts(bot), kinds)
+  const safe = opts.safe !== false
   let tripTried = false
-  if (!opts.cheapOnly && needsSurvival(bot)) {
-    const r = await chestTopUp(ctx, opts).catch(e => { checkAborted(ctx.signal); return { took: {}, notes: [(e as Error).message] } })
-    if (Object.keys(r.took).length) done.push(`took ${fmtTally(r.took)} from my chests`)
-  }
-  for (let i = 0; i < (opts.maxSteps ?? 12); i++) {
-    checkAborted(ctx.signal)
-    // worn armour and the shield in the offhand count: they are not in inventory.items()
-    const inv = heldCounts(bot)
-    const m = miningState(bot, agent.settings)
-    const nearby = senseNearby(ctx, m)
-    const planOpts: UpgradeOptions = { ...opts, mining: miningGate(m, opts.safe !== false) }
-    const step = nextToolUpgrade(inv, nearby, bot.game?.gameMode, planOpts)
-    if (!step) {
-      // stuck only because it isn't fit to go underground: say so (and what to fix) instead of "nothing to do"
-      const wouldDig = planOpts.mining && !planOpts.mining.ready ? nextToolUpgrade(inv, { ...nearby, ironOre: nearby.ironOre || nearby.ironOreDeep }, bot.game?.gameMode, { ...opts, mining: { ready: true } }) : null
-      if (wouldDig?.do === 'gather') {
-        // short of food for the mine: the trip preparation tops up from the pantry, then plan again
-        if (opts.beginTrip && !tripTried && m.readiness.need === 'food') {
-          tripTried = true
-          const why = await opts.beginTrip()
-          if (!why) continue
-          notes.push(why)
-        }
-        notReady = true
-        notes.push(`${notReadyText(m.readiness)}; would ${describe(wouldDig)} but that means going deeper than ${m.s.safeDepth} blocks`)
-        need = m.readiness.need
+  let tripRefused: string | null = null
+  const run = () => meetRequirements(bot, agent, upgradeRunner(ctx), w => upgradeGoals(w.inv, { ...opts, mining: miningGate(miningState(bot, agent.settings), safe) }), {
+    maxSteps: opts.maxSteps ?? 12,
+    log: ctx.log,
+    world: { safe, prospect: opts.prospect !== false },
+    plan: UPGRADE_PLAN,
+    before: async (step, plan) => {
+      if (opts.cheapOnly && !cheapPlan(plan)) return `next would be to ${describeStep(step)}`
+      if (isOreStep(step) && opts.beginTrip && !tripTried) {
+        tripTried = true
+        const why = await opts.beginTrip()
+        if (why) { tripRefused = why; return `would ${describeStep(step)}, but ${why}` }
       }
-      break
+      return null
     }
-    if (opts.cheapOnly && !isCheapStep(step)) { notes.push(`next would be to ${describe(step)}`); break }
-    if (step.do === 'gather' && !agent.canDig) { notes.push(`would ${describe(step)} but digging is disabled`); break }
-    if (step.do === 'gather' && ORE_ITEMS.has(step.item) && opts.beginTrip && !tripTried) {
+  })
+  upgrading.add(bot)
+  let r: ActionResult
+  try {
+    r = await run()
+    // short of food for the mine: the trip preparation tops up from the pantry, then once more
+    const m = miningState(bot, agent.settings)
+    const notReadyNow = () => safe && m.s.safe && !m.readiness.ready && ((r.data as { skipped?: { why: string }[] } | undefined)?.skipped ?? []).some(k => /not ready to mine/.test(k.why))
+    if (notReadyNow() && m.readiness.need === 'food' && opts.beginTrip && !tripTried) {
       tripTried = true
-      const why = await opts.beginTrip()
-      if (why) { notes.push(`would ${describe(step)}, but ${why}`); notReady = true; break }
+      if (!await opts.beginTrip()) r = await run()
     }
-    const key = JSON.stringify(step) + JSON.stringify(inv)
-    if (key === lastKey) { notes.push(`no progress on: ${describe(step)}`); break }
-    lastKey = key
-    log.debug('upgrade step', { step: describe(step) })
-    const r = await runUpgradeStep(ctx, step, opts.safe !== false).catch(e => { checkAborted(ctx.signal); if (isTurnBack(e)) throw e; return fail((e as Error).message) })
-    if (!r.ok) {
-      notes.push(`${describe(step)} failed: ${r.message}`)
-      need = (r.data as { need?: string } | undefined)?.need
-      break
-    }
-    done.push(r.message)
+  } finally {
+    upgrading.delete(bot)
   }
-  const tiersAfter = toolSummary(inventoryCounts(bot), opts.kinds ?? DEFAULT_KINDS)
-  const changed = tiersAfter !== tiersBefore
-  const msg = `${done.length ? done.join('; ') : 'nothing to upgrade right now'}${notes.length ? ` (${notes.join('; ')})` : ''}; tools: ${tiersAfter}`
-  if (!needsSurvival(bot) && !done.length) return ok(msg)
-  if (notReady && !done.length) return fail(msg, { changed, tools: tiersAfter, notReady: true, ...(need ? { need } : {}) })
-  return done.length || !notes.some(n => /failed/.test(n)) ? ok(msg, { changed, tools: tiersAfter, ...(need ? { need } : {}) }) : fail(msg, { changed, tools: tiersAfter, ...(need ? { need } : {}) })
+  const d = (r.data ?? {}) as { done?: number, need?: string, skipped?: { why: string }[] }
+  const m = miningState(bot, agent.settings)
+  const notReady = !!tripRefused || (safe && m.s.safe && !m.readiness.ready && (d.skipped ?? []).some(k => /not ready to mine/.test(k.why)))
+  if (d.done) await equipGear(bot).catch(() => [])
+  const after = toolSummary(inventoryCounts(bot), kinds)
+  const changed = after !== before
+  const note = notReady && !tripRefused ? `${notReadyText(m.readiness)}; ` : ''
+  const msg = `${note}${r.message}; tools: ${after}`
+  const need = d.need ?? (notReady ? m.readiness.need : undefined)
+  const data = { changed, tools: after, ...(notReady ? { notReady: true } : {}), ...(need ? { need } : {}) }
+  if (notReady && !d.done) return fail(msg, data)
+  return r.ok ? ok(msg, data) : fail(msg, data)
 }
 
 export function toolSummary (inv: Record<string, number>, kinds: ToolKind[] = DEFAULT_KINDS): string {
@@ -589,12 +291,12 @@ export function toolSummary (inv: Record<string, number>, kinds: ToolKind[] = DE
  * once a wooden pickaxe exists). Returns a short note for the caller's report, '' if nothing changed.
  */
 export async function autoUpgrade (ctx: Ctx, opts: UpgradeRun = {}): Promise<string> {
-  if (!needsSurvival(ctx.bot) || !ctx.agent.canDig) return ''
+  if (!needsSurvival(ctx.bot) || !ctx.agent.canDig || upgrading.has(ctx.bot)) return ''
   const inv = inventoryCounts(ctx.bot)
   if (TIER_RANK[heldTier(inv, 'pickaxe')]! === 0) return '' // nothing cheap before the first pickaxe
   // stone always (a few cobblestone); iron only when the iron is already in hand
   const upTo: UpTo = inv.iron_ingot || inv.raw_iron ? 'iron' : 'stone'
-  const r = await upgradeTools(ctx, { upTo, ...opts, cheapOnly: true, maxSteps: 8 }).catch(e => { checkAborted(ctx.signal); return fail((e as Error).message) })
+  const r = await upgradeTools(ctx, { upTo, ...opts, cheapOnly: true, prospect: false, maxSteps: 8 }).catch(e => { checkAborted(ctx.signal); return fail((e as Error).message) })
   return (r.data as { changed?: boolean } | undefined)?.changed ? `upgraded tools (${(r.data as { tools: string }).tools}), ` : ''
 }
 
@@ -632,7 +334,7 @@ export const progressionSkill = () => defineSkill({
   name: 'progression',
   capabilities: ['move', 'dig', 'craft'],
   description: 'Tool progression: stone, iron and diamond tools.',
-  actions: [upgradeAction, digMineAction],
+  actions: [upgradeAction, digMineAction, obtainAction],
   observe: (_agent, bot) => ({ tools: toolSummary(inventoryCounts(bot)) })
 })
 

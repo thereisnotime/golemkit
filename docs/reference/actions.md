@@ -10,7 +10,7 @@ scopeNote: "Generated from the skills: most are Minecraft; the journal and confi
 Every action is a chat command (`!name args`), an LLM tool and a typed call (`agent.act(name, params)`).
 Positional chat arguments follow the parameter order below; `key=value` works too.
 
-30 skills, 143 actions.
+30 skills, 144 actions.
 
 ## base_projects
 
@@ -1181,6 +1181,18 @@ Go mining in its own staircase mine near home: a 1-wide, 2-high staircase at 45 
 | `count` | integer (0..256) |  | `0` | how many of that ore to bring (raw iron, coal...); 0 = until the time, inventory or tools run out |
 | `max_minutes` | number (1..60) |  |  | time down there at most (default settings.mine.minutes, 15) |
 | `fresh` | boolean |  | `false` | start a new mine even when it knows one |
+
+### `obtain`
+
+Get something by working out what it takes from what is around and doing the steps: my chests, crafting (with the table and sticks it needs), chopping, mining (making the pickaxe first), smelting (furnace and fuel), hunting, shearing, fishing or a farm. Takes an item (iron_pickaxe, white_bed, bread) or a goal: weapon, food, bed, pickaxe, shelter, stone_tools, iron_pickaxe, iron_tools, shield, iron_armour, bucket. When something is missing it says what and why; plan_only explains the plan without doing it.
+
+*long-running*
+
+| param | type | required | default | description |
+|---|---|---|---|---|
+| `goal` | string | yes |  | an item name or a goal (weapon, food, bed, shield, ...) |
+| `plan_only` | boolean |  | `false` | only say the plan |
+| `max_steps` | integer (1..60) |  |  | steps at most (default requirements.maxSteps) |
 
 ## recovery
 

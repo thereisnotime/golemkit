@@ -7,7 +7,9 @@ import {
   caveHazard, torchDue, torchCrafts, isUnderground, undergroundRetreat, MINING_DEFAULTS, type BlockLook, type P
 } from '../src/skills/minePlan.ts'
 import { planStep } from '../src/skills/mining.ts'
-import { nextToolUpgrade } from '../src/skills/progression.ts'
+import { createRequire } from 'node:module'
+import { nextUpgrade } from '../src/skills/progression.ts'
+import { knowledgeFrom, type ReqWorld } from '../src/skills/requirePlan.ts'
 
 const S = 'survival'
 const D = MINING_DEFAULTS
@@ -128,24 +130,28 @@ test('undergroundRetreat: low health or a crowd underground, never on the surfac
   assert.equal(isUnderground(10, 15), false, 'under an overhang in daylight')
 })
 
-test('nextToolUpgrade with safe mining: no prospecting or deep ore when not ready, a shield first', () => {
+test('upgrades with safe mining: no prospecting or deep ore when not ready, a shield first', () => {
+  const kb = knowledgeFrom(createRequire(import.meta.url)('minecraft-data')('1.21.1'))
   const stone = { stone_pickaxe: 1, stone_axe: 1, stone_shovel: 1, stone_sword: 1, oak_planks: 10 }
-  // ready: prospects as before
-  const p = nextToolUpgrade(stone, { ironOre: false, stone: true }, S, { prospect: true, mining: { ready: true } })!
-  assert.deepEqual([p.do, (p as any).item], ['gather', 'raw_iron'])
-  // not ready: no staircase hunt, and deep ore (sensed as ironOreDeep) is no step either
-  assert.equal(nextToolUpgrade(stone, { ironOre: false, ironOreDeep: true, stone: true }, S, { prospect: true, mining: { ready: false } }), null)
+  const w = (over: Partial<ReqWorld> = {}): ReqWorld => ({ inv: stone, blocks: { stone: { dist: 3 } }, stations: { crafting_table: true }, ...over })
+  // ready: prospects (dig_mine)
+  const p = nextUpgrade(w({ can: { prospect: true } }), kb)
+  assert.equal((p.plan!.steps[0] as any).search, true)
+  // not ready: no staircase hunt, and deep ore (the snapshot marks it out of reach) is no step either
+  const n = nextUpgrade(w({ can: { prospect: false }, blocks: { iron_ore: { dist: 12, reachable: false } } }), kb)
+  assert.equal(n.goal, null)
+  assert.match(n.skipped[0]!.why, /not ready to mine|out of reach/)
   // shallow ore is fine
-  const g = nextToolUpgrade(stone, { ironOre: true, stone: true }, S, { prospect: true, mining: { ready: false } })!
-  assert.deepEqual([g.do, (g as any).item], ['gather', 'raw_iron'])
+  const g = nextUpgrade(w({ can: { prospect: false }, blocks: { iron_ore: { dist: 12 } } }), kb)
+  assert.equal((g.plan!.steps[0] as any).block, 'iron_ore')
   // shield_or_armour: the first ingot becomes a shield before the iron pickaxe
-  const sh = nextToolUpgrade({ ...stone, iron_ingot: 1 }, {}, S, { mining: { ready: false, shieldFirst: true } })!
-  assert.deepEqual([sh.do, (sh as any).item, (sh as any).kind], ['craft', 'shield', 'item'])
-  const pick = nextToolUpgrade({ ...stone, iron_ingot: 3, shield: 1 }, {}, S, { mining: { ready: true, shieldFirst: false } })!
-  assert.equal((pick as any).item, 'iron_pickaxe')
-  // no planks for the shield: on to the tools
-  const noWood = nextToolUpgrade({ stone_pickaxe: 1, stone_axe: 1, stone_shovel: 1, stone_sword: 1, iron_ingot: 3 }, {}, S, { mining: { ready: false, shieldFirst: true } })!
-  assert.equal((noWood as any).item, 'iron_pickaxe')
+  const sh = nextUpgrade(w({ inv: { ...stone, iron_ingot: 1 }, can: { prospect: false } }), kb, { mining: { ready: false, shieldFirst: true } })
+  assert.equal(sh.goal, 'shield')
+  const pick = nextUpgrade(w({ inv: { ...stone, iron_ingot: 3, shield: 1, stick: 2 } }), kb, { mining: { ready: true, shieldFirst: false } })
+  assert.equal(pick.goal, 'iron_pickaxe')
+  // no wood for the shield and none to be had: on to the tools
+  const noWood = nextUpgrade(w({ inv: { stone_pickaxe: 1, stone_axe: 1, stone_shovel: 1, stone_sword: 1, iron_ingot: 3, stick: 2 }, can: { prospect: false, search: false } }), kb, { mining: { ready: false, shieldFirst: true } })
+  assert.equal(noWood.goal, 'iron_pickaxe')
 })
 
 test('hostilesThatCount: the surface above the mine does not send it back up, one close by does', async () => {

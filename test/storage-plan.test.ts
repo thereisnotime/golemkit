@@ -4,11 +4,10 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
-  depositKeep, depositable, planDeposit, slotsUsed, roleAccepts, planChestSpot, chestSpotProblem, chestTakes, gearWant, ironStillNeeded,
+  depositKeep, depositable, planDeposit, slotsUsed, roleAccepts, planChestSpot, chestSpotProblem, chestTakes, ironStillNeeded,
   type DepositChest
 } from '../src/skills/storagePlan.ts'
 import { parseChestRoles, parseChestList } from '../src/skills/searchPlan.ts'
-import { upgradeTakes } from '../src/skills/progression.ts'
 import { farmChore, type ChoreWorld } from '../src/skills/foodPlan.ts'
 import { nextBedStep, type BedWorld, type CellAt } from '../src/skills/bedPlan.ts'
 import { refusalVerdict, ProtectedAreas, CONFIRM_GAP_MS } from '../src/core/protection.ts'
@@ -177,29 +176,6 @@ test('chestTakes: known chests first, a reserve left behind, unknown ones to loo
   assert.deepEqual(r.look, [{ x: 2, y: 64, z: 2 }])
 })
 
-test('gearWant: a shield when it has none, armour for empty slots (iron or better)', () => {
-  assert.deepEqual(gearWant({}, { shield: 1, iron_ingot: 9, red_bed: 1 }), { shield: 1 })
-  assert.deepEqual(gearWant({ shield: 1 }, { shield: 1 }), {})
-  assert.deepEqual(gearWant({ iron_helmet: 1 }, { iron_helmet: 1, diamond_boots: 1, iron_boots: 1, leather_leggings: 1 }), { diamond_boots: 1 })
-})
-
-test('upgradeTakes: iron, then fuel for raw iron, cobblestone below stone, nothing past the target', () => {
-  const stone = { stone_pickaxe: 1, stone_sword: 1, stone_axe: 1, stone_shovel: 1 }
-  // the live case: 9 ingots in the second chest, stone tools
-  assert.deepEqual(upgradeTakes(stone, { iron_ingot: 9, red_bed: 1, shield: 1 }), { iron_ingot: 9 })
-  assert.deepEqual(upgradeTakes(stone, { iron_ingot: 20 }), { iron_ingot: 9 }, 'pickaxe 3 + sword 2 + axe 3 + shovel 1')
-  assert.deepEqual(upgradeTakes({ ...stone, iron_ingot: 1 }, { iron_ingot: 20 }), { iron_ingot: 8 })
-  assert.deepEqual(upgradeTakes(stone, { raw_iron: 4, coal: 5 }), { raw_iron: 4, coal: 1 })
-  assert.deepEqual(upgradeTakes({ ...stone, raw_iron: 9 }, { charcoal: 5 }), { charcoal: 2 })
-  assert.deepEqual(upgradeTakes({ wooden_pickaxe: 1 }, { cobblestone: 27 }).cobblestone, 9, 'stone pickaxe, sword, axe, shovel')
-  assert.deepEqual(upgradeTakes({ wooden_pickaxe: 1 }, { cobblestone: 27, iron_ingot: 9 }, { upTo: 'stone' }), { cobblestone: 9 })
-  const iron = { iron_pickaxe: 1, iron_sword: 1, iron_axe: 1, iron_shovel: 1 }
-  assert.deepEqual(upgradeTakes(iron, { iron_ingot: 9 }), {}, 'iron tools done, no armour wanted')
-  assert.deepEqual(upgradeTakes(iron, { iron_ingot: 9 }, { armour: true }), { iron_ingot: 9 })
-  assert.deepEqual(upgradeTakes(iron, { diamond: 20 }, { upTo: 'diamond' }), { diamond: 9 })
-  assert.deepEqual(upgradeTakes(iron, { iron_ingot: 9 }, { mining: { ready: false, shieldFirst: true } }), { iron_ingot: 1 }, 'a shield first')
-})
-
 // ------------------------------------------------------------------ seeds from chests
 
 const chores: ChoreWorld = {
@@ -222,18 +198,17 @@ test('farmChore: seeds in its chests start the seeds chore without grass (the li
 
 test('nextBedStep: at night, a chest by home it never looked into is opened before giving up for the night', () => {
   const w: BedWorld = {
-    now: 1, home: { x: 560, y: 68, z: -46, dimension: 'overworld' }, inHomeDim: true, spawn: { status: 'unknown' }, spawnBed: 'unknown', ownBed: null, inv: {},
+    home: { x: 560, y: 68, z: -46, dimension: 'overworld' }, inHomeDim: true, spawn: { status: 'unknown' }, spawnBed: 'unknown', ownBed: null, inv: {},
     chests: [{ x: 559, y: 69, z: -47, contents: { bread: 240, wheat_seeds: 35 } }, { x: 561, y: 69, z: -47, contents: {}, unknown: true }],
-    shearable: 0, huntable: 0, night: true, searches: [],
-    can: { craft: true, hunt: true, shear: true, search: true, withdraw: true, place: true, use: true }
+    can: { withdraw: true, place: true, use: true, obtain: true }
   }
   assert.deepEqual(nextBedStep(w), { do: 'look', at: { x: 561, y: 69, z: -47 }, why: 'my chest at 561 69 -47 may hold a bed; I haven\'t looked inside yet' })
   // once looked into, the bed is fetched, night or not
   const seen = { ...w, chests: [w.chests[0]!, { x: 561, y: 69, z: -47, contents: { red_bed: 1, shield: 1, iron_ingot: 9 } }] }
   assert.deepEqual(nextBedStep(seen), { do: 'withdraw', item: 'red_bed', count: 1, from: { x: 561, y: 69, z: -47 }, why: 'a red_bed in my chest' })
-  // nothing there: only then the sheep wait for day
+  // nothing there: only then is a bed made (the requirements planner)
   const empty = { ...w, chests: [w.chests[0]!, { x: 561, y: 69, z: -47, contents: {} }] }
-  assert.equal(nextBedStep(empty)?.do, 'stuck')
+  assert.equal(nextBedStep(empty)?.do, 'obtain')
 })
 
 // ------------------------------------------------------------------ protected zones

@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
   parseBedMessage, clickOutcome, noteSpawnSet, noteRespawn, spawnAtHome, bedsWorkIn, planBedSpot, bedSpotProblem, nextBedStep,
-  bestWool, recordSheepSearch, spawnBedScore, spawnFirstSettings, SPAWN_FIRST_DEFAULTS, sleepAskStep, noteSleepMessage, askText, nameList, SLEEP_ASK_DEFAULTS, SHEEP_RING_MEMORY_MS,
+  spawnBedScore, spawnFirstSettings, SPAWN_FIRST_DEFAULTS, sleepAskStep, noteSleepMessage, askText, nameList, SLEEP_ASK_DEFAULTS,
   type BedCell, type CellAt, type BedWorld, type SleepAskState, type OwnChest
 } from '../src/skills/bedPlan.ts'
 
@@ -113,7 +113,6 @@ test('bedSpotProblem: passage, headroom, chest, nowhere to stand', () => {
 
 function bedWorld (over: Partial<BedWorld> = {}): BedWorld {
   return {
-    now,
     home,
     inHomeDim: true,
     spawn: { status: 'unknown' },
@@ -121,11 +120,7 @@ function bedWorld (over: Partial<BedWorld> = {}): BedWorld {
     ownBed: null,
     inv: {},
     chests: [],
-    shearable: 0,
-    huntable: 0,
-    night: false,
-    searches: [],
-    can: { craft: true, hunt: true, shear: true, search: true, withdraw: true, place: true, use: true },
+    can: { withdraw: true, place: true, use: true, obtain: true },
     ...over
   }
 }
@@ -149,43 +144,9 @@ test('nextBedStep: own bed, bed item, bed in a chest, then crafting', () => {
   assert.deepEqual(nextBedStep(bedWorld({ inv: { white_bed: 1 } })), { do: 'place', item: 'white_bed', why: 'placing my white_bed near home' })
   const chest = { x: 558, y: 68, z: -44, contents: { blue_bed: 1, cobblestone: 20 } }
   assert.deepEqual(nextBedStep(bedWorld({ chests: [chest] })), { do: 'withdraw', item: 'blue_bed', count: 1, from: { x: 558, y: 68, z: -44 }, why: 'a blue_bed in my chest' })
-  // 3 white wool + planks of one kind: the bed
-  assert.deepEqual(nextBedStep(bedWorld({ inv: { white_wool: 3, oak_planks: 4 } })), { do: 'craft', item: 'white_bed', count: 1, why: '3 white wool and planks: crafting a bed' })
-  // mixed planks don't make a bed: planks from a log first
-  const s = nextBedStep(bedWorld({ inv: { white_wool: 3, oak_planks: 1, spruce_planks: 1, birch_log: 1 } }))
-  assert.equal(s?.do, 'craft')
-  assert.equal((s as any).item, 'birch_planks')
-  // no wood at all: stuck with a wood need
-  assert.deepEqual(nextBedStep(bedWorld({ inv: { white_wool: 3 } })), { do: 'stuck', why: 'I have the wool for a bed but no wood for 3 planks', need: 'wood' })
-})
-
-test('nextBedStep: wool from a chest tops up one colour', () => {
-  const chests: OwnChest[] = [
-    { x: 1, y: 68, z: 1, contents: { red_wool: 1 } },
-    { x: 2, y: 68, z: 2, contents: { white_wool: 5 } }
-  ]
-  const s = nextBedStep(bedWorld({ inv: { white_wool: 1, red_wool: 1 }, chests }))
-  assert.deepEqual(s, { do: 'withdraw', item: 'white_wool', count: 2, from: { x: 2, y: 68, z: 2 }, why: 'white_wool in my chest' })
-  assert.deepEqual(bestWool({ white_wool: 2, red_wool: 2, black_wool: 1 }), { colour: 'white', count: 2 })
-  assert.equal(bestWool({ oak_planks: 3 }), null)
-})
-
-test('nextBedStep: shear, shears from iron, hunt, then search rings by day', () => {
-  assert.equal(nextBedStep(bedWorld({ inv: { shears: 1 }, shearable: 2, huntable: 1 }))?.do, 'shear')
-  assert.deepEqual(nextBedStep(bedWorld({ inv: { iron_ingot: 2 }, shearable: 2, huntable: 1 })), { do: 'craft', item: 'shears', count: 1, why: 'shears to get wool' })
-  assert.deepEqual(nextBedStep(bedWorld({ inv: { white_wool: 1 }, shearable: 3, huntable: 1 })), { do: 'hunt', count: 1, why: 'need 2 more wool, hunting sheep' })
-  assert.equal(nextBedStep(bedWorld({ inv: { iron_ingot: 2 }, shearable: 0, huntable: 0 }))?.do, 'search', 'no sheep: shears can wait')
-  assert.deepEqual(nextBedStep(bedWorld({ night: true })), { do: 'stuck', why: 'it is night; I look for sheep by day' })
-  let searches = recordSheepSearch([], 64, false, now - 1000)
-  assert.deepEqual(nextBedStep(bedWorld({ searches })), { do: 'search', radius: 128, covered: 64, why: 'no sheep within 64, looking 128 out' })
-  searches = recordSheepSearch(searches, 128, false, now - 900)
-  searches = recordSheepSearch(searches, 250, false, now - 800)
-  const stuck = nextBedStep(bedWorld({ searches }))
-  assert.equal(stuck?.do, 'stuck')
-  assert.equal((stuck as any).why, 'no sheep found within 250')
-  assert.equal((stuck as any).retryInMs, SHEEP_RING_MEMORY_MS - 1000)
-  // forgotten after the memory
-  assert.equal(nextBedStep(bedWorld({ searches, now: now + SHEEP_RING_MEMORY_MS }))?.do, 'search')
+  // anything else is the requirements planner's (wool, string, sheep: test/require-plan.test.ts)
+  assert.equal(nextBedStep(bedWorld({ inv: { white_wool: 3, oak_planks: 4 } }))?.do, 'obtain')
+  assert.equal(nextBedStep(bedWorld({ can: { ...bedWorld().can, obtain: false } }))?.do, 'stuck')
   // can't place: says so
   assert.equal((nextBedStep(bedWorld({ inv: { white_bed: 1 }, can: { ...bedWorld().can, place: false } })) as any).why, 'I may not place blocks')
 })
@@ -245,27 +206,6 @@ test('askText and nameList', () => {
   assert.equal(nameList(['A', 'B', 'C']), 'A, B and C')
   assert.equal(askText('{players}, bed please ({sleeping}/{needed})', ['Robin', 'Alex'], { sleeping: 1, needed: 3 }), 'Robin and Alex, bed please (1/3)')
   assert.equal(askText('{players}: {sleeping}/{needed}', ['Robin']), 'Robin: 1/2')
-})
-
-test('nextBedStep: string makes white wool (4 each), carried first, then from its chests', () => {
-  // 12 string and no wool: 3 white wool
-  assert.deepEqual(nextBedStep(bedWorld({ inv: { string: 12 } })), { do: 'craft', item: 'white_wool', count: 3, why: '12 string: 3 white wool for a bed (4 string each)' })
-  // 1 white wool already: 8 string are enough for the other 2
-  const two = nextBedStep(bedWorld({ inv: { string: 8, white_wool: 1 } }))
-  assert.equal(two?.do, 'craft')
-  assert.equal(two?.do === 'craft' && two.count, 2)
-  // too little string carried, the rest in a chest by home
-  const chest: OwnChest = { x: 562, y: 68, z: -44, contents: { string: 10 } }
-  const w = nextBedStep(bedWorld({ inv: { string: 4 }, chests: [chest] }))
-  assert.equal(w?.do, 'withdraw')
-  assert.equal(w?.do === 'withdraw' && w.item, 'string')
-  assert.equal(w?.do === 'withdraw' && w.count, 8)
-  // not enough anywhere: on to sheep (shear, hunt, search)
-  assert.equal(nextBedStep(bedWorld({ inv: { string: 4 }, huntable: 2 }))?.do, 'hunt')
-  // fromString off: straight to sheep
-  assert.equal(nextBedStep(bedWorld({ inv: { string: 12 }, huntable: 2 }), { fromString: false })?.do, 'hunt')
-  // 3 wool of one colour still wins over string
-  assert.equal(nextBedStep(bedWorld({ inv: { string: 12, red_wool: 3, oak_planks: 3 } }))?.do === 'craft' && (nextBedStep(bedWorld({ inv: { string: 12, red_wool: 3, oak_planks: 3 } })) as { item: string }).item, 'red_bed')
 })
 
 test('spawn first: keep_spawn_bed scores above gear and farm work while the respawn point is not at home', () => {

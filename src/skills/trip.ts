@@ -15,7 +15,7 @@ import {
 } from '../core/index.ts'
 import { takeFoodFromOwnChests, knownContainers, knownAt, pantryChests } from './containers.ts'
 import { getHome, sameDimension } from './navigation.ts'
-import { ensureTool } from './toolkit.ts'
+import { meetRequirements, inlineRunner, requirementConfig } from './requirements.ts'
 
 const BAD_FOOD = new Set(['rotten_flesh', 'spider_eye', 'poisonous_potato', 'pufferfish', 'suspicious_stew', 'chorus_fruit'])
 const WEAPON = /(_sword|_axe)$|^(trident|mace)$/
@@ -128,10 +128,14 @@ function rank (name: string): number {
 
 /**
  * The pre-trip check, run inside an action (it opens chests and walks): tops up food from the
- * pantry and own chests to trips.food items, holds the best weapon, then checks again. Fails
+ * pantry and own chests to trips.food items, gets a missing weapon or food through the requirements
+ * planner, holds the best weapon, then checks again. Fails
  * with what is missing when it shouldn't go; ok (data.prep) when it may.
  */
-export async function prepareTrip (ctx: Pick<ActionContext, 'bot' | 'agent' | 'signal' | 'log'>, spec: TripSpec, s = tripConfig(ctx.agent)): Promise<ActionResult> {
+/** Bots getting what a trip lacks right now (their steps may start trips of their own). */
+const meeting = new WeakSet<object>()
+
+export async function prepareTrip (ctx: ActionContext, spec: TripSpec, s = tripConfig(ctx.agent)): Promise<ActionResult> {
   const { bot, agent, signal, log } = ctx
   let plan = planTripPrep(tripKit(bot, agent, s), s, spec.kind, spec.waive)
   const notes: string[] = []
@@ -141,11 +145,23 @@ export async function prepareTrip (ctx: Pick<ActionContext, 'bot' | 'agent' | 's
     if (r.units) notes.push(`took ${Object.entries(r.took).map(([k, v]) => `${v} ${k}`).join(', ')} from my chest`)
     if (r.notes.length) log.debug('trip top-up', { notes: r.notes })
   }
-  // no weapon: make one from what it carries (a wooden sword is 2 planks of any kind and a stick)
-  if (plan.lacks?.includes('weapon') && !tripKit(bot, agent, s).weapon) {
-    const r = await ensureTool(bot, signal, 'sword').catch(e => { checkAborted(signal); return fail((e as Error).message) })
-    if (r.ok && (r.data as { crafted?: boolean } | undefined)?.crafted) notes.push(r.message)
-    else log.debug('trip: no weapon to make', { why: r.message })
+  // a weapon or food missing: the trip declares them as requirements and the planner gets them (a sword
+  // from the nearest reachable tree, food from the animals in sight), instead of refusing and waiting
+  // ("no weapon, no food to take along" for hours, Pax, 29 Nov 2026). Not from inside such a run.
+  const goals = [...(plan.lacks?.includes('weapon') ? ['weapon'] : []), ...(plan.lacks?.includes('food') ? ['food'] : [])]
+  if (goals.length && !meeting.has(bot)) {
+    meeting.add(bot)
+    try {
+      const rs = requirementConfig(agent)
+      const r = await meetRequirements(bot, agent, inlineRunner(ctx), goals, { settings: { ...rs, foodPoints: Math.min(rs.foodPoints, 4 * s.minFood) }, log })
+      notes.push(`${goals.join(' and ')}: ${r.message}`)
+    } catch (e) {
+      checkAborted(signal)
+      if (isTurnBack(e)) throw e
+      notes.push((e as Error).message)
+    } finally {
+      meeting.delete(bot)
+    }
   }
   const held = await holdWeapon(bot)
   if (held) notes.push(`holding ${held}`)

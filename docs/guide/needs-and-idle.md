@@ -163,6 +163,13 @@ need:gear search cut short after 31s by reflex:reflexes (eat) (the body was take
             taken over: need:gear after 12s by pickup_items (pickup_items 45 > need:gear 30), 4m ago
 ```
 
+### Getting what is missing
+
+What a need lacks is planned by the [requirements planner](./requirements): `meet_needs` works down
+the goal list (weapon, food, bed, pickaxe, shelter, then tools and gear) one step at a time, trips
+get a missing weapon or food before they decide, and `keep_tools_upgraded` and `keep_spawn_bed` plan
+their items the same way. The gear search above is still what goes looking for iron out of sight.
+
 ## Site health
 
 | site | checked when | bad when | then |

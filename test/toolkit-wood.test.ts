@@ -2,7 +2,8 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
 import { ensureSticks, plankTopUp, usablePlankUnits, plankUnits, craftableTiers, woodSummary } from '../src/skills/toolkit.ts'
-import { nextToolUpgrade } from '../src/skills/progression.ts'
+import { nextUpgrade } from '../src/skills/progression.ts'
+import { knowledgeFrom } from '../src/skills/requirePlan.ts'
 
 const require = createRequire(import.meta.url)
 const registry = require('minecraft-data')('1.21.1')
@@ -33,8 +34,10 @@ test('usablePlankUnits: lone planks of different kinds make nothing', () => {
   assert.equal(usablePlankUnits({ oak_planks: 3 }), 3)
   // Pax live: 1 oak + 1 spruce plank, no sticks and no logs: no stone tool, wood is needed
   assert.deepEqual(craftableTiers({ oak_planks: 1, spruce_planks: 1, cobblestone: 18 }, 'pickaxe'), [])
-  const s = nextToolUpgrade({ wooden_pickaxe: 1, oak_planks: 1, spruce_planks: 1, cobblestone: 18 }, { craftingTable: true }, 'survival')
-  assert.deepEqual([s?.do, (s as any)?.item], ['gather', 'logs'])
+  // ...but sticks take any planks (a tag recipe the server mixes): the planner makes them from the two
+  const kb = knowledgeFrom(registry)
+  const n = nextUpgrade({ inv: { wooden_pickaxe: 1, wooden_sword: 1, oak_planks: 1, spruce_planks: 1, cobblestone: 18 }, stations: { crafting_table: true }, can: { prospect: false } }, kb)
+  assert.deepEqual([n.goal, n.plan!.steps[0]!.do, (n.plan!.steps[0] as any).item], ['stone_pickaxe', 'craft', 'stick'])
 })
 
 test('plankTopUp: tops up one kind, the one with planks already', () => {

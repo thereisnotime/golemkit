@@ -6,15 +6,15 @@ How a bot keeps itself in wood and tools without help: planks counted per kind, 
 ## Requirements
 
 ### Requirement: Planks of one kind
-Tool and stick crafting SHALL count wood per plank kind: a plank kind with a single plank and no log in the inventory that turns into it SHALL count for nothing. Before crafting sticks or a tool, the bot SHALL craft planks from its logs until one kind has enough for the recipe, preferring the kind it already holds most of.
+Recipes that take a tag (sticks, crafting tables, chests, tools) SHALL count any mix of planks; recipes with one kind (stairs, slabs, boats) SHALL take that kind. Before crafting, the bot SHALL craft planks from its logs when it is short.
 
 #### Scenario: Mixed planks and logs
-- **WHEN** the bot holds 1 oak plank, 1 spruce plank, 8 spruce logs and no sticks, and needs 2 sticks
-- **THEN** it crafts spruce planks from one log and then the sticks
+- **WHEN** the bot holds 1 oak plank, 1 spruce plank, 8 spruce logs and no sticks, and needs 4 sticks
+- **THEN** it crafts the sticks from the two planks
 
 #### Scenario: Mixed planks only
-- **WHEN** the bot holds 1 oak plank, 1 spruce plank, no logs and a wooden pickaxe, and has cobblestone
-- **THEN** the next upgrade step is to get logs, not to craft a stone pickaxe
+- **WHEN** the bot holds 1 oak plank, 1 spruce plank, no logs, a wooden pickaxe and cobblestone
+- **THEN** the next upgrade step is to craft sticks, then the stone pickaxe
 
 ### Requirement: Sword early
 The tool kinds SHALL be upgraded in the order pickaxe, sword, axe, shovel. A bot with a pickaxe, no sword and fewer than 2 cobblestone SHALL craft a wooden sword when its usable wood covers the blade, the sticks for the sword and for every stone tool still to come, and a crafting table if none is near.
@@ -24,18 +24,18 @@ The tool kinds SHALL be upgraded in the order pickaxe, sword, axe, shovel. A bot
 - **THEN** the next step is a stone sword
 
 ### Requirement: Wood for tools
-When the next upgrade step needs logs, upgrade_tools SHALL first take logs, then planks of one kind, from the bot's own chests (placed by it or listed in `settings.storage.chests`) within 48 blocks that are not in a protected area, then fell a tree within 32 blocks. When neither gives wood it SHALL fail with a message starting "needs wood" and data.need = 'wood'.
+When the next upgrade needs wood, the requirements planner SHALL take logs or planks from the bot's own chests when container memory says they are there, else plan to chop the nearest reachable tree (or search for one). When felling fails, upgrade_tools SHALL fail with data.need = 'wood'.
 
 #### Scenario: Wood in the chest
 - **WHEN** an own chest 10 blocks away holds spruce logs and the bot needs sticks
 - **THEN** it takes logs from the chest and crafts the tool
 
 ### Requirement: Iron and gear from its chests
-Before planning, upgrade_tools SHALL take from its own and configured chests near home (not in a protected area) what the upgrades still ahead need beyond what it carries (`upgradeTakes`): cobblestone for tools below stone, iron ingots then raw iron for iron tools, iron armour with `armour` and a safe-mining shield, coal then charcoal to smelt the raw iron (one per 8), diamonds with up_to diamond; and a shield when it has none plus an iron-or-better piece for each empty armour slot (`gearWant`), which it SHALL put on. keep_tools_upgraded SHALL run for this, from container memory, even when the plan has no other step.
+What its own and configured chests near home hold (container memory) SHALL be part of the planner's world: cobblestone, iron ingots, raw iron, coal, charcoal, diamonds, a shield and armour pieces SHALL be taken when that is the cheapest way to the next goal, and armour and a shield SHALL be put on after the run.
 
 #### Scenario: Ingots in the second chest
-- **WHEN** the bot has stone tools, no ore in sight, and its chest by home holds 9 iron ingots and a shield
-- **THEN** keep_tools_upgraded runs, takes the 9 ingots and the shield, puts the shield in the offhand and crafts iron tools
+- **WHEN** the bot has stone tools, no ore in sight, and its chest by home holds 9 iron ingots
+- **THEN** keep_tools_upgraded runs, takes the ingots and crafts iron tools
 
 ### Requirement: Wood need and prompt retry
 keep_tools_upgraded SHALL set the blackboard need `wood` when upgrade_tools fails with need 'wood' and clear it otherwise. chop_wood_loop SHALL score 38 instead of 30 while the need is set, even with `keep` logs in stock, and clear the need when a run brings wood. A behaviour MAY define retryKey; when a failed behaviour's key differs from its value at the failure, at least 10 seconds after it, the failure back-off SHALL end. keep_tools_upgraded's key SHALL be the usable wood it holds after a wood failure.
@@ -82,7 +82,7 @@ Crafting SHALL accept any mix of the members of a tag slot (recognised from reci
 - **THEN** it crafts planks from the logs and then the chest
 
 ### Requirement: Any reachable tree
-Felling a tree SHALL climb out of a pit first, SHALL remember a tree it could not reach for `woodcutting.unreachableMinutes` and try the next nearest one, up to `woodcutting.treeTries` trees, and wood for a tool SHALL be looked for within 32 blocks and then 64.
+Felling a tree SHALL climb out of a pit first, SHALL remember a tree it could not reach for `woodcutting.unreachableMinutes` and try the next nearest one, up to `woodcutting.treeTries` trees. The planner SHALL NOT count remembered unreachable trees and SHALL skip a tree kind whose felling failed for `requirements.avoidMinutes`.
 
 #### Scenario: One tree up a cliff
 - **WHEN** the nearest spruce is out of reach and an oak 20 blocks away is not

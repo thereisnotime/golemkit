@@ -1,13 +1,15 @@
 // keep_tools_upgraded: re-crafts worn or broken tools and upgrades them (wood -> stone ->
-// iron -> diamond) when there is nothing else to do. The decision reuses the pure planner
-// nextToolUpgrade (src/skills/progression.ts); the work goes through ctx.act().
+// iron -> diamond) when there is nothing else to do. The decision is nextUpgrade
+// (src/skills/progression.ts: the goal order, planned by the requirements planner); the work
+// goes through ctx.act().
 import type { Bot } from 'mineflayer'
 import { z, needsSurvival, itemName } from '../../../core/index.ts'
 import { defineBehavior } from '../../../brains/behaviors/types.ts'
-import { nextToolUpgrade, senseNearby, heldTier, miningGate, chestWants, type Nearby } from '../../../skills/progression.ts'
+import { nextUpgrade, heldTier, miningGate } from '../../../skills/progression.ts'
 import { miningState } from '../../../skills/mining.ts'
 import { inventoryCounts, toolTier, usablePlankUnits, remakeable, type ToolKind } from '../../../skills/toolkit.ts'
-import { heldCounts } from '../../../skills/gear.ts'
+import { requireWorld, knowledge } from '../../../skills/requirements.ts'
+import type { ReqWorld } from '../../../skills/requirePlan.ts'
 
 /** Blackboard need set while upgrade_tools is stuck for wood; chop_wood_loop scores higher for it. */
 export const WOOD_NEED = 'wood'
@@ -44,9 +46,9 @@ export const keepToolsUpgraded = defineBehavior({
   category: 'work',
   description: 'Keeps tools usable and moving up the tiers when the bot is idle: re-crafts a worn or broken pickaxe/axe/shovel/sword, ' +
     'makes stone tools as soon as it can mine 3 cobblestone, then a furnace, iron (smelted with coal or charcoal) and diamond tools, up to `upTo`. ' +
-    'A sword comes right after the pickaxe (wooden while there is no cobblestone). Short of wood it takes logs or planks from its own chests nearby, ' +
-    'otherwise it raises a wood need that chop_wood_loop picks up, and retries as soon as the wood is there. Iron, coal, cobblestone and diamonds the next steps need, ' +
-    'and a shield or armour it lacks, come out of its own and configured chests near home first (then gear_up puts them on). Gathering steps need digging enabled. ' +
+    'A sword comes right after the pickaxe (wooden while there is no cobblestone). What each step takes (wood from a reachable tree, cobblestone, a table, a furnace, fuel, ' +
+    'iron, its own chests first) is worked out by the requirements planner; a tree it fails to reach is skipped for the next one. When felling fails it raises a wood need ' +
+    'that chop_wood_loop picks up, and retries as soon as the wood is there. Gathering steps need digging enabled. ' +
     'Safe mining: not ready to go underground (no weapon, food, or the shield/armour mining.gear asks for) it only takes ore near the surface and leaves deep ore alone until the kit changes.',
   options: z.object({
     upTo: z.enum(['stone', 'iron', 'diamond']).default('iron').describe('highest tier to work towards'),
@@ -61,51 +63,38 @@ export const keepToolsUpgraded = defineBehavior({
   uses: ['craft'],
   priority: 'npc',
   create (o, { agent }) {
-    let sensed: { at: number, nearby: Nearby } | null = null
+    let sensed: { at: number, key: string, world: ReqWorld, next?: ReturnType<typeof nextUpgrade>, bucketFirst?: boolean } | null = null
     let lastNeed: string | undefined
     let quietAt = 0
     let notReady = false
-    let chestSensed: { at: number, key: string, want: boolean } | null = null
-    const nearby = (bot: Bot, now: number): Nearby => {
-      if (!sensed || now - sensed.at > o.senseSeconds * 1000) {
-        const ctx = { bot, agent, signal: new AbortController().signal, log: agent.log }
-        sensed = { at: now, nearby: senseNearby(ctx, miningState(bot, o.safeMining ? agent.settings : { ...agent.settings, mining: { ...(agent.settings.mining as object | undefined), safe: false } })) }
-      }
-      return sensed.nearby
-    }
-    // iron, coal, cobblestone or gear (a shield, armour) in its chests near home that the next steps could use
-    const fromChests = (bot: Bot, now: number, inv: Record<string, number>): boolean => {
-      const key = Object.entries(inv).map(([k, v]) => `${k}:${v}`).join(',')
-      if (!chestSensed || chestSensed.key !== key || now - chestSensed.at > o.senseSeconds * 1000) {
-        let want = false
-        try {
-          const ctx = { bot, agent, signal: new AbortController().signal, log: agent.log }
-          want = Object.keys(chestWants(ctx, { upTo: o.upTo, armour: o.armour, bucket: o.bucket, shield: o.shield, mining: miningGate(miningState(bot, agent.settings), o.safeMining) }).want).length > 0
-        } catch {}
-        chestSensed = { at: now, key, want }
-      }
-      return chestSensed.want
-    }
     let bucketFirst = false
+    // the snapshot (a block scan) is taken every senseSeconds, or when the inventory changes
+    const world = (bot: Bot, now: number): ReqWorld => {
+      const key = Object.entries(inventoryCounts(bot)).map(([k, v]) => `${k}:${v}`).join(',')
+      if (!sensed || sensed.key !== key || now - sensed.at > o.senseSeconds * 1000) sensed = { at: now, key, world: requireWorld(bot, agent, undefined, { safe: o.safeMining, prospect: false }) }
+      return sensed.world
+    }
     const want = (bot: Bot, now: number) => {
       if (!bot.entity || !needsSurvival(bot)) return null
-      // worn armour and the offhand shield count (they are not in inventory.items())
-      const inv = heldCounts(bot)
+      const w = world(bot, now)
       // a worn tool it can make again from what it carries; one it can't waits for the upgrade path (materials)
-      const worn = wornTools(bot, o.minDurability).find(n => remakeable(inv, n).ok)
+      const worn = wornTools(bot, o.minDurability).find(n => remakeable(w.inv, n).ok)
       if (worn) return { worn }
-      const step = nextToolUpgrade(inv, nearby(bot, now), bot.game?.gameMode, { upTo: o.upTo, armour: o.armour, bucket: o.bucket, shield: o.shield, bucketFirst, mining: miningGate(miningState(bot, agent.settings), o.safeMining) })
-      // nothing it can do from here, or only gathering: its chests may have what the step needs
-      if ((!step || step.do === 'gather') && bot.game?.gameMode !== 'creative' && fromChests(bot, now, inv)) return { step: step ?? null, chest: true }
-      if (!step || (step.do === 'gather' && !agent.canDig)) {
+      // planned once per snapshot (the score runs every tick)
+      if (!sensed!.next || sensed!.bucketFirst !== bucketFirst) {
+        sensed!.next = nextUpgrade(w, knowledge(bot), { upTo: o.upTo, armour: o.armour, bucket: o.bucket, shield: o.shield, bucketFirst, mining: miningGate(miningState(bot, agent.settings), o.safeMining) })
+        sensed!.bucketFirst = bucketFirst
+      }
+      const next = sensed!.next
+      if (!next.goal) {
         if (now - quietAt > 300_000) {
           quietAt = now
-          const tools = KINDS.map(k => `${k} ${heldTier(inv, k)}`).join(', ')
-          agent.log.child('behaviors').debug(`keep_tools_upgraded: nothing to do (${step ? `${step.do} ${'item' in step ? step.item : ''} needs digging` : 'no next step'}; ${tools}; wood ${usablePlankUnits(inv)}, cobble ${inv.cobblestone ?? 0})`)
+          const tools = KINDS.map(k => `${k} ${heldTier(w.inv, k)}`).join(', ')
+          agent.log.child('behaviors').debug(`keep_tools_upgraded: nothing to do (${next.skipped.map(k => `${k.goal}: ${k.why}`).join('; ') || 'all done'}; ${tools}; wood ${usablePlankUnits(w.inv)}, cobble ${w.inv.cobblestone ?? 0})`)
         }
         return null
       }
-      return { step }
+      return { goal: next.goal }
     }
     return {
       cooldownMs: 20_000,

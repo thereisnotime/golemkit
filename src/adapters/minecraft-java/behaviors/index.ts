@@ -10,6 +10,7 @@ import { collectDrops, depositWhenFull, chopWoodLoop, farmLoop, lightArea } from
 import { farmSetup } from './farm.ts'
 import { keepToolsUpgraded } from './tools.ts'
 import { keepSpawnBed } from './bed.ts'
+import { meetNeeds } from './requirements.ts'
 import { withStockHelp } from './help.ts'
 import { lightHome } from './light.ts'
 import { recoverDrops } from './recover.ts'
@@ -26,6 +27,7 @@ export { collectDrops, depositWhenFull, chopWoodLoop, farmLoop, lightArea, woodS
 export { farmSetup, nextFarmTask, senseFarm, type FarmTask, type FarmState, type FarmTaskOptions } from './farm.ts'
 export { keepToolsUpgraded, wornTools } from './tools.ts'
 export { keepSpawnBed } from './bed.ts'
+export { meetNeeds } from './requirements.ts'
 export { stockHelp, stockGoal, withStockHelp } from './help.ts'
 export { lightHome } from './light.ts'
 export { recoverDrops, RECOVER_SCORE } from './recover.ts'
@@ -37,7 +39,7 @@ export function defaultBehaviors (): BehaviorDefinition<any>[] {
     staySafe, avoidMobs, keepFed, recoverDrops, startOverBehavior, stashPrecious,
     bodyguard, guardOwner, guardArea, followOwner,
     sleepAtNightBehavior, returnHome, keepSpawnBed, depositWhenFull,
-    farmSetup, farmLoop, chopWoodLoop, collectDrops, lightArea, lightHome, keepToolsUpgraded, checkStorage,
+    farmSetup, farmLoop, chopWoodLoop, collectDrops, lightArea, lightHome, keepToolsUpgraded, meetNeeds, checkStorage,
     greetPlayersBehavior, wanderBehavior, idleLook, idleAntics, antiAfk
   ])
 }

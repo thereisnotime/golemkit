@@ -1,0 +1,8 @@
+- [x] requirePlan.ts: knowledge from the registry, goal library, planner, nextRequirement, craftChain; test/require-plan.test.ts with targeted and generated cases (simulated play-out)
+- [x] requirements.ts: world snapshot, step executor, plan-step-replan loop with avoid list, obtain action
+- [x] meet_needs behaviour, registered; armed on Pax
+- [x] prepare_trip meets weapon/food goals; tripRemedies and the behaviour remedy deleted
+- [x] keep_spawn_bed: obtain step through the planner; wool/string/sheep chain, options and spawnBed.fromString deleted
+- [x] progression: upgradeGoals + planner; nextToolUpgrade, ironStep, upgradeTakes, chestWants, chestTopUp, gearWant, getWood, collectOre deleted; keep_tools_upgraded on nextUpgrade
+- [x] craft: craftChain replaces craftShortfall
+- [x] requirements.* toggles, live-config, config reference, guide pages, golden fixtures

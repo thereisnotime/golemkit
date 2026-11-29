@@ -17,26 +17,30 @@ The spawn_bed skill SHALL keep a respawn record in storage (`spawnBed`) with sta
 - **THEN** the record is set at that bed
 
 ### Requirement: Getting a bed
-While the respawn point is not a bed within homeRange + 2 blocks of home (or that bed is gone), keep_spawn_bed SHALL take the first step that applies: click its own bed near home; place a bed from the inventory and click it; take a bed from its own chests near home; look inside one of its chests near home it never opened (by day or night, since a bed may be in it); craft a bed from 3 wool of one colour and 3 planks of one kind (crafting planks from a log first); take wool from its chests when that makes 3 of one colour; shear sheep; craft shears from 2 iron ingots when woolly sheep are in sight; hunt woolly sheep sparing spareSheep adults; by day, search the next ring around home for sheep. Without a home, with home in the Nether or the End, or away from home's dimension it SHALL do nothing.
+While the respawn point is not a bed within homeRange + 2 blocks of home (or that bed is gone), keep_spawn_bed SHALL take the first step that applies: click its own bed near home; place a bed from the inventory and click it; take a bed from its own chests near home; look inside one of its chests near home it never opened (by day or night, since a bed may be in it); else get a bed through the requirements planner (goal `bed`), one step per run, taking the slot only when the planner has a plan. Without a home, with home in the Nether or the End, or away from home's dimension it SHALL do nothing.
 
 #### Scenario: Wool but no wood
-- **WHEN** the bot holds 3 white wool and no planks or logs
-- **THEN** it stops with "I have the wool for a bed but no wood for 3 planks" and sets the blackboard need wood
+- **WHEN** the bot holds 3 white wool and no planks or logs, and a tree is in sight
+- **THEN** the planner chops the tree, crafts planks and the bed
 
 #### Scenario: Bed in a chest it never opened, at night
 - **WHEN** it is night, the bot has no bed, and its configured chest by home (placed by the owner, never looked into) holds a red bed
-- **THEN** it walks home and looks inside that chest (check_chests at that position), takes the red bed and places it, instead of "it is night; I look for sheep by day"
+- **THEN** it walks home and looks inside that chest (check_chests at that position), takes the red bed and places it
+
+#### Scenario: String in its chest
+- **WHEN** the bot has no wool and no bed, its chest by home holds 12 string, and the nearest sheep is 45 blocks away
+- **THEN** it takes the string, crafts 3 white wool and the bed
 
 #### Scenario: Bed broken
 - **WHEN** the respawn bed's block is loaded and is air, and the bot holds a red bed
 - **THEN** the next step is placing the red bed
 
 ### Requirement: Back-off
-keep_spawn_bed SHALL score 24 (npc level), below safety, food and keep_tools_upgraded and above idle chores, and back off 60 seconds after a failure, doubling up to 30 minutes. With every sheep ring searched empty within ringMemoryMinutes it SHALL stop with "no sheep found within <widest ring>" and not search again until the oldest empty ring is forgotten. The back-off SHALL end early when the beds, wool, planks, logs, shears or iron it carries change.
+keep_spawn_bed SHALL score 24 (npc level), below safety, food and keep_tools_upgraded and above idle chores, and back off 60 seconds after a failure, doubling up to 30 minutes. When the planner has no way to a bed it SHALL back off with the planner's reason. The back-off SHALL end early when the beds, wool, planks, logs, shears or iron it carries change.
 
 #### Scenario: No sheep anywhere
-- **WHEN** the 64, 128 and 250 rings were searched without sheep in the last 30 minutes and the bot has no wool
-- **THEN** it reports "no sheep found within 250" and does not search
+- **WHEN** it is night, no sheep are in sight, it has no wool or string, and searching at night is off
+- **THEN** it backs off with "no sheep in sight, and I don't go looking at night"
 
 ### Requirement: Bed placement
 place_bed SHALL put the bed where both cells are free and not liquid, have a full block below and room above, are not in a protected area or danger zone, are not in front of a door, fence gate or trapdoor, are not on or beside a chest, barrel, furnace, smoker, crafting table, ladder or bed, do not plug a one-wide passage, and have a free cell next to them to stand on. The home spot itself SHALL stay free. Of the allowed spots the nearest to home SHALL win, same floor first. Beds it places SHALL be remembered as its own. The bot SHALL never break a bed, and SHALL never place or click a bed in the Nether or the End.
@@ -71,10 +75,3 @@ While the bot has a home and its respawn point is not a bed within range of it, 
 #### Scenario: new home without a respawn point
 - **WHEN** the bot settled a new home, carries a bed and its respawn point is at world spawn
 - **THEN** keep_spawn_bed scores 42 and places and clicks the bed before tool upgrades or farm work
-
-### Requirement: Wool from string
-Short of 3 wool of one colour, with `spawnBed.fromString` on, keep_spawn_bed SHALL craft white wool from string (4 string each) when it carries enough, else take the string it lacks from one of its chests near home, before shearing or hunting sheep.
-
-#### Scenario: string in the bag
-- **WHEN** the bot has no wool, no bed and 12 string
-- **THEN** it crafts 3 white wool

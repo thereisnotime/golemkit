@@ -383,7 +383,7 @@ test('base-anchored keys and places come from the modules that own them', async 
   // loading the skills registers what each keeps around its base
   await import('../src/skills/index.ts')
   await import('../src/adapters/minecraft-java/behaviors/index.ts')
-  for (const k of ['projects.spots', 'projects.state', 'farms', 'build.active', 'spawnBed', 'spawnBed.searches', 'woodcutting.searches', 'food.source', 'food.sources.failed', 'lighting.checked']) {
+  for (const k of ['projects.spots', 'projects.state', 'farms', 'build.active', 'spawnBed', 'woodcutting.searches', 'food.source', 'food.sources.failed', 'lighting.checked']) {
     assert.ok(baseAnchoredKeys().includes(k), k)
   }
   for (const p of ['farm:*', 'farm_plot', 'furnace']) assert.ok(baseAnchoredPlaces().includes(p), p)

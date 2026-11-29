@@ -6,7 +6,7 @@ import {
   noteStuckResult, unstickDue, afterUnstick, unstickLadder, describeSurroundings, UNSTICK_DEFAULTS, type Cell
 } from '../src/skills/unstickPlan.ts'
 import { noteUnreachableTree, isUnreachableTree, treeReachSettings } from '../src/skills/treePlan.ts'
-import { tripRemedies, planTripPrep, tripSettings } from '../src/core/trip.ts'
+import { planTripPrep, tripSettings } from '../src/core/trip.ts'
 
 const walls: Cell[] = Array(8).fill('solid')
 const col = (...c: Cell[]): Cell[] => [...c, ...Array(8 - c.length).fill('air')]
@@ -96,12 +96,8 @@ test('unreachable trees: skipped for a while, then tried again', () => {
   assert.deepEqual(treeReachSettings(undefined), { tries: 4, ttlMs: 1_200_000 })
 })
 
-test('trip remedies: a refused trip works on what it lacks', () => {
+test('a refused trip says what it lacks (prepare_trip hands them to the requirements planner)', () => {
   const plan = planTripPrep({ foodItems: 0, pantryItems: 0, weapon: false, health: 20, bar: 10 }, tripSettings({}), 'wool')
   assert.equal(plan.go, false)
   assert.deepEqual(plan.lacks, ['weapon', 'food'])
-  assert.deepEqual(tripRemedies(plan.lacks!, { makeWeapon: false, getMaterials: true, getFood: true }), ['materials_for_weapon', 'get_food'])
-  assert.deepEqual(tripRemedies(['weapon'], { makeWeapon: true, getMaterials: true, getFood: false }), ['make_weapon'])
-  assert.deepEqual(tripRemedies(['health'], { makeWeapon: true, getMaterials: true, getFood: true }), [])
-  assert.deepEqual(tripRemedies(['food'], { makeWeapon: true, getMaterials: true, getFood: false }), [])
 })

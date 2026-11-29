@@ -1,97 +1,99 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { nextToolUpgrade, heldTier, isCheapStep, SMALL_BATCH, type UpgradeStep } from '../src/skills/progression.ts'
+import { createRequire } from 'node:module'
+import { nextUpgrade, upgradeGoals, cheapPlan, heldTier } from '../src/skills/progression.ts'
+import { knowledgeFrom, type ReqWorld } from '../src/skills/requirePlan.ts'
 import { planStep, digHazard, standHazard, inStoneLayer, type BlockLook, type P } from '../src/skills/mining.ts'
 import { woodBalance, woodUnits, chooseWallMaterial, perMinute, junkToToss } from '../src/skills/efficiency.ts'
 import { planWood } from '../src/skills/materials.ts'
 
-const S = 'survival'
+const kb = knowledgeFrom(createRequire(import.meta.url)('minecraft-data')('1.21.1'))
+const rw = (inv: Record<string, number>, over: Partial<ReqWorld> = {}): ReqWorld => ({ inv, blocks: { oak_log: { dist: 12 }, stone: { dist: 5 } }, can: { prospect: false }, ...over })
+const first = (w: ReqWorld, o = {}) => { const n = nextUpgrade(w, kb, o); return { goal: n.goal, step: n.plan?.steps[0], n } }
 
-test('nextToolUpgrade: no wood -> logs, wood -> wooden pickaxe', () => {
-  assert.deepEqual(nextToolUpgrade({}, {}, S)?.do, 'gather')
-  assert.equal((nextToolUpgrade({}, {}, S) as any).item, 'logs')
-  const s = nextToolUpgrade({ oak_log: 3 }, {}, S)
-  assert.equal(s?.do, 'craft')
-  assert.equal((s as any).item, 'wooden_pickaxe')
-  assert.equal(nextToolUpgrade({}, { trees: false }, S), null)
+test('upgradeGoals: wooden pickaxe, a wooden sword while there is no cobblestone, stone tools, then the iron chain', () => {
+  assert.deepEqual(upgradeGoals({}).map(g => g.name), ['wooden_pickaxe', 'wooden_sword', 'stone_pickaxe', 'stone_sword', 'stone_axe', 'stone_shovel', 'iron_pickaxe', 'iron_sword', 'iron_axe', 'iron_shovel'])
+  assert.deepEqual(upgradeGoals({ wooden_pickaxe: 1, cobblestone: 3 }, { upTo: 'stone' }).map(g => g.name), ['stone_pickaxe', 'stone_sword', 'stone_axe', 'stone_shovel'], 'cobblestone for a stone sword: no wooden one')
+  const stone = { stone_pickaxe: 1, stone_axe: 1, stone_shovel: 1, stone_sword: 1 }
+  assert.deepEqual(upgradeGoals(stone, { armour: true, bucket: true, shield: true }).map(g => g.name),
+    ['iron_pickaxe', 'bucket', 'shield', 'iron_chestplate', 'iron_leggings', 'iron_helmet', 'iron_boots', 'iron_sword', 'iron_axe', 'iron_shovel'])
+  // safe mining wants a shield before going deep: it jumps the queue
+  assert.equal(upgradeGoals(stone, { shield: true, mining: { ready: false, shieldFirst: true } })[0]!.name, 'shield')
+  assert.deepEqual(upgradeGoals({ ...stone, iron_pickaxe: 1, iron_axe: 1, iron_shovel: 1, iron_sword: 1 }, { upTo: 'diamond' }).map(g => g.name), ['diamond_pickaxe', 'diamond_sword', 'diamond_axe', 'diamond_shovel'])
 })
 
-test('nextToolUpgrade: wooden pickaxe -> mine cobblestone for every stone tool, then craft them', () => {
-  const s = nextToolUpgrade({ wooden_pickaxe: 1, oak_planks: 8 }, { stone: true }, S, { upTo: 'stone' })!
-  assert.equal(s.do, 'gather')
-  assert.equal((s as any).item, 'cobblestone')
-  assert.equal((s as any).count, 3 + 3 + 1 + 2) // pickaxe, axe, shovel, sword
-  // with iron next, 8 more for the furnace
-  assert.equal((nextToolUpgrade({ wooden_pickaxe: 1, oak_planks: 8 }, { stone: true }, S) as any).count, 9 + 8)
-  const c = nextToolUpgrade({ wooden_pickaxe: 1, oak_planks: 8, cobblestone: 3 }, { stone: true }, S)!
-  assert.deepEqual([c.do, (c as any).item], ['craft', 'stone_pickaxe'])
-  assert.ok(isCheapStep(c))
+test('nextUpgrade: no wood -> chop a tree, logs -> planks for the wooden pickaxe', () => {
+  const a = first(rw({}))
+  assert.equal(a.goal, 'wooden_pickaxe')
+  assert.deepEqual([a.step?.do, (a.step as any).block], ['mine', 'oak_log'])
+  const b = first(rw({ oak_log: 3 }))
+  assert.deepEqual([b.step?.do, (b.step as any).item], ['craft', 'oak_planks'])
+  // no trees and no searching: nothing to do (and it says why)
+  const c = first(rw({}, { blocks: {}, can: { search: false } }))
+  assert.equal(c.goal, null)
+  assert.match(c.n.skipped[0]!.why, /oak log|log/)
+})
+
+test('nextUpgrade: wooden pickaxe -> cobblestone, then the stone tools', () => {
+  const a = first(rw({ wooden_pickaxe: 1, wooden_sword: 1, oak_planks: 8 }))
+  assert.equal(a.goal, 'stone_pickaxe')
+  assert.deepEqual([a.step?.do, (a.step as any).block], ['mine', 'stone'])
+  const c = first(rw({ wooden_pickaxe: 1, wooden_sword: 1, oak_planks: 8, cobblestone: 3 }))
+  assert.deepEqual([c.step?.do, (c.step as any).item], ['craft', 'stick'])
+  assert.ok(cheapPlan(c.n.plan!))
   // cobbled deepslate counts as stone
-  assert.equal((nextToolUpgrade({ wooden_pickaxe: 1, stick: 4, cobbled_deepslate: 3 }, {}, S) as any).item, 'stone_pickaxe')
+  const d = first(rw({ wooden_pickaxe: 1, wooden_sword: 1, stick: 4, cobbled_deepslate: 3 }, { stations: { crafting_table: true } }))
+  assert.deepEqual([d.step?.do, (d.step as any).item], ['craft', 'stone_pickaxe'])
 })
 
-test('nextToolUpgrade: a wooden sword early when there is wood to spare and no cobblestone', () => {
-  // 1 stick for the sword + 7 for stone tools = 8 sticks (4 planks), 2 for the blade, 4 for a table
-  const s = nextToolUpgrade({ wooden_pickaxe: 1, oak_log: 3 }, { stone: true }, S)!
-  assert.deepEqual([s.do, (s as any).item], ['craft', 'wooden_sword'])
-  // not enough to spare: cobblestone first, the stone sword comes right after the pickaxe
-  assert.equal(nextToolUpgrade({ wooden_pickaxe: 1, oak_planks: 8 }, { stone: true }, S)?.do, 'gather')
-  const c = nextToolUpgrade({ wooden_pickaxe: 1, stone_pickaxe: 1, oak_planks: 8, cobblestone: 5 }, { stone: true }, S)!
-  assert.equal((c as any).item, 'stone_sword')
-  // has a sword already: nothing early
-  assert.equal(nextToolUpgrade({ wooden_pickaxe: 1, wooden_sword: 1, oak_log: 3 }, { stone: true }, S)?.do, 'gather')
-})
-
-test('nextToolUpgrade: stone -> iron needs ore, a furnace and fuel', () => {
+test('nextUpgrade: stone -> iron needs ore, a furnace and fuel', () => {
   const stone = { stone_pickaxe: 1, stone_axe: 1, stone_shovel: 1, stone_sword: 1, oak_planks: 10 }
-  assert.equal(nextToolUpgrade(stone, { ironOre: false }, S), null, 'no iron known: stops at stone')
-  const p = nextToolUpgrade(stone, { ironOre: false, stone: true }, S, { prospect: true })!
-  assert.deepEqual([p.do, (p as any).item], ['gather', 'raw_iron'], 'prospecting digs for iron')
-  const g = nextToolUpgrade(stone, { ironOre: true }, S)!
-  assert.deepEqual([g.do, (g as any).item, (g as any).count], ['gather', 'raw_iron', 3])
-  assert.equal(isCheapStep(g), false)
-  const f = nextToolUpgrade({ ...stone, raw_iron: 3, cobblestone: 8 }, {}, S)!
-  assert.equal(f.do, 'craft_furnace')
-  const m = nextToolUpgrade({ ...stone, raw_iron: 3 }, { stone: true }, S)!
-  assert.deepEqual([m.do, (m as any).item, (m as any).count], ['gather', 'cobblestone', 8])
-  const coal = nextToolUpgrade({ ...stone, raw_iron: 3, coal: 1 }, { furnace: true }, S)!
-  assert.deepEqual([coal.do, (coal as any).input, (coal as any).fuel], ['smelt', 'raw_iron', 'coal'])
-  const craft = nextToolUpgrade({ ...stone, iron_ingot: 3 }, {}, S)!
-  assert.deepEqual([craft.do, (craft as any).item], ['craft', 'iron_pickaxe'])
+  const none = first(rw(stone))
+  assert.equal(none.goal, null, 'no iron known and no prospecting: stops at stone')
+  assert.match(none.n.skipped[0]!.why, /iron ore/)
+  const p = first(rw(stone, { can: { prospect: true } }))
+  assert.deepEqual([p.step?.do, (p.step as any).search], ['mine', true], 'prospecting digs for iron')
+  const g = first(rw(stone, { blocks: { iron_ore: { dist: 10 }, stone: { dist: 3 } } }))
+  assert.deepEqual([g.step?.do, (g.step as any).block], ['mine', 'iron_ore'])
+  assert.equal(cheapPlan(g.n.plan!), false)
+  const f = first(rw({ ...stone, raw_iron: 3, cobblestone: 8 }, { stations: { crafting_table: true } }))
+  assert.deepEqual([f.step?.do, (f.step as any).item], ['craft', 'furnace'])
+  const coal = first(rw({ ...stone, raw_iron: 3, coal: 1 }, { stations: { furnace: true } }))
+  assert.deepEqual([coal.step?.do, (coal.step as any).input, (coal.step as any).fuel], ['smelt', 'raw_iron', 'coal'])
+  const craft = first(rw({ ...stone, iron_ingot: 3 }, { stations: { crafting_table: true } }))
+  assert.deepEqual(craft.n.plan!.steps.map(s => s.do === 'craft' && s.item), ['stick', 'iron_pickaxe'])
 })
 
-test('nextToolUpgrade: charcoal from logs when there is no coal', () => {
-  const stone = { stone_pickaxe: 1, stone_axe: 1, stone_shovel: 1, stone_sword: 1, furnace: 1 }
-  // a few ingots: planks straight in the furnace
-  const few = nextToolUpgrade({ ...stone, raw_iron: SMALL_BATCH, oak_planks: 4 }, {}, S)!
-  assert.deepEqual([few.do, (few as any).input, (few as any).fuel], ['smelt', 'raw_iron', 'planks'])
-  // more: make charcoal from a log first
-  const many = nextToolUpgrade({ ...stone, raw_iron: 9, oak_log: 3, oak_planks: 2 }, {}, S)!
-  assert.deepEqual([many.do, (many as any).input, (many as any).fuel], ['smelt', 'oak_log', 'planks'])
-  assert.equal((many as any).count, 2) // 9 raw iron need 2 charcoal
-  // once there is charcoal, smelt the iron with it
-  const iron = nextToolUpgrade({ ...stone, raw_iron: 9, charcoal: 2 }, {}, S)!
-  assert.deepEqual([iron.do, (iron as any).fuel], ['smelt', 'charcoal'])
-  // nothing to burn: get logs
-  const logs = nextToolUpgrade({ ...stone, raw_iron: 9 }, {}, S)!
-  assert.deepEqual([logs.do, (logs as any).item], ['gather', 'logs'])
+test('nextUpgrade: no coal: wood burns (planks, or charcoal when that is cheaper), nothing to burn: chop', () => {
+  const stone = { stone_pickaxe: 1, stone_axe: 1, stone_shovel: 1, stone_sword: 1 }
+  const few = first(rw({ ...stone, raw_iron: 3, oak_planks: 4 }, { stations: { furnace: true } }))
+  assert.deepEqual([few.step?.do, (few.step as any).fuel], ['smelt', 'oak_planks'])
+  const iron = first(rw({ ...stone, raw_iron: 9, charcoal: 2 }, { stations: { furnace: true } }))
+  assert.deepEqual([iron.step?.do, (iron.step as any).fuel], ['smelt', 'charcoal'])
+  const logs = first(rw({ ...stone, raw_iron: 9 }, { stations: { furnace: true } }))
+  assert.deepEqual([logs.step?.do, (logs.step as any).block], ['mine', 'oak_log'])
 })
 
-test('nextToolUpgrade: iron armour after iron tools, diamonds only up to diamond', () => {
-  const iron = { iron_pickaxe: 1, iron_axe: 1, iron_shovel: 1, iron_sword: 1 }
-  assert.equal(nextToolUpgrade({ ...iron, iron_ingot: 8 }, {}, S), null)
-  const a = nextToolUpgrade({ ...iron, iron_ingot: 8 }, {}, S, { armour: true })!
-  assert.deepEqual([a.do, (a as any).kind], ['craft', 'armour'])
-  assert.equal(nextToolUpgrade({ ...iron, diamond: 3 }, {}, S), null, 'upTo iron by default')
-  assert.equal((nextToolUpgrade({ ...iron, diamond: 3 }, {}, S, { upTo: 'diamond' }) as any).item, 'diamond_pickaxe')
-  assert.equal((nextToolUpgrade(iron, { diamondOre: true }, S, { upTo: 'diamond' }) as any).item, 'diamond')
+test('nextUpgrade: raw iron and cobblestone but no table and no wood: logs first (the live mine trip came up with no planks)', () => {
+  const stone = { stone_pickaxe: 1, stone_axe: 1, stone_shovel: 1, stone_sword: 1, raw_iron: 6, cobblestone: 40, coal: 4 }
+  assert.deepEqual([first(rw(stone)).step?.do, (first(rw(stone)).step as any).block], ['mine', 'oak_log'])
+  assert.deepEqual((first(rw(stone, { stations: { crafting_table: true } })).step as any).item, 'furnace')
 })
 
-test('nextToolUpgrade: creative takes tools, spectator does nothing', () => {
-  const s = nextToolUpgrade({}, {}, 'creative', { upTo: 'iron' }) as UpgradeStep
-  assert.deepEqual([s.do, (s as any).item], ['creative_get', 'iron_pickaxe'])
-  assert.equal(nextToolUpgrade({ iron_pickaxe: 1, iron_axe: 1, iron_shovel: 1, iron_sword: 1 }, {}, 'creative'), null)
-  assert.equal(nextToolUpgrade({}, {}, 'spectator'), null)
+test('nextUpgrade: no more iron to be had: the ingots go to the first thing they pay for (the shield)', () => {
+  const stone = { stone_pickaxe: 1, stone_axe: 1, stone_shovel: 1, stone_sword: 1, oak_planks: 8, iron_pickaxe: 1, iron_ingot: 2 }
+  const n = nextUpgrade(rw(stone, { stations: { crafting_table: true } }), kb, { bucket: true, shield: true })
+  assert.equal(n.goal, 'shield')
+  assert.equal(n.skipped[0]!.goal, 'bucket')
+})
+
+test('nextUpgrade: diamonds only from diamonds held or ore in sight, never dug for', () => {
+  const iron = { iron_pickaxe: 1, iron_axe: 1, iron_shovel: 1, iron_sword: 1, stick: 4 }
+  assert.equal(first(rw({ ...iron, diamond: 3 })).goal, null, 'upTo iron by default')
+  assert.equal(first(rw({ ...iron, diamond: 3 }, { stations: { crafting_table: true } }), { upTo: 'diamond' }).goal, 'diamond_pickaxe')
+  assert.equal(first(rw(iron, { can: { prospect: true } }), { upTo: 'diamond' }).goal, null)
+  const seen = first(rw(iron, { blocks: { diamond_ore: { dist: 9 } } }), { upTo: 'diamond' })
+  assert.deepEqual([seen.step?.do, (seen.step as any).block], ['mine', 'diamond_ore'])
 })
 
 test('heldTier', () => {
@@ -227,36 +229,3 @@ test('ironChain: pickaxe, bucket, shield, chestplate, leggings, helmet, boots, t
   assert.deepEqual(ironChain(stone).map(w => w.item), ['iron_pickaxe', 'iron_sword', 'iron_axe', 'iron_shovel'], 'defaults: tools only')
 })
 
-test('nextToolUpgrade: the iron chain in order, ingots kept for the next item while more iron is to be had', () => {
-  const stone = { stone_pickaxe: 1, stone_axe: 1, stone_shovel: 1, stone_sword: 1, oak_planks: 8 }
-  const o = { armour: true, bucket: true, shield: true }
-  const step = (inv: Record<string, number>, nearby = {}) => nextToolUpgrade(inv, nearby, S, o) as any
-  assert.equal(step({ ...stone, iron_ingot: 3 }).item, 'iron_pickaxe')
-  assert.equal(step({ ...stone, iron_pickaxe: 1, iron_ingot: 3 }).item, 'bucket')
-  assert.equal(step({ ...stone, iron_pickaxe: 1, bucket: 1, iron_ingot: 1 }).item, 'shield')
-  assert.equal(step({ ...stone, iron_pickaxe: 1, bucket: 1, shield: 1, iron_ingot: 8 }).item, 'iron_chestplate')
-  // 2 ingots and ore in sight: the shield takes one at once (it ranks high: arrows, creepers)...
-  assert.equal(step({ ...stone, iron_pickaxe: 1, iron_ingot: 2 }, { ironOre: true }).item, 'shield')
-  // ...and with the shield made, mine for the bucket rather than spend them on a sword
-  assert.deepEqual([step({ ...stone, iron_pickaxe: 1, shield: 1, iron_ingot: 2 }, { ironOre: true }).do, step({ ...stone, iron_pickaxe: 1, shield: 1, iron_ingot: 2 }, { ironOre: true }).item], ['gather', 'raw_iron'])
-  // the first ingot of all, before the iron pickaxe, already makes the shield (any planks: birch here)
-  assert.equal(step({ stone_pickaxe: 1, stone_axe: 1, stone_shovel: 1, stone_sword: 1, birch_planks: 6, iron_ingot: 1 }).item, 'shield')
-  // exactly 3 ingots: the pickaxe still comes first, the shield takes the next ingot
-  assert.equal(step({ ...stone, iron_ingot: 3 }).item, 'iron_pickaxe')
-  assert.equal(step({ ...stone, iron_ingot: 4 }).item, 'shield')
-  // no planks for it: the chain goes on as before
-  assert.notEqual(step({ stone_pickaxe: 1, stone_axe: 1, stone_shovel: 1, stone_sword: 1, iron_ingot: 1 }, { ironOre: true }).item, 'shield')
-  // ...but with no more iron to be had they go to the first thing they pay for (the shield)
-  assert.equal(step({ ...stone, iron_pickaxe: 1, iron_ingot: 2 }).item, 'shield')
-  // raw iron, a furnace, no coal and no logs: planks burn as the last resort
-  const s = step({ ...stone, raw_iron: 6, oak_planks: 4 }, { furnace: true })
-  assert.deepEqual([s.do, s.fuel], ['smelt', 'planks'])
-})
-
-test('nextToolUpgrade: no crafting table and no wood for the furnace: logs first (the live mine trip came up with raw iron and no planks)', () => {
-  const stone = { stone_pickaxe: 1, stone_axe: 1, stone_shovel: 1, stone_sword: 1, raw_iron: 6, cobblestone: 40, coal: 4 }
-  const s = nextToolUpgrade(stone, {}, S) as any
-  assert.deepEqual([s.do, s.item], ['gather', 'logs'])
-  assert.equal((nextToolUpgrade({ ...stone, birch_planks: 4 }, {}, S) as any).do, 'craft_furnace')
-  assert.equal((nextToolUpgrade(stone, { craftingTable: true }, S) as any).do, 'craft_furnace')
-})

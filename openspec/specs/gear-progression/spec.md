@@ -103,12 +103,16 @@ A need search SHALL be allowed to start while no other behaviour scores above `n
 - **THEN** the gear search starts after the current wood run ends
 
 ### Requirement: Shield as soon as it can be made
-When a shield is part of the gear target and the bot has no shield, an iron ingot and 6 planks of any kind, the tool upgrade SHALL craft the shield before other iron items, unless that ingot is needed for the next item in line right now (it can afford that item and has no ingot to spare). The gear need SHALL rank a shield that can be made now at 0.7.
+A shield SHALL come in iron chain order (after the iron pickaxe and the bucket), first when safe mining asks for a shield before going deep, and as soon as the items ahead of it in the chain can't be had (the ingots then go to it). The gear need SHALL rank a shield that can be made now at 0.7.
 
 #### Scenario: First ingot
-- **WHEN** the bot has stone tools, 1 iron ingot and 6 birch planks
+- **WHEN** the bot has an iron pickaxe, 2 iron ingots, planks, no bucket and no iron to be had
 - **THEN** upgrade_tools crafts a shield
 
 #### Scenario: Exactly three ingots
-- **WHEN** the bot has stone tools, 3 iron ingots and planks
-- **THEN** it crafts the iron pickaxe first and the shield with the next ingot
+- **WHEN** the bot has stone tools, 3 iron ingots and planks, and safe mining asks for nothing
+- **THEN** it crafts the iron pickaxe first; the shield comes after the bucket
+
+#### Scenario: Shield first for safe mining
+- **WHEN** safe mining wants a shield or armour, the bot is not ready and has 1 ingot
+- **THEN** the next goal is the shield

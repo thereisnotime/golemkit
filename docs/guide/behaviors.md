@@ -975,16 +975,15 @@ hungry (keep_fed's job), and only in survival. `farm_loop` can tend the same fie
 and back for the rings past 64, skipping protected areas and remembered danger zones. Details in
 [tool progression](/guide/progression#the-wood-ladder).
 
-`keep_tools_upgraded` also takes what the next upgrades need from its own and configured chests
-near home: iron ingots, then raw iron for every iron tool (and armour piece, with `armour`) still
-to make, coal or charcoal to smelt that raw iron, cobblestone for stone tools, diamonds with
-`upTo: diamond`, and a shield or armour piece it lacks (iron or better), which it then puts on.
-It scores for this even when the plan has no other step (no ore in sight), from container
-memory only, so it walks to a chest only when it saw the items there. Details in
-[tool progression](/guide/progression#iron-and-gear-from-its-chests).
+`keep_tools_upgraded` works down the tool order (`upgradeGoals`) and leaves how to get each
+item to the [requirements planner](./requirements): iron, raw iron, coal, cobblestone, a shield or
+armour out of its own and configured chests near home when container memory says they are
+there, wood from a reachable tree, ore in sight. It scores only when the planner finds a way from
+here without digging for ore out of sight (that is the gear need's search). Details in
+[tool progression](/guide/progression).
 
-`keep_tools_upgraded` takes wood from the bot's own chests when the next tool needs some. When
-there is none there and no tree within 32 blocks, it sets the `wood` need on the [blackboard](/concepts/architecture#fleets-and-multiple-servers):
+When felling fails for `keep_tools_upgraded` (no tree it can reach; the planner already skips trees
+it failed to reach and takes the next), it sets the `wood` need on the [blackboard](/concepts/architecture#fleets-and-multiple-servers):
 `chop_wood_loop` then scores 38 instead of 30 (and runs even with `keep` logs in stock) until it
 brings wood back, which clears the need. A behaviour can give the NPC controller a `retryKey`; a
 failed behaviour whose key changes ends its failure back-off early (at least 10 s after the
@@ -995,7 +994,7 @@ is there.
 
 A trip is a walk away from home that a behaviour starts: `keep_fed` scouting rings and food
 trips (known food places, food spots, its farm), `farm_setup` walking to a far farm,
-`keep_spawn_bed` looking for sheep, `chop_wood_loop`'s `chop_tree` rings past 64 blocks and
+`chop_wood_loop`'s `chop_tree` rings past 64 blocks and
 `keep_tools_upgraded`'s `upgrade_tools` going for ore. Walks shorter than `trips.minDistance`
 (64 blocks) are not trips. Actions an owner orders are left alone unless `trips.ownerOrders` is on.
 The planner is pure and game-agnostic (`src/core/trip.ts`); the Minecraft side is
@@ -1005,9 +1004,12 @@ The planner is pure and game-agnostic (`src/core/trip.ts`); the Minecraft side i
 pantry (chests it placed and `settings.storage.chests`, within `inventoryMemory.radius` (48)
 blocks of home, the same chests the pantry-low check counts; of those only the ones within 160
 blocks of where it stands, best food first) until it carries `trips.food` items (8), puts its best sword or axe in hand, and
-checks it. With no weapon (`trips.needWeapon`, on by default), fewer than `trips.minFood` items (4) or under `trips.minHealth`
-health (12; a food trip with the food bar under 18 needs only `trips.foodMinHealth`, 6, since health doesn't come back by waiting then) it stays and the behaviour backs off with the reason, e.g. `not ready for a trip
-(looking for sheep 120 blocks out): no weapon, food 1 of 4 items`. Food trips don't need food
+checks it. A missing weapon or food is declared as requirement goals (`weapon`, `food`) and the
+[requirements planner](./requirements) gets them on the spot: a sword from planks it carries or
+the nearest tree it can reach, food from animals in sight or its farm. Only what is still missing
+after that keeps it home: no weapon (`trips.needWeapon`, on by default), fewer than `trips.minFood` items (4) or under `trips.minHealth`
+health (12; a food trip with the food bar under 18 needs only `trips.foodMinHealth`, 6, since health doesn't come back by waiting then); the behaviour backs off with the reason and what was tried, e.g. `not ready for a trip
+(looking for sheep 120 blocks out): no weapon (weapon: can't now: a weapon: no oak log in sight, and I don't go looking at night)`. Food trips don't need food
 along (getting some is the point), nor does any trip with a food bar of 16 or more when there is
 no food in reach to take (the bar is what it brings; a bot starting from nothing would otherwise
 never fetch the wood for its first tools), and a food trip while starving (food bar 6 or less) goes
@@ -1105,17 +1107,12 @@ backs off (60 s, doubling up to 30 min) when a step fails:
 2. place a bed from the inventory (`place_bed`), then click it
 3. take a bed out of its own chests near home; a chest near home it never looked into is opened
    first (`check_chests` at that chest), by day or night, since a bed may be in it
-4. craft one: 3 wool of one colour and 3 planks of one kind (planks from a log first); no wood
-   raises the `wood` need for `chop_wood_loop`
-5. take wool from its chests when that makes 3 of one colour
-6. craft white wool from string, 4 each (`spawnBed.fromString`), from what it carries, else taking
-   the string from its chests
-7. shear sheep (`shear`); with 2 iron ingots and no shears it makes shears first
-8. hunt woolly sheep (`hunt animal=sheep`), sparing `spareSheep` adults
-9. by day only, search the `rings` around home for sheep (`find_food` with sheep only); a ring searched
-   all the way round without sheep is skipped for `ringMemoryMinutes` (one cut short by nightfall
-   is searched again). With every ring empty it stops with "no sheep found
-   within 250" and tries again when the oldest empty ring is forgotten.
+4. no bed to hand: get one through the [requirements planner](./requirements) (goal `bed`), one
+   step per run. It picks the cheapest way from what is around: wool from its chests, string from
+   its chests or pocket (4 make a white wool), shearing sheep in sight with shears it holds, killing
+   one, looking for sheep by day; planks from what it holds or a reachable tree. It only takes the
+   slot when the planner sees a way; otherwise it backs off with the planner's reason ("no sheep in
+   sight, and I don't go looking at night").
 
 The back-off ends early when the wool, string, planks, logs, shears, iron or beds it carries change.
 
@@ -1781,17 +1778,13 @@ Walks back home when it strays too far by day, and stays close to home at night.
 
 ### `keep_spawn_bed`
 
-*routine · priority npc (20) · needs `place_bed`, `set_spawn`, block placing · uses `go_home`, `withdraw`, `check_chests`, `craft`, `shear`, `hunt`, `find_food` when present*
+*routine · priority npc (20) · needs `place_bed`, `set_spawn`, block placing · uses `go_home`, `withdraw`, `check_chests`, `obtain`, `craft`, `shear`, `hunt`, `find_food`, `chop_tree` when present*
 
-Keeps a bed at home and the respawn point on it, so after a death it comes back at home. Knows whether the point is set (server messages, where it respawns); if not: uses its own bed near home, else places one from the inventory or its chests, else crafts one (3 wool of one colour + 3 planks; wool by shearing, shears from 2 iron, or hunting sheep, searching rings for sheep by day), then right-clicks it. Short of wool, 4 string make a white wool (carried or from its chests). At night that is a short sleep: it waits a few seconds and asks players still up to go to bed. Never breaks a bed; while the respawn point is not at home it comes before gear, farm and wood work (settings.spawnBed), below safety and food; backs off with a reason ("no sheep found within 250").
+Keeps a bed at home and the respawn point on it, so after a death it comes back at home. Knows whether the point is set (server messages, where it respawns); if not: uses its own bed near home, else places one from the inventory or its chests, then right-clicks it. With no bed to hand the requirements planner makes one from what is around (wool by shearing or hunting sheep, or from string; planks; the cheapest way). At night that is a short sleep: it waits a few seconds and asks players still up to go to bed. Never breaks a bed; while the respawn point is not at home it comes before gear, farm and wood work (settings.spawnBed), below safety and food; backs off with what is missing ("no sheep in sight and I don't go looking at night").
 
 | option | type | default | description |
 |---|---|---|---|
 | `homeRange` | number (2..16) | `6` | the bed goes within this many blocks of home |
-| `radius` | number (8..64) | `32` | how far to look for sheep before searching further out |
-| `rings` | list | `[64,128,250]` | search rings for sheep around home, smallest first (by day) |
-| `ringMemoryMinutes` | number (1..240) | `30` | remember an empty ring this long before searching it again |
-| `spareSheep` | integer (0..16) | `2` | adult sheep to leave alive when hunting for wool (shearing spares them all) |
 | `graceSeconds` | number (0..120) | `12` | at night: how long to stay in bed waiting for the others before getting up |
 | `ask` | boolean | `true` | at night: ask the players still up to go to bed |
 | `askText` | string | `"{players}, could you hop into bed so we can skip the night?"` | first ask; {players} is replaced by the names |
@@ -1923,7 +1916,7 @@ Spawn-proofs home, its own farms and listed places: by day, every so often (soon
 
 *work · priority npc (20) · needs `upgrade_tools` · uses `craft` when present*
 
-Keeps tools usable and moving up the tiers when the bot is idle: re-crafts a worn or broken pickaxe/axe/shovel/sword, makes stone tools as soon as it can mine 3 cobblestone, then a furnace, iron (smelted with coal or charcoal) and diamond tools, up to `upTo`. A sword comes right after the pickaxe (wooden while there is no cobblestone). Short of wood it takes logs or planks from its own chests nearby, otherwise it raises a wood need that chop_wood_loop picks up, and retries as soon as the wood is there. Iron, coal, cobblestone and diamonds the next steps need, and a shield or armour it lacks, come out of its own and configured chests near home first (then gear_up puts them on). Gathering steps need digging enabled. Safe mining: not ready to go underground (no weapon, food, or the shield/armour mining.gear asks for) it only takes ore near the surface and leaves deep ore alone until the kit changes.
+Keeps tools usable and moving up the tiers when the bot is idle: re-crafts a worn or broken pickaxe/axe/shovel/sword, makes stone tools as soon as it can mine 3 cobblestone, then a furnace, iron (smelted with coal or charcoal) and diamond tools, up to `upTo`. A sword comes right after the pickaxe (wooden while there is no cobblestone). What each step takes (wood from a reachable tree, cobblestone, a table, a furnace, fuel, iron, its own chests first) is worked out by the requirements planner; a tree it fails to reach is skipped for the next one. When felling fails it raises a wood need that chop_wood_loop picks up, and retries as soon as the wood is there. Gathering steps need digging enabled. Safe mining: not ready to go underground (no weapon, food, or the shield/armour mining.gear asks for) it only takes ore near the surface and leaves deep ore alone until the kit changes.
 
 | option | type | default | description |
 |---|---|---|---|
@@ -1934,6 +1927,17 @@ Keeps tools usable and moving up the tiers when the bot is idle: re-crafts a wor
 | `shield` | boolean | `true` | make a shield after the bucket |
 | `senseSeconds` | number (5..600) | `30` | how often to look around for stone and ore (the scan costs CPU) |
 | `safeMining` | boolean | `true` | safe mining (settings.mining): ore deeper than mining.safeDepth only with a weapon, food and the gear mining.gear asks for; no caves, torches, climb out when losing underground |
+
+### `meet_needs`
+
+*survival · priority npc (20) · uses `obtain`, `craft`, `smelt`, `withdraw`, `chop_tree`, `collect`, `dig_mine`, `gather_seeds`, `hunt`, `shear`, `fish`, `tend_farm`, `start_farm`, `find_food`, `find_target` when present*
+
+Gets what the bot needs, most important first (settings requirements.goals): a weapon, food to carry, a bed (until the respawn point is at home), a pickaxe, blocks for a shelter, then stone and iron tools, a shield and iron armour. For each it works out the cheapest way from what is around (its chests, crafting, a reachable tree, stone, ore, animals, sheep, fishing, a farm) and does one step at a time. A goal it can't meet right now is passed over with the reason (no sheep in sight at night) instead of waiting on it.
+
+| option | type | default | description |
+|---|---|---|---|
+| `goals` | list |  | goals in priority order (default: settings requirements.goals) |
+| `senseSeconds` | number (5..300) | `20` | how often to look around and plan again while nothing changes |
 
 ### `check_storage`
 

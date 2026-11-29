@@ -67,13 +67,13 @@ The pathfinder SHALL sprint only while the food bar is above `pathfinder.sprintA
 - **WHEN** food is 10 and a behaviour walks to a food spot
 - **THEN** the walk does not sprint
 
-### Requirement: A refused trip works on what it lacks
-prepare_trip SHALL craft a sword from what the bot carries when it has no weapon. A trip from a behaviour that is refused SHALL work on what it lacks (tripRemedies): no weapon and no materials, upgrade_tools for a sword (wood from any reachable tree, else the wood need); no food, a short find_food by day; and SHALL check once more.
+### Requirement: Trips declare requirements
+prepare_trip SHALL declare a missing weapon or missing food as requirement goals (`weapon`, `food` with at most 4 x `trips.minFood` points) and get them through the requirements planner before deciding; only what is still missing afterwards SHALL keep the bot home, with what was tried in the reason. A run started from inside such a run SHALL NOT do it again.
 
 #### Scenario: No weapon, two planks and a stick
 - **WHEN** a sheep trip is prepared with no weapon and 2 planks and a stick in the inventory
 - **THEN** prepare_trip crafts a wooden sword and the trip goes
 
 #### Scenario: No weapon and no wood
-- **WHEN** a trip is refused for "no weapon" with no wood in the inventory
-- **THEN** the bot fetches wood and makes a sword before asking again
+- **WHEN** a trip is prepared with no weapon and no wood, and a reachable tree is in sight
+- **THEN** the bot chops it, makes a sword and the trip goes

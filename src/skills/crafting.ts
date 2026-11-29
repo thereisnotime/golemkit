@@ -8,6 +8,7 @@ import { makeRoom, dropsNear } from './efficiency.ts'
 import { pickupNearby } from './pickup.ts'
 import { inWater, reachDryLand } from './navigation.ts'
 import { mixFor } from './mixedRecipe.ts'
+import { craftChain, knowledgeFor, type RegistryLike } from './requirePlan.ts'
 
 const TABLE_SEARCH = 16
 const FURNACE_SEARCH = 32
@@ -222,33 +223,22 @@ function groupName (bot: Bot, ids: readonly number[]): string {
 }
 
 /**
- * Short of a tag group (planks) with what makes a member of it in hand (logs): makes that member
- * in the inventory grid first, enough for the shortfall. True when it made something. Pax had
- * logs and failed a chest for want of planks.
+ * Short of an ingredient it can make from what it holds (planks from logs, sticks from those):
+ * makes the intermediates first, the chain the requirements planner works out (craftChain).
+ * True when it made something.
  */
-async function craftShortfall (bot: Bot, signal: AbortSignal, variants: any[]): Promise<boolean> {
-  const have = (id: number) => bot.inventory.count(id, null)
-  const { short } = mixFor(variants, have)
-  const exactShort = short.length ? short : (() => {
-    const best = rankRecipes(variants, have)[0]
-    return best ? missingFor(best.delta, have).map(m => ({ alts: [m.id], need: m.need })) : []
-  })()
+async function craftIntermediates (bot: Bot, signal: AbortSignal, item: string, count: number): Promise<boolean> {
+  const inv: Record<string, number> = {}
+  for (const i of bot.inventory.items()) inv[itemName(i)] = (inv[itemName(i)] ?? 0) + i.count
+  const steps = craftChain(knowledgeFor(bot.registry as unknown as RegistryLike), inv, item, count) ?? []
   let made = false
-  for (const s of exactShort) {
-    // the member it can make the most of from the inventory alone
-    const options = s.alts.flatMap(id => bot.recipesFor(id, null, 1, null).map(r => ({ id, r, runs: maxCrafts(r.delta, have) }))).filter(o => o.runs > 0)
-      .sort((a, b) => b.runs - a.runs)
-    const o = options[0]
-    if (!o) continue
-    const runs = Math.min(o.runs, craftsNeeded(s.need, o.r.result.count))
-    for (let i = 0; i < runs; i++) {
-      checkAborted(signal)
-      try { await bot.craft(o.r, 1) } catch { break }
-      await sleep(SETTLE_MS, signal)
-      made = true
-    }
+  for (const s of steps) {
+    if (s.do !== 'craft' || s.item === item) continue
+    checkAborted(signal)
+    const r = await craftItem(bot, signal, s.item, s.count)
+    if (!r.ok) break
+    made = true
   }
-  if (made) await emptyCraftGrid(bot)
   return made
 }
 
@@ -273,7 +263,7 @@ export async function craftItem (bot: Bot, signal: AbortSignal, item: string, co
     return m.recipe ? [m.recipe] : []
   }
   let recipes = runnable(false)
-  if (!recipes.length && !runnable(true).length && await craftShortfall(bot, signal, all)) recipes = runnable(false)
+  if (!recipes.length && !runnable(true).length && await craftIntermediates(bot, signal, item, count)) recipes = runnable(false)
   if (!recipes.length) {
     recipes = runnable(true)
     if (!recipes.length) {
