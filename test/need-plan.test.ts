@@ -2,7 +2,7 @@
 // names, sites near a bad farm, spares to craft; and the farm site check over a fake world.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { gearUrgency, ironWanted, suppliesUrgency, farmSiteVerdict, nextFarmName, nearBadSite, spareCraft, type FarmSiteCell } from '../src/skills/needPlan.ts'
+import { gearUrgency, SHIELD_NOW, ironWanted, suppliesUrgency, farmSiteVerdict, nextFarmName, nearBadSite, spareCraft, type FarmSiteCell } from '../src/skills/needPlan.ts'
 import { scoreSite, type SiteCandidate } from '../src/skills/foodPlan.ts'
 import { farmCells } from '../src/adapters/minecraft-java/needs/sites.ts'
 
@@ -119,6 +119,19 @@ test('gearUrgency and ironWanted: a bucket and a shield in the target, urgent wh
   // Pax: stone tools, 2 raw iron in the bag, bucket and shield on, armour on
   const stone = { stone_pickaxe: 1, stone_sword: 1, stone_axe: 1, stone_shovel: 1, raw_iron: 2 }
   assert.equal(ironWanted({ held: stone, upTo: 'iron', armour: true, bucket: true, shield: true }), 3 + 3 + 1 + 24 + 2 + 3 + 1 - 2)
+})
+
+test('gearUrgency: an iron ingot and 6 planks of any kind with no shield rank the shield high (it blocks arrows and creeper blasts)', () => {
+  const ironTools = { iron_pickaxe: 1, iron_sword: 1, iron_axe: 1, iron_shovel: 1 }
+  const now = gearUrgency({ held: { ...ironTools, iron_ingot: 1, oak_planks: 4, birch_planks: 2 }, upTo: 'iron', armour: false, shield: true })
+  assert.equal(now.urgency, SHIELD_NOW)
+  assert.match(now.missing[0]!, /shield \(can make it now\)/)
+  assert.ok(SHIELD_NOW >= 0.6, 'above armour and the bucket')
+  // stone target: still made when the ingot is there
+  assert.equal(gearUrgency({ held: { stone_pickaxe: 1, stone_sword: 1, iron_ingot: 1, oak_planks: 6 }, upTo: 'stone', armour: false, shield: true }).urgency, SHIELD_NOW)
+  // 5 planks: the usual 0.3
+  assert.equal(gearUrgency({ held: { ...ironTools, iron_ingot: 1, oak_planks: 5 }, upTo: 'iron', armour: false, shield: true }).urgency, 0.3)
+  assert.equal(gearUrgency({ held: { ...ironTools, iron_ingot: 1, oak_planks: 6, shield: 1 }, upTo: 'iron', armour: false, shield: true }).urgency, 0)
 })
 
 test('the gear search: exposed ore first, then its staircase mine for the iron, then upgrade_tools at home', async () => {

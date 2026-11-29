@@ -177,12 +177,26 @@ export function shouldDisengageToHeal (s: { enabled: boolean, health: number, fo
 
 /**
  * Eat in a lull: nothing within 4 blocks and hunger blocks regeneration (natural regen needs
- * food >= 18) or health is low and a golden apple is at hand.
+ * food >= 18), or it is too hungry to sprint (food 6 or less) even at full health, or health is
+ * low and a golden apple is at hand.
  */
 export function shouldEatInLull (s: { health: number, food: number, nearestMob: number, hasFood: boolean, hasGoldenApple: boolean }): boolean {
   if (s.nearestMob < 4) return false
   if (s.hasGoldenApple && s.health <= 10) return true
+  if (s.hasFood && s.food <= 6) return true
   return s.hasFood && s.food < 18 && s.health < 20
+}
+
+/**
+ * combat.eatBeforeFight: eat before engaging when the mob is still far enough off for the 1.6 s
+ * of eating (a zombie closes about 4 blocks in that time): too hungry to sprint (food 6 or less)
+ * with the nearest mob 5+ blocks off, or hurt with regeneration blocked (food under 18) and it
+ * 8+ blocks off. Pax went into fights starving at 7 health and could neither run nor heal.
+ */
+export function eatBeforeFight (s: { enabled: boolean, food: number, health: number, hasFood: boolean, nearestMob: number }): boolean {
+  if (!s.enabled || !s.hasFood) return false
+  if (s.food <= 6 && s.nearestMob >= 5) return true
+  return s.food < 18 && s.health < 20 && s.nearestMob >= 8
 }
 
 // ---- gear ----

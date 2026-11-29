@@ -289,6 +289,42 @@ default `home, chokepoint`), and only fights where it stands when neither works.
 when an owner within 16 blocks has a hostile on them, or when every mob close outruns it. A
 bolder profile sets `avoidFactors: 3` or `avoidOpen: false`.
 
+**Standing ground against one or two slow mobs.** Three deaths in a row (2026-11-29) came from
+the rules above turning the bot's back on a zombie: at 5 health, starving and unarmoured, it left
+a zombie villager it could have killed in four sword hits, went home, got cornered, climbed out of
+a hole, tried a chokepoint and a "sprint" it couldn't do at food 0, and was hit at every step.
+Running from a mob that is already in reach costs a hit as the bot turns, and a hungry bot
+(food 6 or less) can't sprint, so it is caught again. `retreat.standGround` (`standPlan.ts`, pure
+and tested) compares two estimates when everything within 8 blocks is one or two (`standMobs`)
+slow melee mobs: zombies, zombie villagers, husks and drowned on land (no babies, which are fast;
+an archer that can't see the bot doesn't count, one that can puts the case back to the rules above):
+
+- fighting: the time to kill them one after the other with the best weapon carried (its damage
+  and cooldown, never faster than a hit per 0.5 s, the mob's invulnerability frames; bare hands
+  count with `standFists`), times each mob's damage per second after armour, shield and
+  difficulty, times `standLanded` (0.5), the share of its swings that land against spacing,
+  knockback and the dodge layer's melee timing
+- running: `standTurnHits` (2) per mob within 3 blocks as it turns and before it is clear, one
+  more per mob within 6 when too hungry to sprint, one more per mob when cornered (underground).
+  2 comes from the logs: fleeing two zombies at 11 health (pillar, then a sprint) cost 10 health
+
+It stands when the fight leaves `standMargin` (3) health or costs no more than running. Then the
+risk estimate and its floor, `reflexes.retreatBelow`, `avoidOpen`, the underground climb-out and
+the ranged reflex's cover (with a zombie on it) all stay out of the way and `defend` fights.
+Otherwise the rules above decide as before. The numbers are estimates, not a simulation: 0.5
+landed is a guess from watching duels, not a measured rate, and the estimate knows nothing about
+terrain. Examples: a zombie villager in reach at 5 health with a stone sword is about 4 damage to
+kill and 9 to run from at food 0, so it fights; one zombie at full health bare-handed is about
+15 to kill, which leaves 5, so it fights; two zombies in reach at 11 health with a stone sword is
+about 11 to fight and 12 to run, so it fights; two zombies at 12 health bare-handed is far more to
+fight than to run, so it runs. The sprint route is refused when food is 6 or less with a mob within 3
+blocks (it would be a walk with the mob hitting its back).
+
+**Eating first.** `defend` eats before it engages when it is too hungry to sprint (food 6 or less)
+and the nearest mob is 5+ blocks off, or hurt with regeneration blocked (food under 18) and the mob
+8+ off (`combat.eatBeforeFight`). Inside a fight the lull rule eats with nothing within 4 blocks
+when hunger blocks regeneration, and now also at full health when food is 6 or less.
+
 The log says why it left and where it went (`retreat: left the fight (health 11 would not
 survive 2 zombie for 2 s (about 12 damage)), escaped to a 2-block pillar at 1250 65 445; healed
 to 16`), the `defend` result carries the same line, and the status shows it as `event`
@@ -374,6 +410,71 @@ loop, `defend` and the reflexes. Each one has a live toggle, on by default excep
 Not done, and why: ender pearls (aiming a pearl to a safe spot needs landing prediction and
 costs 5 HP; little use against mobs), building cover walls mid-fight against crowds (the
 `ranged_defense` reflex already builds cover against archers), cobwebs against spiders, potions.
+
+### Hazard blocks
+
+Fleeing two zombies, Pax ran into powder snow, sank in, tried to pillar out ("Server refused to
+place spruce_log ...: the block is still powder_snow") and froze to death. Powder snow has no
+collision box, so the pathfinder took it for air. `hazardPlan.ts` (pure, tested) lists the blocks
+that hurt or trap: powder snow (fine with leather boots, which hold the bot up), lava, fire,
+magma, campfires, cactus, berry bushes, wither roses and cobwebs. Every path step into, onto or
+under one costs 100 more (`hazardStepExclusion` on the pathfinder's Movements); `pillar`, the
+pillar route and the bunker route refuse to start in or on one; and when the bot has been in one
+(feet or head) for a second, the reflexes run `leave_hazard`, which walks to the nearest safe
+standable cell within 4 blocks. That step out takes the body from any reflex but `water_bucket`
+and `air`. The fight loop's and the escape sprint's steering (`safeStep`) already refused hazard
+steps.
+
+### Creepers
+
+A creeper used to matter only inside a fight that had picked it as its target. Pax was blown up
+climbing out of a cave at 10 health: `climb_out`, `retreat`, `ranged_defense`, mining and walking
+never looked at one. The creeper watch (`creeperPlan.ts`, pure and tested; `creeper.ts` moves the
+body; settings under `combat.creeper.*`) runs every 250 ms during any action.
+
+The vanilla numbers it works from: a creeper starts its 1.5 s fuse when its target is closer than
+3 blocks and stops walking while it swells; the fuse runs down again when the target is more than
+7 blocks off or out of sight. The blast has power 3 and hurts entities within 6 blocks:
+`((1 - d/6) * e)^2 + (1 - d/6) * e) / 2 * 42 + 1`, where `e` is the share of the blast's rays that
+reach the entity (a block between them cuts it). On Normal that is 43 at the creeper, about 17 at
+3 blocks, 10 at 4, 5 at 5, 1 at 6 and nothing past 6; armour applies, a raised shield facing it
+blocks it all, difficulty scales it like a mob hit (`blastDamage`).
+
+| creeper | watch does |
+|---|---|
+| fuse lit, inside 6 blocks | runs from it (turns and sprints when food allows, walks backwards or paths away when straight away is unsafe) until 7 blocks off, the fuse is out or it blew; with a shield and too little fuse left to get away (`techniques.creeperEscape`), faces it behind the shield |
+| not lit, within `range` (6) | hits it (`defend`, below), baits it, or walks it away from the base, by `technique` |
+| below the bot while it climbs out of a hole | nothing: going on up beats stopping |
+| while `defend`, `attack` or `protect` fight (not while they run an escape route) | nothing: the fight loop has its own creeper rules |
+
+A lit fuse in range, or a creeper inside 3.5 blocks, is urgent: the reflex referee lets it take
+the body from anything but `water_bucket`, even from a reflex that just started and from
+`climb_out` or `retreat`; while the `creeper` action runs only water and air take the body back.
+
+Two ways a player deals with one walking up, both a technique (`combat.creeper.technique`):
+
+- **hit** (`defend`, `fight.ts`): sprint into the first hit so the knockback throws it back out of
+  fuse range, step back after every hit (knockback hits, no crit jumps against creepers), back off
+  to 7 blocks when it swells anyway, shoot it from 5+ blocks with a bow. Kills it, so gunpowder and
+  no crater, but needs a weapon (20 health is four stone-sword hits) and health for a mistake.
+- **bait** (the `creeper` action): walk at it until the fuse starts, then back off to
+  `baitDistance` (6.4) and stand there in its sight (inside 7 so the fuse keeps running, past 6 so
+  the blast can't reach), step in if it drifts past 6.9, raise a shield at the end if it is still
+  inside the blast. Up to three fuses. No weapon and no timing needed, but it costs a crater where
+  the creeper stood, the gunpowder (a creeper killed by its own blast drops none) and anything
+  dropped nearby, and a block in the way of backing off or a misjudged distance hurts.
+
+`auto` (default) hits with a weapon of `minWeaponDamage` (4: a wooden sword) or better and
+`hitMinHealth` (10) health, baits otherwise. Within `baseRadius` (24) of home it never baits (the
+crater, the chests): it hits with any weapon, or with bare hands keeps the creeper 7+ blocks off
+for a few seconds so it follows the bot away. `technique: hit` always hits (bare-handed too),
+`technique: bait` baits except near home. Not done: hiding behind a block to cut the blast (the
+distance alone is enough at 6.4 and doesn't need a free block), a charged creeper's 12-block
+blast (`blastDamage` knows it, the watch treats it like a normal one).
+
+The shield helps against both creepers and skeletons, so the tool chain makes one early: with an
+iron ingot and 6 planks of any kind and no shield, `upgrade_tools` crafts it before anything that
+ingot isn't needed for right away, and the gear need ranks it 0.7, above armour and the bucket.
 
 ### Phantoms
 

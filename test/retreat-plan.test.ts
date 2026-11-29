@@ -107,6 +107,13 @@ test('escape: routes in the configured order, each with its own refusal', () => 
   assert.equal(planEscape(input({ home: null }), ['home'], ESCAPE_ROUTES).usable.length, 0)
 })
 
+test('escape: no sprint when too hungry to sprint with a mob in reach (death 1: food 0, the sprint was a walk)', () => {
+  const hungry = planEscape(input({ canSprint: false, threats: [{ name: 'zombie_villager', ranged: false, flying: false, dist: 1.5 }] }), ['sprint'], ESCAPE_ROUTES)
+  assert.match(hungry.skipped[0]!.why, /too hungry to sprint/)
+  assert.deepEqual(planEscape(input({ canSprint: false, threats: [{ name: 'zombie', ranged: false, flying: false, dist: 8 }] }), ['sprint'], ESCAPE_ROUTES).usable, ['sprint'], 'a head start is enough to walk off')
+  assert.deepEqual(planEscape(input({ canSprint: true, threats: [{ name: 'zombie', ranged: false, flying: false, dist: 1 }] }), ['sprint'], ESCAPE_ROUTES).usable, ['sprint'])
+})
+
 test('escape: no pillar against archers, spiders or without blocks; no bunker without digging', () => {
   const archer = planEscape(input({ threats: [{ name: 'zombie', ranged: false, flying: false }, { name: 'skeleton', ranged: true, flying: false }] }), ['pillar'], ESCAPE_ROUTES)
   assert.match(archer.skipped[0]!.why, /skeleton would shoot it off/)

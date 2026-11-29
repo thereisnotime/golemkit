@@ -235,8 +235,17 @@ test('nextToolUpgrade: the iron chain in order, ingots kept for the next item wh
   assert.equal(step({ ...stone, iron_pickaxe: 1, iron_ingot: 3 }).item, 'bucket')
   assert.equal(step({ ...stone, iron_pickaxe: 1, bucket: 1, iron_ingot: 1 }).item, 'shield')
   assert.equal(step({ ...stone, iron_pickaxe: 1, bucket: 1, shield: 1, iron_ingot: 8 }).item, 'iron_chestplate')
-  // 2 ingots and ore in sight: mine for the bucket rather than spend them on a sword
-  assert.deepEqual([step({ ...stone, iron_pickaxe: 1, iron_ingot: 2 }, { ironOre: true }).do, step({ ...stone, iron_pickaxe: 1, iron_ingot: 2 }, { ironOre: true }).item], ['gather', 'raw_iron'])
+  // 2 ingots and ore in sight: the shield takes one at once (it ranks high: arrows, creepers)...
+  assert.equal(step({ ...stone, iron_pickaxe: 1, iron_ingot: 2 }, { ironOre: true }).item, 'shield')
+  // ...and with the shield made, mine for the bucket rather than spend them on a sword
+  assert.deepEqual([step({ ...stone, iron_pickaxe: 1, shield: 1, iron_ingot: 2 }, { ironOre: true }).do, step({ ...stone, iron_pickaxe: 1, shield: 1, iron_ingot: 2 }, { ironOre: true }).item], ['gather', 'raw_iron'])
+  // the first ingot of all, before the iron pickaxe, already makes the shield (any planks: birch here)
+  assert.equal(step({ stone_pickaxe: 1, stone_axe: 1, stone_shovel: 1, stone_sword: 1, birch_planks: 6, iron_ingot: 1 }).item, 'shield')
+  // exactly 3 ingots: the pickaxe still comes first, the shield takes the next ingot
+  assert.equal(step({ ...stone, iron_ingot: 3 }).item, 'iron_pickaxe')
+  assert.equal(step({ ...stone, iron_ingot: 4 }).item, 'shield')
+  // no planks for it: the chain goes on as before
+  assert.notEqual(step({ stone_pickaxe: 1, stone_axe: 1, stone_shovel: 1, stone_sword: 1, iron_ingot: 1 }, { ironOre: true }).item, 'shield')
   // ...but with no more iron to be had they go to the first thing they pay for (the shield)
   assert.equal(step({ ...stone, iron_pickaxe: 1, iron_ingot: 2 }).item, 'shield')
   // raw iron, a furnace, no coal and no logs: planks burn as the last resort

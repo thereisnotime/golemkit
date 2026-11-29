@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
-  attackCooldownMs, swingDecision, hitFactor, rankTargets, threatScore, outnumbered, shouldDisengageToHeal, shouldEatInLull,
+  attackCooldownMs, swingDecision, hitFactor, rankTargets, threatScore, outnumbered, shouldDisengageToHeal, shouldEatInLull, eatBeforeFight,
   pickArmor, armorScore, pickOffhand, aimArrow, arrowHeightAt, spacing, chaseRefusal, unpreparedForNight, type SwingState
 } from '../src/skills/tactics.ts'
 
@@ -78,6 +78,18 @@ test('disengage decisions', () => {
   assert.equal(shouldEatInLull({ health: 14, food: 16, nearestMob: 8, hasFood: true, hasGoldenApple: false }), true)
   assert.equal(shouldEatInLull({ health: 14, food: 16, nearestMob: 3, hasFood: true, hasGoldenApple: false }), false, 'not with a mob close')
   assert.equal(shouldEatInLull({ health: 14, food: 19, nearestMob: 8, hasFood: true, hasGoldenApple: false }), false, 'regenerating already')
+  assert.equal(shouldEatInLull({ health: 20, food: 5, nearestMob: 6, hasFood: true, hasGoldenApple: false }), true, 'too hungry to sprint: eat even at full health')
+})
+
+test('eat before a fight: starving with a mob 5+ off, hurt and blocked from regenerating with it 8+ off', () => {
+  const e = { enabled: true, food: 4, health: 7, hasFood: true, nearestMob: 6 }
+  assert.equal(eatBeforeFight(e), true, 'Pax went in starving at 7 health')
+  assert.equal(eatBeforeFight({ ...e, nearestMob: 3 }), false, 'a zombie 3 off is on it before the food is down')
+  assert.equal(eatBeforeFight({ ...e, hasFood: false }), false)
+  assert.equal(eatBeforeFight({ ...e, enabled: false }), false)
+  assert.equal(eatBeforeFight({ ...e, food: 14, health: 12, nearestMob: 6 }), false, 'not starving: only with it 8+ off')
+  assert.equal(eatBeforeFight({ ...e, food: 14, health: 12, nearestMob: 9 }), true)
+  assert.equal(eatBeforeFight({ ...e, food: 14, health: 20, nearestMob: 20 }), false, 'healthy and able to sprint: fight')
 })
 
 test('armour choice: best per slot, only upgrades', () => {

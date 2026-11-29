@@ -70,7 +70,10 @@ Iron goes, in order (`ironChain` in `src/skills/progression.ts`, unit tested):
    can set it: `ctx.bb.setNeed('bucket', 1)`, exported as `BUCKET_NEED` from
    `behaviors/tools.ts`) the bucket comes before the pickaxe and the [gear need](./needs-and-idle#needs)
    is urgent (0.6). A water or lava bucket counts;
-3. a shield (1 ingot, 6 planks of one kind) with `shield` (on by default);
+3. a shield (1 ingot, 6 planks of any kind) with `shield` (on by default). It doesn't wait its turn:
+   as soon as there is an ingot it is not the one the next item needs right now, the shield is made
+   (it blocks skeleton arrows and creeper blasts), and the gear need ranks a shield it can make now
+   at 0.7;
 4. with `armour`: chestplate (8), leggings (7), helmet (5), boots (4), the most protection per
    ingot first. Any iron, diamond or netherite piece, carried or worn, covers its slot;
 5. the other tools below iron: sword (2), axe (3), shovel (1).

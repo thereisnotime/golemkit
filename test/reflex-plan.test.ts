@@ -31,3 +31,22 @@ test('arbiter: the underground skeleton case does not flap (climb_out / ranged_d
   assert.equal(mayReplace(s({ current: 'ranged_defense', next: 'climb_out' })), null)
   assert.equal(mayReplace(s({ current: 'defend', next: 'climb_out' })), null)
 })
+
+test('arbiter: the creeper watch (death 3: blown up during climb_out)', () => {
+  // urgent (a lit fuse in blast range, or one inside 3.5 blocks): over climb_out, retreat, ranged_defense, even in the hold
+  assert.equal(mayReplace(s({ current: 'climb_out', next: 'creeper', urgent: true, sinceStartMs: 200 })), null)
+  assert.equal(mayReplace(s({ current: 'retreat', next: 'creeper', urgent: true })), null)
+  assert.equal(mayReplace(s({ current: 'air', next: 'creeper', urgent: true })), null)
+  assert.equal(mayReplace(s({ current: 'climb_out', next: 'defend', urgent: true, meleeDist: 4 })), null, 'defend started to hit a creeper close by')
+  assert.match(mayReplace(s({ current: 'water_bucket', next: 'creeper', urgent: true }))!, /water_bucket first/)
+  // not urgent: the normal hold
+  assert.match(mayReplace(s({ current: 'climb_out', next: 'creeper', sinceStartMs: 200 }))!, /just started/)
+  // while it runs, nothing but water and air takes the body back
+  assert.match(mayReplace(s({ current: 'creeper', next: 'defend', healthDrop: 6 }))!, /clear of the blast/)
+  assert.equal(mayReplace(s({ current: 'creeper', next: 'water_bucket' })), null)
+})
+
+test('arbiter: stepping out of powder snow or fire is urgent too (Pax froze in powder snow during defend)', () => {
+  assert.equal(mayReplace(s({ current: 'defend', next: 'leave_hazard', urgent: true, sinceStartMs: 100 })), null)
+  assert.match(mayReplace(s({ current: 'water_bucket', next: 'leave_hazard', urgent: true }))!, /water_bucket first/)
+})

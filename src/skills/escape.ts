@@ -4,6 +4,7 @@
 // route is one executor in ROUTE_RUNNERS, so a new one is a planner entry plus a function here.
 import type { Bot } from 'mineflayer'
 import type { Entity } from 'prismarine-entity'
+import { pillarRefusalHere } from './hazard.ts'
 import type { ActionContext } from '../core/index.ts'
 import { fmtPos, sleep, checkAborted } from '../core/index.ts'
 import { fightTarget, eatNow, fightFood, eyeReach, safeStep, clearMoves } from './fight.ts'
@@ -51,7 +52,9 @@ export function escapeInputs (ctx: ActionContext, s: RetreatSettings): EscapeInp
     sealable: blocks > 0 || HAND_DROPS.test(floor) || bot.inventory.items().some(i => /_pickaxe$/.test(i.name)),
     roofed: roofAbove(bot, 12) !== null,
     inWater: /water/.test(feet),
-    threats: threats.filter(t => t.dist <= 12).map(t => ({ name: t.name, ranged: t.ranged, flying: t.flying })),
+    threats: threats.filter(t => t.dist <= 12).map(t => ({ name: t.name, ranged: t.ranged, flying: t.flying, dist: t.dist })),
+    canSprint: bot.food > 6,
+    hazardHere: pillarRefusalHere(bot),
     settings: s
   }
 }

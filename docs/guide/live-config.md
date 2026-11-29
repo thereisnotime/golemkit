@@ -83,6 +83,14 @@ can't change their own.
 | `combat.dodge.meleeCooldownMs` | 250–3000 | attack cooldown assumed for melee mobs not in the table (default 1000, 20 ticks) |
 | `combat.dodge.creeperLeapMs` | 0–3000 | longest the creeper leap keeps going; it stops once the fuse is out or the creeper is 7.2 blocks off (default 1500) |
 | `combat.dodge.minGapMs` | 0–2000 | shortest gap between two leaps (default 300) |
+| `combat.eatBeforeFight` | on/off | eat before engaging when food is 6 or less with the mob 5+ blocks off, or hurt with regeneration blocked and it 8+ off (default on) |
+| `combat.creeper.enabled` | on/off | the [creeper watch](../concepts/world#creepers): during any action run from (or shield) a lit creeper in blast range, hit or bait one walking up (default on) |
+| `combat.creeper.technique` | auto / hit / bait | hit (sprint-hit and back off), bait (let it start the fuse, stand just out of the blast) or auto: hit with a weapon and health to spare, bait otherwise, never bait near home (default auto) |
+| `combat.creeper.range` | 3–16 | deal with a creeper that is not fusing yet this close (default 6) |
+| `combat.creeper.hitMinHealth` | 0–20 | auto: hit only at this health or more (default 10) |
+| `combat.creeper.minWeaponDamage` | 1–20 | auto: hit only with a weapon doing this much per hit (wooden sword 4, stone 5; default 4) |
+| `combat.creeper.baitDistance` | 6–6.9 | bait: stand this far from the fusing creeper (default 6.4) |
+| `combat.creeper.baseRadius` | 0–128 | never bait this close to home (default 24; 0 = anywhere) |
 | `combat.pvp` | off / defend / revenge / targets / all | [PvP mode](../concepts/world#pvp): `defend` fights back; `revenge` also goes after whoever killed or attacked the bot, an owner or the guarded player; `targets` attacks the target list; `all` every player in range. Never owners, friends or creative players; changes are whispered to the owners (default off) |
 | `combat.friends` | names | players never fought in any PvP mode (comma separated; owners are always spared) |
 | `combat.targets` | names | players attacked on sight in `targets` and `all` (`!attack_player`, `!spare_player` edit it) |
@@ -116,6 +124,12 @@ can't change their own.
 | `retreat.minArmour` | 0–20 | armour points below this count as no armour (default 1) |
 | `retreat.outnumberedAt` | 2–10 | this many melee mobs within 8 blocks count as outnumbered (default 2) |
 | `retreat.avoidRoutes` | list | where `avoidOpen` goes, in order: `home`, `chokepoint` (default both) |
+| `retreat.standGround` | on/off | [stand and fight](../concepts/world#leaving-fights) one or two slow melee mobs (zombies, husks, drowned on land) when the fight leaves `standMargin` health or costs less than running; overrides the estimate, the floor, `retreatBelow`, `avoidOpen` and the underground climb-out (default on) |
+| `retreat.standMobs` | 1–4 | stand against at most this many (default 2) |
+| `retreat.standMargin` | 0–20 | stand when the expected fight leaves this much health (default 3) |
+| `retreat.standLanded` | 0.1–1 | share of a slow mob's swings expected to land while fighting (default 0.5) |
+| `retreat.standTurnHits` | 0–4 | hits a mob within 3 blocks lands as the bot turns to run and before it is clear (default 2) |
+| `retreat.standFists` | on/off | the stand rule applies bare-handed too (default on) |
 | `mining.safe` | on/off | [safe mining](./progression#safe-mining): readiness before going deeper than `mining.safeDepth`, no caves, torches, climb out when losing underground (default on) |
 | `mining.safeDepth` | 0–64 | blocks below the surface it may dig or go for ore without being ready (default 8) |
 | `mining.needWeapon` | on/off | a sword or axe is part of being ready (default on) |

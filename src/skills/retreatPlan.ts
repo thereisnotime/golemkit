@@ -42,7 +42,13 @@ export const RetreatSchema = z.object({
   avoidFactors: z.number().int().min(1).max(3).default(2).describe('how many of no armour, night, outnumbered make it avoid an open fight (3 = only all three)'),
   minArmour: z.number().min(0).max(20).default(1).describe('armour points below this count as no armour'),
   outnumberedAt: z.number().int().min(2).max(10).default(2).describe('this many melee mobs within 8 blocks count as outnumbered for avoidOpen'),
-  avoidRoutes: z.array(z.enum(AVOID_ROUTE_IDS)).default(['home', 'chokepoint']).describe('where to go instead of an open fight, in this order')
+  avoidRoutes: z.array(z.enum(AVOID_ROUTE_IDS)).default(['home', 'chokepoint']).describe('where to go instead of an open fight, in this order'),
+  standGround: z.boolean().default(true).describe('stand and fight one or two slow melee mobs (zombies, husks, drowned on land) when the fight leaves standMargin health or costs less than running (standPlan.ts); overrides the retreat estimate, the floor, retreatBelow, avoidOpen and the underground climb-out'),
+  standMobs: z.number().int().min(1).max(4).default(2).describe('stand against at most this many slow melee mobs'),
+  standMargin: z.number().min(0).max(20).default(3).describe('stand when the expected fight leaves at least this much health'),
+  standLanded: z.number().min(0.1).max(1).default(0.5).describe('share of a slow mob\'s swings expected to land while fighting with spacing and knockback'),
+  standTurnHits: z.number().min(0).max(4).default(2).describe('hits a mob within 3 blocks lands as the bot turns to run and before it is clear (live: fleeing two zombies at 11 health cost 10)'),
+  standFists: z.boolean().default(true).describe('the stand rule applies bare-handed too (a zombie takes 20 punches)')
 })
 export type RetreatSettings = z.infer<typeof RetreatSchema>
 export const RETREAT_DEFAULTS: RetreatSettings = RetreatSchema.parse({})
@@ -293,7 +299,11 @@ export interface EscapeInput {
   /** Already under a roof (bunker refuses then). */
   roofed: boolean
   inWater: boolean
-  threats: readonly { name: string, ranged: boolean, flying: boolean }[]
+  threats: readonly { name: string, ranged: boolean, flying: boolean, dist?: number }[]
+  /** Food above 6: sprinting works (vanilla). Missing = yes. */
+  canSprint?: boolean
+  /** Why it can't build or dig where it stands (in powder snow, on magma...: hazardPlan.pillarRefusal), null when it can. */
+  hazardHere?: string | null
   settings: Pick<RetreatSettings, 'homeRadius' | 'pillarHeight'>
 }
 
@@ -331,6 +341,7 @@ export const ESCAPE_ROUTES: EscapeRoute<RouteId>[] = [
       if (!s.canPlace) return 'may not place blocks'
       if (s.protectedHere) return 'protected area'
       if (s.inWater) return 'in water'
+      if (s.hazardHere) return s.hazardHere
       if (s.blocks < s.settings.pillarHeight) return `${s.blocks} blocks to pillar with`
       if (s.headroom < s.settings.pillarHeight) return 'no room above'
       const r = s.threats.find(t => t.ranged)
@@ -345,6 +356,7 @@ export const ESCAPE_ROUTES: EscapeRoute<RouteId>[] = [
       if (!s.canDig) return 'may not dig'
       if (s.protectedHere) return 'protected area'
       if (s.inWater) return 'in water'
+      if (s.hazardHere) return s.hazardHere
       if (s.roofed) return 'under a roof already'
       return s.sealable ? null : 'nothing to seal the hole with'
     }
@@ -353,7 +365,10 @@ export const ESCAPE_ROUTES: EscapeRoute<RouteId>[] = [
     id: 'sprint',
     refuse: s => {
       const f = outrun(s)
-      return f ? `a ${f} outruns it` : null
+      if (f) return `a ${f} outruns it`
+      // food 6 or less: no sprint, and a walk with a mob in reach is a hit every second
+      const on = s.threats.find(t => !t.ranged && !t.flying && (t.dist ?? Infinity) <= 3)
+      return s.canSprint === false && on ? `too hungry to sprint with a ${on.name} on it` : null
     }
   }
 ]

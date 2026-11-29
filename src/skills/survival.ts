@@ -5,6 +5,7 @@ import { findItem, placeAt, digBlock, DigRefusedError } from './world.ts'
 import { air } from './air.ts'
 import { boxedIn, pitAction } from './pitPlan.ts'
 import { floodsIfDug } from './airPlan.ts'
+import { leaveHazard, pillarRefusalHere } from './hazard.ts'
 
 /** Cheap full blocks that don't fall, for pillars and emergency shelters. */
 const FILLER = /^(dirt|coarse_dirt|grass_block|rooted_dirt|mud|clay|cobblestone|cobbled_deepslate|mossy_cobblestone|netherrack|stone|deepslate|andesite|diorite|granite|calcite|tuff|blackstone|basalt|end_stone|sandstone|red_sandstone|terracotta|.*_terracotta|.*_planks|.*_log|snow_block)$/
@@ -81,6 +82,9 @@ const pillar = defineAction({
     const block = item ?? fillerBlock(bot)
     if (!block || !findItem(bot, block)) return fail(item ? `no ${item}` : 'no dirt, cobblestone or planks to pillar with')
     if (agent.protectedAreas.isProtected(bot.entity.position)) return fail('can\'t build here (protected area)')
+    // a block can't go into powder snow, and the bot can't jump out of it: Pax froze trying (hazardPlan.ts)
+    const hazard = pillarRefusalHere(bot)
+    if (hazard) return fail(`can't pillar here (${hazard})`)
     let why = ''
     const placed = await pillarUp(bot, signal, block, height, w => { why = w })
     return placed
@@ -398,6 +402,6 @@ const bunker = defineAction({
 export const survival = () => defineSkill({
   name: 'survival',
   description: 'Eating, sleeping, emergency pillars and getting air.',
-  actions: [eat, sleepInBed, wake, pillar, climbOut, bunker, air],
+  actions: [eat, sleepInBed, wake, pillar, climbOut, bunker, air, leaveHazard],
   observe: (_agent, bot) => ({ hasFood: !!bestFood(bot), sleeping: bot.isSleeping })
 })

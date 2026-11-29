@@ -22,6 +22,9 @@ export interface GearState {
   bucketNeeded?: boolean
 }
 
+/** Gear urgency of a missing shield that can be crafted now. */
+export const SHIELD_NOW = 0.7
+
 /** Any helmet/chestplate/leggings/boots of iron or better counts for its slot. */
 const SLOTS = ['helmet', 'chestplate', 'leggings', 'boots'] as const
 const GOOD_ARMOUR = /^(iron|diamond|netherite)_(helmet|chestplate|leggings|boots)$/
@@ -29,7 +32,8 @@ const GOOD_ARMOUR = /^(iron|diamond|netherite)_(helmet|chestplate|leggings|boots
 /**
  * Gear urgency, 0..1, and what is missing. No weapon (sword or axe) or no pickaxe 0.8; a pickaxe
  * below the target tier 0.5, other tools below it 0.35; armour: 0.3 plus 0.075 per missing slot
- * (no armour at all: 0.6); a bucket 0.35 (0.6 while something needs one now), a shield 0.3.
+ * (no armour at all: 0.6); a bucket 0.35 (0.6 while something needs one now), a shield 0.3, or
+ * SHIELD_NOW (0.7) when an iron ingot and 6 planks to make it are carried.
  * The largest applies.
  */
 export function gearUrgency (s: GearState): { urgency: number, missing: string[] } {
@@ -49,7 +53,12 @@ export function gearUrgency (s: GearState): { urgency: number, missing: string[]
   }
   const has = (...names: string[]) => names.some(n => (s.held[n] ?? 0) > 0)
   if ((s.bucket || s.bucketNeeded) && target >= 3 && !has('bucket', 'water_bucket', 'lava_bucket', 'powder_snow_bucket')) { missing.push('a bucket'); u = Math.max(u, s.bucketNeeded ? 0.6 : 0.35) }
-  if (s.shield && target >= 3 && !has('shield')) { missing.push('a shield'); u = Math.max(u, 0.3) }
+  if (s.shield && !has('shield')) {
+    // an iron ingot and 6 planks (any kind) make one now: it blocks arrows and creeper blasts, so it ranks with a missing weapon
+    const planks = Object.entries(s.held).reduce((n, [k, v]) => n + (/_planks$/.test(k) ? v : 0), 0)
+    const now = (s.held.iron_ingot ?? 0) >= 1 && planks >= 6
+    if (now) { missing.push('a shield (can make it now)'); u = Math.max(u, SHIELD_NOW) } else if (target >= 3) { missing.push('a shield'); u = Math.max(u, 0.3) }
+  }
   return { urgency: Math.min(1, u), missing }
 }
 

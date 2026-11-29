@@ -224,6 +224,10 @@ function ironStep (inv: Record<string, number>, nearby: Nearby, chain: IronWant[
   const affordable = (w: IronWant) => ingots >= w.ingots && (w.item !== 'shield' || planks >= 6)
   const craft = (w: IronWant, why: string): UpgradeStep => ({ do: 'craft', item: w.item, kind: w.kind, tier: 'iron', why })
   const first = chain[0]!
+  // a shield is one ingot and 6 planks and blocks arrows and creeper blasts: make it as soon as
+  // that ingot is there, unless it is the ingot the next item in line needs right now
+  const shieldWant = chain.find(w => w.item === 'shield')
+  if (shieldWant && first !== shieldWant && affordable(shieldWant) && (!affordable(first) || ingots >= first.ingots + 1)) return craft(shieldWant, 'a shield as soon as there is an ingot for it')
   if (affordable(first)) return craft(first, 'iron ingots')
   // the shield is next but there are no planks for it: logs, else on to the next thing
   if (first.item === 'shield' && ingots >= 1 && planks < 6 && trees) return { do: 'gather', item: 'logs', count: 2, why: 'planks for a shield' }

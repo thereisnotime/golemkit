@@ -1,0 +1,9 @@
+- [x] standPlan.standDecision + retreat.stand* settings, toggles, tests from the three deaths
+- [x] retreatCheck, reflexes (retreatBelow, hurt, underground climb-out), avoidOpenFight and the ranged reflex consult it
+- [x] sprint route refused when too hungry to sprint with a mob in reach
+- [x] creeperPlan (blastDamage, creeperTechnique, creeperWatch, baitStep) + combat.creeper.* settings, toggles, tests
+- [x] creeper action (evade, shield, bait, away), creeper watch in reflexes, referee urgent rule
+- [x] defend: bait or walk away from creepers by technique, no avoidOpen for a creeper, eat before engaging
+- [x] shield early in the iron chain and the gear need
+- [x] docs (world, live-config, config, progression), golden catalog
+- [x] hazardPlan (powder snow and other hazard blocks): path cost, no pillar/bunker there, leave_hazard reflex, tests

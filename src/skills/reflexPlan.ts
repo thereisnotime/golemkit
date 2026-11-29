@@ -11,10 +11,17 @@
 //   - air (drowning) goes first too, and nothing but water_bucket takes the body from it until
 //     it has its air back: Pax drowned while the eat reflex and prepare_trip took turns
 //   - bunker and the PvP actions follow the same hold as the rest
+//   - creeper (the creeper watch): an urgent one (a lit fuse in blast range, or a creeper inside
+//     the 3 blocks that start its fuse) takes the body from anything but water_bucket, even during
+//     the hold and from climb_out or retreat (so does defend when the watch starts it to hit a
+//     creeper inside 3.5 blocks; Pax was blown up climbing out of a cave); while it
+//     runs, only water_bucket and air take the body back
+//   - leave_hazard (stuck in powder snow, fire, a cobweb for over a second) is urgent the same way:
+//     Pax froze to death in powder snow while defend tried to pillar out of it
 // Nothing here is about which reflex to pick; the brain still decides that.
 
 /** Reflex actions the arbiter referees (others, e.g. a player's command, are not its business). */
-export const REFEREED = new Set(['climb_out', 'retreat', 'ranged_defense', 'defend', 'bunker', 'eat', 'pvp_engage', 'defend_player', 'water_bucket', 'air'])
+export const REFEREED = new Set(['climb_out', 'retreat', 'ranged_defense', 'defend', 'bunker', 'eat', 'pvp_engage', 'defend_player', 'water_bucket', 'air', 'creeper', 'leave_hazard'])
 
 /** A reflex keeps the body at least this long once started. */
 export const HOLD_MS = 1500
@@ -35,6 +42,8 @@ export interface ArbiterState {
   next: string
   /** Distance to the nearest melee hostile (Infinity: none). */
   meleeDist: number
+  /** The creeper watch's urgent case (creeperPlan.creeperWatch). */
+  urgent?: boolean
 }
 
 /** May `next` take the body from the running reflex? Null: yes; otherwise why not. */
@@ -42,7 +51,9 @@ export function mayReplace (s: ArbiterState): string | null {
   if (!s.current || !s.currentIsReflex || !REFEREED.has(s.current)) return null
   if (s.current === s.next) return 'already running'
   if (s.next === 'water_bucket' || s.next === 'air') return null // a lethal fall, fire or drowning: always
+  if ((s.next === 'creeper' || s.next === 'defend' || s.next === 'leave_hazard') && s.urgent) return s.current === 'water_bucket' ? 'water_bucket first' : null
   if (s.current === 'air') return 'air: getting air first'
+  if (s.current === 'creeper') return 'creeper: clear of the blast first'
   const sharp = s.healthDrop >= SHARP_DROP
   if (s.sinceStartMs < HOLD_MS && !sharp) return `${s.current} just started`
   if (ESCAPES.has(s.current)) {

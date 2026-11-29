@@ -8,8 +8,8 @@ import { reachEffort, digIntoLiquid, SCAFFOLD_BLOCKS } from './reachPlan.ts'
 import { pickupNearby } from './pickup.ts'
 import { isRangedMob, weaponFlags, type WeaponFlags } from './weapons.ts'
 import { fightTarget, eyeReach, lineOfSight, creeperFuseLit, eatNow, fightFood, meleeNear, type FightResult } from './fight.ts'
-import { rankTargets, attackRefusal, LEFT_MOB_MS, type ThreatInfo } from './tactics.ts'
-import { fillerBlock } from './survival.ts'
+import { rankTargets, attackRefusal, eatBeforeFight, LEFT_MOB_MS, type ThreatInfo } from './tactics.ts'
+import { fillerBlock, bestFood } from './survival.ts'
 import { getHome } from './navigation.ts'
 import { gearUp, wornArmorPoints } from './gear.ts'
 import { rangedDefense, installRangedWatch } from './ranged.ts'
@@ -20,7 +20,9 @@ import { defendPlayer, notePlayerHit, installGazeGuard } from './defense.ts'
 import { PVP_ACTION_DEFS, installPvp } from './pvp-actions.ts'
 import { escorting } from './bodyguard.ts'
 import { runInline, escapeFight, escapeInputs, ROUTE_RUNNERS } from './escape.ts'
-import { retreatOf, threatsAround, clearLeaving, noteRetreat } from './retreat.ts'
+import { retreatOf, threatsAround, clearLeaving, noteRetreat, standNow } from './retreat.ts'
+import { creeperAction, baitCreeper, creeperSettingsOf, nearBase, carriedDamage, evadeCreeper } from './creeper.ts'
+import { creeperTechnique } from './creeperPlan.ts'
 import { engageDecision, planEscape, ESCAPE_ROUTES, OUTRUN_US, type RetreatSettings } from './retreatPlan.ts'
 const WEAPONS = ['netherite_sword', 'diamond_sword', 'iron_sword', 'stone_sword', 'golden_sword', 'wooden_sword',
   'netherite_axe', 'diamond_axe', 'iron_axe', 'stone_axe']
@@ -305,6 +307,8 @@ function ownerThreatened (ctx: ActionContext): boolean {
  */
 async function avoidOpenFight (ctx: ActionContext, s: RetreatSettings, flags: WeaponFlags): Promise<{ note: string, home: boolean } | null> {
   const { bot, log } = ctx
+  // one or two slow melee mobs it can beat: running home or to a gap only gives them free hits
+  if (standNow(bot, s, { log: m => log.info(m) })?.stand) return null
   const close = threatsAround(bot, 8).filter(t => !t.ranged && !t.flying && t.name !== 'creeper')
   const d = engageDecision({
     armour: wornArmorPoints(bot), night: isNight(bot), meleeNear: close.length, ownerThreatened: ownerThreatened(ctx),
@@ -356,13 +360,36 @@ const defend = defineAction({
     let hits = 0
     let crits = 0
     let choked = false
+    let ateAt = 0
+    const eatFirst = ((agent.settings.combat ?? {}) as { eatBeforeFight?: boolean }).eatBeforeFight !== false
     const extra = { sprints: 0, sweeps: 0, blocks: 0, apples: 0, creeperBlocks: 0, dodges: 0, arrowsDodged: 0 }
     const until = Date.now() + 60_000
     while (Date.now() < until) {
       checkAborted(signal)
       const mob = threats(bot, 24).find(e => !skip.has(e.id) && e.position.distanceTo(origin) <= maxChase + 12)
       if (!mob) break
-      if (!avoided) {
+      // hungry with food and nothing on it yet: eat first (sprint and regeneration need food above 6 and 17)
+      const gap = mob.position.distanceTo(bot.entity.position)
+      if (Date.now() - ateAt > 5000 && eatBeforeFight({ enabled: eatFirst, food: bot.food, health: bot.health, hasFood: !!bestFood(bot), nearestMob: gap })) {
+        ateAt = Date.now()
+        if (await eatNow(bot, signal)) notes.push(`ate first (food ${bot.food})`)
+        continue
+      }
+      // a creeper: hit it (fight.ts) or, with no weapon or health to spare, bait it (creeperPlan.ts)
+      if (mob.name === 'creeper') {
+        const cs = creeperSettingsOf(agent)
+        const t = creeperTechnique({ health: bot.health, weaponDamage: carriedDamage(bot), nearBase: nearBase(bot, agent, cs), settings: cs })
+        if (cs.enabled && t.how !== 'hit') {
+          if (t.how === 'bait') {
+            const b = await baitCreeper(bot, mob, signal, cs)
+            notes.push(b.note)
+            if (b.blew) continue
+          } else if (creeperFuseLit(mob)) notes.push(`creeper: ${await evadeCreeper(bot, mob, signal)}`)
+          skip.add(mob.id)
+          continue
+        }
+      }
+      if (!avoided && mob.name !== 'creeper') { // a creeper is hit where it stands: running home brings it along
         avoided = true
         const a = await avoidOpenFight(ctx, rs, flags)
         if (a) {
@@ -673,7 +700,7 @@ export const combat = () => defineSkill({
   name: 'combat',
   capabilities: ['move', 'combat'],
   description: 'Fighting hostile mobs, guarding players and hunting animals for food.',
-  actions: [attack, guard, defend, retreat, hunt, gearUp, rangedDefense, waterBucket, defendPlayer, ...PVP_ACTION_DEFS],
+  actions: [attack, guard, defend, retreat, hunt, creeperAction, gearUp, rangedDefense, waterBucket, defendPlayer, ...PVP_ACTION_DEFS],
   setup: (agent, bot) => {
     // remember who hit us: neutral mobs are fought only while they attack; players hitting
     // anyone are logged for combat.pvp defend

@@ -22,6 +22,7 @@ import { JournalCapture } from './journal-capture.ts'
 import { watchDeaths } from './deaths.ts'
 import { waterStepExclusion, trackOwnAir } from './air.ts'
 import { LIQUID_COST } from '../../skills/airPlan.ts'
+import { hazardStepExclusion } from '../../skills/hazard.ts'
 import { sprintAllowed, sprintAbove } from '../../skills/sprintPlan.ts'
 import { resolveViewDistance, viewDistanceChunks } from './viewDistance.ts'
 import { protectFromPathing } from './noBreak.ts'
@@ -135,6 +136,9 @@ export class MinecraftJavaAdapter implements GameAdapter {
       // under the frozen lake by its home on the way to its pantry (skills/airPlan.ts).
       ;(moves as { liquidCost?: number }).liquidCost = LIQUID_COST
       moves.exclusionAreasStep.push(waterStepExclusion(bot) as any)
+      // powder snow (no collision box: the pathfinder sees air), fire, magma, cactus, cobwebs:
+      // walk round them (hazardPlan.ts; Pax fled into powder snow and froze)
+      moves.exclusionAreasStep.push(hazardStepExclusion(bot) as any)
       // around the spot of a recent death, not back through it (settings.deathSpots)
       moves.exclusionAreasStep.push(deathStepExclusion(agent as never) as any)
       bot.pathfinder.setMovements(moves)
