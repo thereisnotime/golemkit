@@ -7,7 +7,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
-  safetyPlan, safetySettings, deathChance, swellChance, exitPoint, toDawnS, SAFETY_DEFAULTS, SafetySchema,
+  safetyPlan, safetySettings, deathChance, swellChance, exitPoint, toDawnS, runRoom, SAFETY_DEFAULTS, SafetySchema,
   type SafetySituation, type SafetyThreat
 } from '../src/skills/safetyPlan.ts'
 import { safetyScore } from '../src/adapters/minecraft-java/behaviors/safety.ts'
@@ -263,6 +263,28 @@ test('more health never makes fighting the same mobs worse', () => {
 test('creepers walking up: the blast risk of hitting grows with the hits it takes', () => {
   assert.ok(swellChance(3) < swellChance(5))
   assert.ok(swellChance(20) <= 0.9)
+})
+
+test('cornered (a walled yard): running costs what the mobs land once the room runs out, so it digs in or fights instead', () => {
+  const zombies: SafetyThreat[] = [{ name: 'zombie', dist: 12 }, { name: 'zombie', dist: 14 }, { name: 'zombie', dist: 15 }]
+  const open = safetyPlan(sit({ health: 7, weapon: fist, threats: zombies, runRoom: 24 }))
+  const yard = safetyPlan(sit({ health: 7, weapon: fist, threats: zombies, runRoom: 6 }))
+  const fleeCost = (d: ReturnType<typeof safetyPlan>) => d.scores.find(x => x.option === 'flee')?.loss ?? Infinity
+  assert.ok(fleeCost(yard) > fleeCost(open), `${fleeCost(yard)} vs ${fleeCost(open)}`)
+  assert.notEqual(yard.option, 'flee', yard.why)
+})
+
+test('runRoom: the longest straight run away on open ground, stopped by walls, water and drops', () => {
+  // flat ground at y 64 (stand at 65), a wall at x = 6 across the way
+  const wallAt = (wx: number) => (x: number, y: number, _z: number) => y <= 64 ? 'solid' as const : x === wx && y <= 67 ? 'solid' as const : 'free' as const
+  assert.equal(runRoom({ x: 0.5, y: 65, z: 0.5 }, { x: 1, z: 0 }, (x, y) => y <= 64 ? 'solid' : 'free'), 24)
+  // the wall blocks straight on, but running along it (90 degrees off) is open
+  assert.equal(runRoom({ x: 0.5, y: 65, z: 0.5 }, { x: 1, z: 0 }, wallAt(6)), 24)
+  // a box: walls all round at 5
+  const box = (x: number, y: number, z: number) => y <= 64 ? 'solid' as const : (Math.abs(x) >= 5 || Math.abs(z) >= 5) && y <= 67 ? 'solid' as const : 'free' as const
+  assert.ok(runRoom({ x: 0.5, y: 65, z: 0.5 }, { x: 1, z: 0 }, box) <= 6)
+  // a small island: water all round from 3 out
+  assert.ok(runRoom({ x: 0.5, y: 65, z: 0.5 }, { x: 1, z: 0 }, (x, y, z) => y === 64 && (Math.abs(x) >= 3 || Math.abs(z) >= 3) ? 'liquid' : y <= 64 ? 'solid' : 'free') <= 3)
 })
 
 test('numbers: death chance, dawn, exit from protection', () => {

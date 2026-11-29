@@ -3,9 +3,10 @@
 // Callers: stay_safe (behaviors/safety.ts), the reflexes' fight-or-flee, escape.ts's route choice,
 // retreatCheck (leave a fight), defend's eat-first, keep_fed's danger sense, the creeper watch.
 import type { Bot } from 'mineflayer'
+import { Vec3 } from 'vec3'
 import type { Agent, ActionContext } from '../core/index.ts'
 import { defineAction, ok, fail, z, fmtPos, goals, goto, sleep, checkAborted } from '../core/index.ts'
-import { safetyPlan, safetySettings, exitPoint, toDawnS, type SafetySituation, type SafetyDecision, type SafetyOption, type SafetySettings } from './safetyPlan.ts'
+import { safetyPlan, safetySettings, exitPoint, toDawnS, runRoom, type SafetySituation, type SafetyDecision, type SafetyOption, type SafetySettings } from './safetyPlan.ts'
 import { homeThroughThreats } from './retreatPlan.ts'
 import { threatsAround, defenceOf, difficultyOf, bestCarriedWeapon, retreatOf } from './retreat.ts'
 import { recoverStep } from './retreatPlan.ts'
@@ -153,6 +154,7 @@ export function readSituation (bot: Bot, agent: Agent, o: SituationOpts = {}): S
     protectedHere,
     exitDist: protectedHere ? exitPoint(me, homeHere, p => !!agent.protectedAreas?.isProtected({ x: p.x, y: me.y, z: p.z }), { maxDist: s.maxExitWalk, margin: 6 })?.dist ?? null : null,
     landDist: onIce || inWater ? landNear(bot)?.dist ?? null : null,
+    runRoom: runRoomHere(bot, raw),
     canDig: !!agent.canDig && !!agent.getAction?.('bunker'),
     canPlace: agent.settings.canPlace !== false,
     headroom: freeAbove(bot),
@@ -164,6 +166,21 @@ export function readSituation (bot: Bot, agent: Agent, o: SituationOpts = {}): S
     current: o.current,
     allow: { go_home: !!agent.getAction?.('go_home'), shelter: !!agent.getAction?.('shelter'), cover: !!agent.getAction?.('ranged_defense'), ...o.allow }
   }
+}
+
+/** Open ground to run on away from the melee mobs within 16 (null with none). */
+function runRoomHere (bot: Bot, raw: ReturnType<typeof threatsAround>): number | null {
+  const melee = raw.filter(t => !t.ranged && !t.flying && t.dist <= 16)
+  if (!melee.length) return null
+  const me = bot.entity.position
+  const away = { x: me.x - melee.reduce((a, t) => a + t.pos.x, 0) / melee.length, z: me.z - melee.reduce((a, t) => a + t.pos.z, 0) / melee.length }
+  const p = new Vec3(0, 0, 0)
+  return runRoom(me, away, (x, y, z) => {
+    const b = bot.blockAt(p.set(x, y, z))
+    if (!b) return 'solid'
+    if (/water|lava/.test(b.name)) return 'liquid'
+    return b.boundingBox === 'block' ? 'solid' : 'free'
+  })
 }
 
 const cache = new WeakMap<Bot, { at: number, key: string, d: SafetyDecision }>()

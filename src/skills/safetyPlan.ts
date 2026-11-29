@@ -129,6 +129,8 @@ export interface SafetySituation {
   exitDist?: number | null
   /** Walk to dry diggable ground, blocks (on ice or in water). */
   landDist?: number | null
+  /** Open ground to run on away from the melee mobs, blocks (runRoom), up to 24; null: not looked at. */
+  runRoom?: number | null
   canDig: boolean
   canPlace: boolean
   /** Free blocks above its head (pillar). */
@@ -195,6 +197,8 @@ const SPRINT_FOOD = 6
 const BOW_MIN = 5
 /** Share of arrows a shield raised while closing in on a shooter stops. */
 const SHIELD_RAISED = 0.9
+/** Open ground a run needs to shake melee mobs off, blocks. */
+export const FLEE_ROOM = 16
 const FLYERS = new Set(['phantom', 'ghast', 'vex', 'blaze', 'breeze', 'bee'])
 /** Mobs a pillar doesn't keep off: they climb, teleport or reach up. */
 const CLIMBERS = new Set(['spider', 'cave_spider', 'enderman', 'ravager', 'slime', 'magma_cube'])
@@ -338,8 +342,14 @@ function flee (c: Ctx, threats = c.s.threats): Cost {
   }
   // they are still about afterwards: a slow zombie follows, a shooter takes another shot
   damage += close.reduce((a, t) => a + (t.dist <= 8 || shooting(t) ? perHit(t, c) : 0), 0)
+  // cornered (a walled yard, a cliff edge): the melee mobs catch up when the room runs out and keep on
+  const cornered = s.runRoom != null && s.runRoom < FLEE_ROOM
+  if (cornered) {
+    const runFor = s.runRoom! / (sprint ? SPRINT : WALK)
+    for (const t of close) if (!ranged(t)) damage += dps(t, c) * o.landed * Math.max(0, H - arrival(t) - runFor)
+  }
   damage += exposure(c, 'open') * Math.max(0, H - 4)
-  return { damage, extra: s.escorting ? o.escortCost : 0, params: { distance: 20 }, why: `run${sprint ? '' : ' (too hungry to sprint)'}` }
+  return { damage, extra: s.escorting ? o.escortCost : 0, params: { distance: 20 }, why: `run${sprint ? '' : ' (too hungry to sprint)'}${cornered ? ` (only ${Math.round(s.runRoom!)} blocks of room)` : ''}` }
 }
 
 function cover (c: Ctx): Cost {
@@ -591,6 +601,43 @@ export function exitPoint (pos: { x: number, z: number }, toward: { x: number, z
       best = { x: Math.round(pos.x + Math.cos(a) * dist), z: Math.round(pos.z + Math.sin(a) * dist), dist }
       break
     }
+  }
+  return best
+}
+
+/**
+ * How far it can run away from the melee mobs: the longest straight run on open ground (feet and
+ * head free, a floor at most 3 down, no water or lava) in the directions within 90 degrees of
+ * straight away from them, up to `max` blocks. `cell` says what a block is. Pure.
+ */
+export function runRoom (start: { x: number, y: number, z: number }, away: { x: number, z: number }, cell: (x: number, y: number, z: number) => 'free' | 'solid' | 'liquid', max = 24): number {
+  const len = Math.hypot(away.x, away.z)
+  if (len < 1e-6) return max
+  const base = Math.atan2(away.z, away.x)
+  let best = 0
+  for (const deg of [0, 30, -30, 60, -60, 90, -90]) {
+    const a = base + deg * Math.PI / 180
+    const dx = Math.cos(a); const dz = Math.sin(a)
+    let y = Math.floor(start.y)
+    let run = 0
+    for (let d = 1; d <= max; d++) {
+      const x = Math.floor(start.x + dx * d); const z = Math.floor(start.z + dz * d)
+      // a step up, level, or down up to 3
+      let ok = false
+      for (const dy of [0, 1, -1, -2, -3]) {
+        const yy = y + dy
+        if (cell(x, yy, z) !== 'free' || cell(x, yy + 1, z) !== 'free') continue
+        if (dy === 1 && cell(x, y + 2, z) !== 'free') continue
+        const under = cell(x, yy - 1, z)
+        if (under === 'liquid') break
+        if (under !== 'solid') continue
+        y = yy; ok = true; break
+      }
+      if (!ok) break
+      run = d
+    }
+    best = Math.max(best, run)
+    if (best >= max) break
   }
   return best
 }
