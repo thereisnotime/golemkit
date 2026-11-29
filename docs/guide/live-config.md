@@ -11,7 +11,7 @@ immediately, survive restarts, and win over the [profile](/guide/profiles) until
 !config_list                          what can be changed, with current values (* = changed in game)
 !config_get llm.listen                one setting and what it does
 !config_set llm.listen all            change it (owners only)
-!config_set reflexes.retreatBelow 6
+!config_set reflexes.eatBelow 12
 !config_set retry.actions.goto 2
 !config_reset llm.listen              back to the profile value
 !config_reset                         undo every in-game change
@@ -30,8 +30,6 @@ can't change their own.
 | `reflexes.selfDefense` | on/off | fight back when hit (default on; also gates PvP `defend`) |
 | `reflexes.autoEat` | on/off | eat when hungry (default on) |
 | `reflexes.eatBelow` | 0–20 | eat when food drops below this (default 15) |
-| `reflexes.retreatBelow` | 0–20 | back off at or below this health (0 = stand ground; default 8) |
-| `reflexes.waterFightAbove` | 0–20 | don't fight mobs in water below this health (0 = always fight; default 14) |
 | `reflexes.rangedDefense` | on/off | react to mobs shooting at it: shoot back, shield, cover or back off (default on) |
 | `reflexes.air` | on/off | when drowning, stop and get air: swim up, break ice or a roof above, or swim to an opening, then to dry land (default on; [air](/concepts/world#air)) |
 | `reflexes.airBelow` | 0–20 | go for air at or below this much air of 20, 3 earlier at 12 health or less and 6 earlier at 6 or less (default 10) |
@@ -64,7 +62,7 @@ can't change their own.
 | `combat.shield` | on/off | raise a shield against ranged mobs between swings (default on) |
 | `combat.crits` | on/off | jump and hit while falling for critical hits (×1.5), sprint into the first hit for knockback (default on) |
 | `combat.strafe` | on/off | keep spacing and circle melee mobs between swings, step back after a hit (default on) |
-| `combat.disengageToHeal` | on/off | leave a losing fight (the `retreat.*` rule; with `retreat.enabled` off: at 4 health or less with food, back off briefly to eat) and fight on; works with `retreatBelow 0` (default on) |
+| `combat.disengageToHeal` | on/off | leave a losing fight (when the [safety planner](/concepts/world#safety-planner) scores an escape below fighting on; with `retreat.enabled` off: at 4 health or less with food, back off briefly to eat) and fight on (default on) |
 | `combat.autoArmor` | on/off | wear the best armour in the inventory, shield or totem in the offhand (default on) |
 | `combat.maxChase` | 2–64 | stop chasing a mob this many blocks from where the fight started (default 16) |
 | `combat.sprintReset` | on/off | W-tap: sprint into ground hits for knockback when a crit isn't possible or knockback is worth more (default on) |
@@ -74,7 +72,6 @@ can't change their own.
 | `combat.goldenApple` | on/off | eat a golden apple mid-fight at 8 health or less, 12 when surrounded (default on) |
 | `combat.waterClutch` | on/off | water bucket against fall damage and to put out fire, scooped back up (default on) |
 | `combat.endermanGaze` | on/off | never look an enderman in the eyes unless fighting it (default on) |
-| `combat.fightFastMobs` | on/off | at low health keep fighting mobs faster than the bot (vindicators, ravagers, spiders, wolves, piglin brutes, hoglins) instead of backing off at `retreatBelow`; the water back-off (`waterFightAbove`) still applies (default on) |
 | `combat.chokepoints` | on/off | against 3+ melee mobs with half health or more, fight from a 1-wide gap nearby (default on) |
 | `combat.phantoms.enabled` | on/off | phantoms: to bed when they are about or after a long time without a bed, else fight them before the dive (off = only fight back after a hit) |
 | `combat.phantoms.sleep` | on/off | go to bed against phantoms and their spawn timer (default on) |
@@ -100,12 +97,10 @@ can't change their own.
 | `combat.dodge.meleeCooldownMs` | 250–3000 | attack cooldown assumed for melee mobs not in the table (default 1000, 20 ticks) |
 | `combat.dodge.creeperLeapMs` | 0–3000 | longest the creeper leap keeps going; it stops once the fuse is out or the creeper is 7.2 blocks off (default 1500) |
 | `combat.dodge.minGapMs` | 0–2000 | shortest gap between two leaps (default 300) |
-| `combat.eatBeforeFight` | on/off | eat before engaging when food is 6 or less with the mob 5+ blocks off, or hurt with regeneration blocked and it 8+ off (default on) |
+| `combat.eatBeforeFight` | on/off | eat before or during a fight when the safety planner says eating first and then fighting costs less (the mob far enough off for the 1.6 s of eating; default on) |
 | `combat.creeper.enabled` | on/off | the [creeper watch](../concepts/world#creepers): during any action run from (or shield) a lit creeper in blast range, hit or bait one walking up (default on) |
-| `combat.creeper.technique` | auto / hit / bait | hit (sprint-hit and back off), bait (let it start the fuse, stand just out of the blast) or auto: hit with a weapon and health to spare, bait otherwise, never bait near home (default auto) |
+| `combat.creeper.technique` | auto / hit / bait | hit (sprint-hit and back off), bait (let it start the fuse, stand just out of the blast) or auto: the safety planner weighs the blast risk of hitting against baiting and walking it away, never baits near home (default auto) |
 | `combat.creeper.range` | 3–16 | deal with a creeper that is not fusing yet this close (default 6) |
-| `combat.creeper.hitMinHealth` | 0–20 | auto: hit only at this health or more (default 10) |
-| `combat.creeper.minWeaponDamage` | 1–20 | auto: hit only with a weapon doing this much per hit (wooden sword 4, stone 5; default 4) |
 | `combat.creeper.baitDistance` | 6–6.9 | bait: stand this far from the fusing creeper (default 6.4) |
 | `combat.creeper.baseRadius` | 0–128 | never bait this close to home (default 24; 0 = anywhere) |
 | `combat.pvp` | off / defend / revenge / targets / all | [PvP mode](../concepts/world#pvp): `defend` fights back; `revenge` also goes after whoever killed or attacked the bot, an owner or the guarded player; `targets` attacks the target list; `all` every player in range. Never owners, friends or creative players; changes are whispered to the owners (default off) |
@@ -122,38 +117,38 @@ can't change their own.
 | `combat.pvpMinOdds` | 0–10 | gear check: odds needed to start a `targets`/`all` fight (default 0.7; 1 = even) |
 | `combat.pvpTactics` | on/off | the PvP fight loop (axe vs shields, shield timing, spacing, bow, totem and apples, ledges); off = the mob loop (default on) |
 | `combat.huntMinutes` | 1–120 | `hunt_player` gives up after this many minutes (default 10) |
-| `retreat.enabled` | on/off | [leaving fights in time](/concepts/world#leaving-fights): leave when health would not survive the next few hits and escape by a route; off = the old rule, back off to eat at 4 health (default on) |
-| `retreat.hits` | 0.5–10 | look-ahead of the estimate: what every threat in reach lands in this many 1 s attack cycles (default 2) |
-| `retreat.floor` | 0–20 | always leave at or below this health (default 4, 0 = no floor) |
-| `retreat.hysteresis` | 0–20 | once leaving, keep leaving until health is this much above the estimate (default 4) |
-| `retreat.shieldBlocks` | 0–1 | share of hits a shield in the offhand is counted as blocking (default 0.4) |
+| `retreat.enabled` | on/off | leave a fight when the [safety planner](/concepts/world#safety-planner) scores an escape (run, home, shelter) below fighting on, by the route it ranks best; off = the old rule, back off to eat at 4 health (default on) |
 | `retreat.returnAbove` | 1–20 | come back to the fight after escaping only at this health (default 16) |
 | `retreat.healSeconds` | 0–600 | longest wait to heal after an escape (default 60) |
 | `retreat.comeBack` | on/off | after healing, fight the mobs still around: at home after going home, where it left otherwise (default on) |
 | `retreat.maxEscapes` | 0–10 | escapes per `defend` run before it fights where it stands (default 2) |
-| `retreat.routes` | list | escape routes in the order tried: `home`, `pillar`, `sprint`, `bunker`; leave one out to turn it off (default all four in that order) |
-| `retreat.homeRadius` | 0–256 | escape home only when home is this close (default 40) |
 | `retreat.closeDoors` | on/off | shut open wooden doors next to it once home (default on) |
 | `retreat.pillarHeight` | 1–4 | pillar height for the pillar route (default 2: above zombie reach, still able to hit down) |
 | `retreat.sprintDistance` | 6–48 | how far the sprint route runs (default 24) |
-| `retreat.avoidOpen` | on/off | poorly placed for a fight: go home or fight from a chokepoint instead of in the open, unless an owner is in trouble (default on) |
-| `retreat.avoidFactors` | 1–3 | how many of no armour, night and outnumbered make `avoidOpen` apply (default 2; 3 = only all three, a bolder profile) |
-| `retreat.minArmour` | 0–20 | armour points below this count as no armour (default 1) |
-| `retreat.outnumberedAt` | 2–10 | this many melee mobs within 8 blocks count as outnumbered (default 2) |
-| `retreat.avoidRoutes` | list | where `avoidOpen` goes, in order: `home`, `chokepoint` (default both) |
-| `retreat.standGround` | on/off | [stand and fight](../concepts/world#leaving-fights) one or two slow melee mobs (zombies, husks, drowned on land) when the fight leaves `standMargin` health or costs less than running; overrides the estimate, the floor, `retreatBelow`, `avoidOpen` and the underground climb-out (default on) |
-| `retreat.standMobs` | 1–4 | stand against at most this many (default 2) |
-| `retreat.standMargin` | 0–20 | stand when the expected fight leaves this much health (default 3) |
-| `retreat.standLanded` | 0.1–1 | share of a slow mob's swings expected to land while fighting (default 0.5) |
-| `retreat.standTurnHits` | 0–4 | hits a mob within 3 blocks lands as the bot turns to run and before it is clear (default 2) |
-| `retreat.standFists` | on/off | the stand rule applies bare-handed too (default on) |
+| `safety.enabled` | on/off | the [safety planner](/concepts/world#safety-planner) picks what keeps the bot alive: fight, run, cover, shelter, go home, sleep, rest, eat (stay_safe, the reflexes, escape routes, creeper technique); off leaves only the hard rules (default on) |
+| `safety.horizon` | 10–600 | seconds ahead each option is scored over by day (default 60) |
+| `safety.nightHorizon` | 30–900 | at night: until dawn, at most this many seconds (default 300) |
+| `safety.deathWeight` | 0–200 | health points a likely death counts for on top of the damage (default 30) |
+| `safety.minGain` | 0–20 | act only when the best option beats carrying on by this much health (default 1) |
+| `safety.stick` | 0–10 | the option already running counts this much cheaper, against flapping (default 1) |
+| `safety.nightDps` | 0–2 | damage a second out in the open at night or in the dark, no armour, a sword (default 0.25) |
+| `safety.dayDps` | 0–1 | damage a second roaming by day; makes a badly hurt bot rest (default 0.03) |
+| `safety.landed` | 0.1–1 | share of a melee mob's swings that land while the bot fights it (default 0.5) |
+| `safety.turnHits` | 0–4 | hits a mob within 3 blocks lands as the bot turns to run (default 2) |
+| `safety.shieldBlocks` | 0–1 | share of hits a shield in the offhand blocks (default 0.4) |
+| `safety.shelterCost` | 0–30 | cost of digging or walling itself in, health points (default 3) |
+| `safety.escortCost` | 0–40 | cost of leaving the player it guards, health points (default 10) |
+| `safety.baitCost` | 0–40 | cost of baiting a creeper (crater, no gunpowder), health points (default 3) |
+| `safety.maxShelterTries` | 1–10 | failed shelters in a row before it only holds its ground (default 4) |
+| `safety.maxExitWalk` | 0–128 | walk at most this far out of a protected area (spawn) to dig in, blocks (default 56) |
+| `safety.walkFactor` | 1–3 | path length over straight distance for walks home, to land and out of protection (default 1.4) |
 | `mining.safe` | on/off | [safe mining](./progression#safe-mining): readiness before going deeper than `mining.safeDepth`, no caves, torches, climb out when losing underground (default on) |
 | `mining.safeDepth` | 0–64 | blocks below the surface it may dig or go for ore without being ready (default 8) |
 | `mining.needWeapon` | on/off | a sword or axe is part of being ready (default on) |
 | `mining.minFood` | 0–64 | food items needed to be ready (default 3) |
 | `mining.gear` | none / shield_or_armour / armour | gear needed to be ready (default none); with shield_or_armour the first iron ingot becomes a shield |
 | `mining.minArmour` | 0–20 | armour points worn that count as armour (default 1) |
-| `mining.retreatBelow` | 0–20 | underground: abandon the dig and climb out at or below this health; separate from `reflexes.retreatBelow` (default 10, 0 = never) |
+| `mining.retreatBelow` | 0–20 | underground: abandon the dig and climb out at or below this health (default 10, 0 = never) |
 | `mining.retreatHostiles` | 0–20 | underground: climb out when this many hostiles are within `mining.hostileRadius` blocks (default 2, 0 = never) |
 | `mining.hostileRadius` | 2–32 | underground: how close a hostile counts for `mining.retreatHostiles`, in blocks (default 8) |
 | `mining.surfaceHostiles` | on/off | underground: hostiles standing under open sky (the surface over the mine) count for `mining.retreatHostiles` too (default off; one within `mining.hostileClose` counts either way) |

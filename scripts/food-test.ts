@@ -92,7 +92,7 @@ async function run (): Promise<void> {
   await step(bot, 'goto', { x: X + 6, z: Z + 6 })
   await step(bot, 'set_home')
   log(`start: ${state(bot)}`)
-  await step(bot, 'behavior_arm', { name: 'stay_safe', options: { retreatBelow: 6, homeAtNight: true } })
+  await step(bot, 'behavior_arm', { name: 'stay_safe', options: { homeAtNight: true } })
   // the food ladder: search 48 -> 120 -> 250, then keep_fed's own farm fallback (FOOD_FARM_SETUP=true arms farm_setup too)
   await step(bot, 'behavior_arm', { name: 'keep_fed', options: { below: 20, healBelow: 20, until: 20, radius: 48, scout: true, rings: (process.env.FOOD_RINGS ?? '48,120,250').split(',').map(Number) } })
   if (process.env.FOOD_FARM_SETUP === 'true') await step(bot, 'behavior_arm', { name: 'farm_setup', options: { size: 9 } })

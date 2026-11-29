@@ -208,16 +208,18 @@ flowchart TB
 
 ### Reflexes and stay_safe
 
-`reflexes()` reacts to being hit: fight back, retreat at 8 health or less (not from mobs that
-outrun the bot, see `combat.fightFastMobs`; always from a warden), eat when food is carried.
-The reflexes share one priority (60), so a [referee](/concepts/world#reflexes) keeps one from
-taking the body from another mid-move (a reflex holds it at least 1.5 s; climbing out isn't cut
-short by archers). `stay_safe` acts earlier and on what reflexes don't cover: backing off at 10 health
-before the next hit, pillaring up when surrounded (only if it can place blocks and carries
-dirt/cobblestone/planks), leaving water when mobs are near, going home at night. Both use
-the same `retreat`/`flee` actions and the reflex always outranks the behaviour, so they
-never pull the body two ways. `keep_fed` likewise leaves "eat what you carry" to the reflex
-(food < 15) and steps in below 14, or when health is low and food is under 18 (no regen).
+`reflexes()` reacts to being hit and to mobs close by, and eats when food is carried. Whether to
+fight back, get away (the best escape route: home, dig in, wall in, pillar, sprint) or take cover
+is the [safety planner](/concepts/world#safety-planner)'s call, which weighs the damage each
+option is expected to cost against health, gear, the mobs, the night and the ground. The reflexes
+share one priority (60), so a [referee](/concepts/world#reflexes) keeps one from taking the body
+from another mid-move (a reflex holds it at least 1.5 s; climbing out isn't cut short by archers).
+`stay_safe` asks the same planner between fights at behaviour priority (35) and acts on the rest:
+going home or digging in for the night (off ice and out of spawn protection first), sleeping with
+a bed close, resting when badly hurt, cover from shooters, eating before a fight. The reflex
+always outranks the behaviour, so they never pull the body two ways. `keep_fed` likewise leaves
+"eat what you carry" to the reflex (food < 15) and steps in below 14, or when health is low and
+food is under 18 (no regen).
 
 ### Ranged safety
 
@@ -280,24 +282,22 @@ pillagers, witches, blazes, ghasts, drowned with tridents); the details are unde
   `chop_wood_loop`'s `chop_tree`, `find_food` waypoints, keep_fed's food spots and trips and
   `hunt`'s extra reach effort keep out of those zones, so the bot doesn't walk back into the
   patrol once it's quiet. `dangerMemory(agent).isInDanger(pos)` (from `core`) is there for other jobs.
-- `stay_safe` takes cover itself (score 91, above a starving `keep_fed`) when a shooter has a
-  line to the bot and it is at 12 health or less, or outnumbered for its gear score. Turn it off
-  with `ranged: false` (stay_safe) or `rangedDefense: false` (reflexes).
+- `stay_safe` takes cover itself when the safety planner scores cover cheapest (a shooter with a
+  line to it and no melee mob on it; by day it waits for skeletons to burn). Its score rises with
+  what it gains, so a big gain beats a starving `keep_fed`. Turn it off with `ranged: false`
+  (stay_safe) or `rangedDefense: false` (reflexes).
 
-Going home at night has some slack so it doesn't flap at the edge of `homeRange`:
+Going home:
 
 - "Home" is the straight-line distance from the middle of the home block, where only the part
   of the height difference beyond 3 blocks counts, so a floor up, a cellar or the inside of
-  the walls is home. `go_home`
-  returns at once ("already home") when the bot is within its range by that measure.
-- It starts when the bot is farther than `homeRange` and, once on its way, keeps going until
-  it is within go_home's range (4) instead of stopping at `homeRange`. For 3 minutes after
-  getting home it allows `homeRange + 4` before heading back, so a chore at the edge of the
-  base doesn't send it home every few seconds.
-- When `go_home` fails, stay_safe doesn't try again for 60 s (doubling per failure in a row,
-  up to 5 min). Meanwhile an unprepared bot (no armour, weapon or food) stays put: it digs in
-  with `bunker` when it may, otherwise stands guard where it is. A more urgent danger
-  (surrounded, low health, water) still takes over.
+  the walls is home. `go_home` returns at once ("already home") when the bot is within its
+  range by that measure; stay_safe counts the bot home within `homeRange`.
+- The planner scores the walk home against digging in: the longer the walk, the worse the night
+  and the worse the gear, the more digging in wins. Once walking home it counts that option a
+  little cheaper (`safety.stick`), so it doesn't flip to digging in at the edge.
+- When `go_home` fails, stay_safe doesn't offer it again for 60 s (doubling per failure in a
+  row, up to 5 min); meanwhile the planner picks something else (shelter, hold, ...).
 - A path stopped right at the start (the previous action's stop landing on the new path) is
   retried once; if it is stopped again, go_home says so instead of the pathfinder's text.
 
@@ -376,10 +376,10 @@ flowchart TB
   hunger, so it feeds by health only: at 10 or less, within 5 blocks, nothing close, at most
   every 30 s, 1-2 of its best food, never below `keepFood` items for itself. It whispers what it
   tossed. Where the server hides player health it doesn't feed at all.
-- **Night**: while it is armed and the player is online, `stay_safe` doesn't go home or dig in;
-  the reflexes don't [bunker](/concepts/world#phantoms-bunker) away from phantoms unless health is 6 or less. Low health
-  (retreat) and the back-off to eat at 4 health still apply; surrounded (pillar, or back off)
-  only at 12 health or less, because every wave that reaches the player surrounds the bot too.
+- **Night**: while it is armed and the player is online, the safety planner counts nothing for
+  being out at night and charges `safety.escortCost` (10) for every option that leaves the player
+  (running, sheltering, going home, cover), so `stay_safe` doesn't go home or dig in and it fights
+  a crowd at full health; only when a fight looks likely to kill it does getting away win.
 - **Reflexes**: while `protect` holds the body the reflexes don't start `defend` over it (it fights
   what attacks the bot too, ranked after threats to the player); when it isn't running they defend
   the bot as usual. Priority level `behavior` (35) beats `follow_owner`/`guard_owner` and the LLM's
@@ -593,7 +593,7 @@ How to read it:
 - Vindicators: four times the kills, the same deaths. Two axe vindicators kill an unarmoured bot
   in two or three hits whatever it does; the shield absorbs one hit per 5 s and it no longer
   turns its back to run at low health (that was how most of the "before" deaths happened). The
-  vindicator row is from a rerun with `combat.fightFastMobs`; the run before it (shield only) had
+  vindicator row is from a rerun with the (since removed) `combat.fightFastMobs`; the run before it (shield only) had
   2 kills and 15 deaths.
 - Zombies: fewer kills per minute, about the same damage per kill. In the "after" runs the two
   zombies died one at a time, so they came back one at a time (the refill is per kill) and the bot
@@ -793,8 +793,7 @@ flowchart TB
   an empty ring either.
   **Starving at night** (food 6 or less): its own farm, a food chest, a remembered spot within
   twice `riskyRingsFrom` (96 blocks) and the near ring are worth the dark; wider rings are not
-  started at all at that food level (the floor above). Between ladder runs a starving bot holds the body (score 45: above `chop_wood_loop` and
-  stay_safe's hold after a failed trip, below stay_safe's night trip home), walks home by day when
+  started at all at that food level (the floor above). Between ladder runs a starving bot holds the body (score 45: above `chop_wood_loop`), walks home by day when
   it is more than 16 blocks out, and otherwise waits there, so chores and stay_safe don't take
   turns while it starves.
 - **3b · trip to a known food place** (`trips`, on by default): before the far rings, and when
@@ -879,7 +878,7 @@ flowchart TB
   keeps the herd up so hunting with `keepBreeders` doesn't wipe it out. Each chore then
   rests a few minutes (longer after a failure).
 - **Danger:** far trips stop on the same signals `stay_safe` acts on: shooters calling for
-  cover (`stay_safe`'s `ranged` danger), 3 or more hostiles within 6 blocks, mobs near while
+  cover (the safety planner would take cover), 3 or more hostiles within 6 blocks, mobs near while
   at 8 health or less, or standing in a remembered danger zone. `find_food` drops waypoints
   in a danger zone or whose way out from home passes through one. The zones are the ones the
   [ranged reflex](#ranged-safety) remembers, read from the agent's core danger memory
@@ -904,7 +903,7 @@ flowchart TB
   never villagers, never in protected areas, nothing inside fences except on its own farm).
 - **Night and reflexes:** far trips (searching, known spots, its farm out of range, starting a
   farm, seed walks) only happen by day unless `scoutAtNight`; planting and picking in range is
-  fine at night. `stay_safe` (night score 48, below keep_fed's 55+) takes the bot home. Eating
+  fine at night. `stay_safe` takes the bot home or digs it in, by what the safety planner scores cheaper. Eating
   what it carries stays with the reflexes, which always outrank behaviours.
 - **Memory of spots:** sightings are stored with a timestamp (`agent.storage` key `foodSpots`)
   and as places `food:animals`, `food:village_farm` and `food:water`, plus a `food_spot`
@@ -1578,21 +1577,18 @@ behaviour also accepts `priority: idle | npc | behavior`.
 
 ### `stay_safe`
 
-*safety · priority behavior (35) · uses `retreat`, `flee`, `pillar`, `goto`, `go_home`, `bunker`, `ranged_defense` when present*
+*safety · priority behavior (35) · uses `defend`, `retreat`, `flee`, `shelter`, `go_home`, `sleep`, `eat`, `ranged_defense`, `creeper` when present*
 
-Keeps the bot alive: backs away from mobs at low health, pillars up when surrounded (if it can place blocks), takes cover from skeletons, pillagers and other shooters when hurt or outnumbered (and eats behind cover), gets out of water when mobs are around, heads home at night if a home is set (sooner when it has no armour, weapon or food), and without a home digs in for the night when it is unprepared. Arm it on any bot that roams.
+Keeps the bot alive with the safety planner: weighs fighting, running, cover from shooters, sheltering (dig in, wall in, pillar up; off ice and out of spawn protection first), going home, sleeping, resting and eating by the damage each is expected to cost, against its health, gear, the mobs around and the night, and does the cheapest. Arm it on any bot that roams.
 
 | option | type | default | description |
 |---|---|---|---|
-| `retreatBelow` | number (0..20) | `10` | back off from nearby mobs at or below this health; 0 = never (reflexes retreat at 8 when hit) |
-| `mobRadius` | number (4..24) | `10` | mobs this close count as a threat |
-| `surroundedBy` | integer (2..10) | `3` | this many hostiles within 6 blocks means surrounded |
-| `pillar` | boolean | `true` | when surrounded, pillar up out of reach (needs blocks and block placing) |
-| `avoidWater` | boolean | `true` | get out of water when hostiles are near and health is below 16 |
-| `homeAtNight` | boolean | `true` | go home at night if a home is set |
-| `homeRange` | number (2..64) | `8` | how close to home counts as home at night |
-| `shelterUnprepared` | boolean | `true` | at night without armour, a weapon or food and no home: dig in (bunker) until morning |
-| `ranged` | boolean | `true` | take cover (or back out of range) from skeletons, pillagers and other shooters when hurt or outnumbered, and eat behind cover |
+| `homeRange` | number (2..64) | `8` | how close to home counts as home |
+| `homeAtNight` | boolean | `true` | going home is one of the options (when a home is set) |
+| `shelter` | boolean | `true` | sheltering is one of the options: dig in, wall itself in or pillar up (needs digging or block placing) |
+| `ranged` | boolean | `true` | taking cover from shooters is one of the options |
+| `sleep` | boolean | `true` | sleeping in a bed close by at night is one of the options |
+| `fight` | boolean | `true` | fighting is one of the options (off: it leaves fights to the reflexes) |
 
 ### `avoid_mobs`
 
@@ -2050,7 +2046,7 @@ behaviorsBrain({ registry: new BehaviorRegistry([...defaultBehaviors(), fishAtDa
 - `hook(options)` returns a per-tick hook instead (that's how `greet_players` works).
 - `prepare(options, { agent, player })` fills context-dependent options when armed from an
   action, e.g. `guard_area` takes the bot's position as the centre.
-- Keep decisions pure where you can (`nextFoodStep`, `assessDanger`) and unit-test them
+- Keep decisions pure where you can (`nextFoodStep`, `safetyPlan`) and unit-test them
   with a fake world; see `test/behaviors.test.ts`.
 - With a custom registry, the CLI still validates a profile's `behaviors:` against the
   built-in library, so extend it rather than replacing it.

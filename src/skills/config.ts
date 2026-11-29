@@ -37,7 +37,7 @@ const configGet = defineAction({
 
 const configSet = defineAction({
   name: 'config_set',
-  description: 'Change a setting live (owners only), e.g. config_set llm.listen all, config_set reflexes.retreatBelow 6. Persists until config_reset.',
+  description: 'Change a setting live (owners only), e.g. config_set llm.listen all, config_set reflexes.eatBelow 12. Persists until config_reset.',
   params: z.object({ key: z.string(), value: z.string().describe('new value; lists comma separated') }),
   exclusive: false,
   run (ctx, { key, value }) {

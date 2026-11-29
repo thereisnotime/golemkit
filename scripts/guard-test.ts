@@ -31,7 +31,7 @@ const pause = (ms: number) => new Promise(r => setTimeout(r, ms))
 const botVariant = defineVariant({
   name: 'guard-test',
   skills: [...standardSkills(), navigation(), ...extendedSkills()],
-  brains: [reflexes(), behaviorsBrain({ defaults: { stay_safe: { shelterUnprepared: false } }, autoHome: false })]
+  brains: [reflexes(), behaviorsBrain({ defaults: { stay_safe: { shelter: false } }, autoHome: false })]
 })
 const testerVariant = defineVariant({
   name: 'guard-tester',

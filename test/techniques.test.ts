@@ -169,7 +169,7 @@ test('pvp: off by default, defend only against attackers, never owners or friend
 })
 
 test('combat toggles parse', () => {
-  for (const k of ['sprintReset', 'sweep', 'shieldMelee', 'totem', 'goldenApple', 'waterClutch', 'endermanGaze', 'chokepoints', 'fightFastMobs']) {
+  for (const k of ['sprintReset', 'sweep', 'shieldMelee', 'totem', 'goldenApple', 'waterClutch', 'endermanGaze', 'chokepoints']) {
     const d = findToggle(`combat.${k}`)
     assert.ok(d, k)
     assert.deepEqual(parseToggleValue(d!, 'off'), { ok: true, value: false })
@@ -183,26 +183,6 @@ test('no mob counts as shielded; weapon damage lookup', () => {
   assert.equal(SHIELDED.has('vindicator'), false)
   assert.equal(meleeDamage('iron_sword'), 6)
   assert.equal(meleeDamage(null), 1)
-})
-
-test('no running from mobs that outrun the bot', async () => {
-  const { retreatPointless } = await import('../src/skills/techniques.ts')
-  assert.equal(retreatPointless({ enabled: true, mob: 'vindicator' }), true)
-  assert.equal(retreatPointless({ enabled: true, mob: 'zombie' }), false)
-  assert.equal(retreatPointless({ enabled: false, mob: 'vindicator' }), false)
-})
-
-test('fightFastMobs only drops the low-health back-off, not the water one', async () => {
-  const { retreatReason } = await import('../src/skills/techniques.ts')
-  const s = { health: 7, retreatBelow: 8, waterFightAbove: 14, flying: false, fast: false, mobInWater: false }
-  assert.equal(retreatReason(s), 'low')
-  assert.equal(retreatReason({ ...s, fast: true }), null, 'vindicator at 7 health: fight')
-  assert.equal(retreatReason({ ...s, fast: true, mobInWater: true }), 'water', 'fast mob in water: still back off')
-  assert.equal(retreatReason({ ...s, health: 12, mobInWater: true }), 'water')
-  assert.equal(retreatReason({ ...s, health: 12, mobInWater: true, fast: true }), 'water')
-  assert.equal(retreatReason({ ...s, health: 14, mobInWater: true }), null)
-  assert.equal(retreatReason({ ...s, flying: true, mobInWater: true }), null, 'flyers: never')
-  assert.equal(retreatReason({ ...s, health: 0 }), null)
 })
 
 test('burning reads the shared flags bit the totem check uses', async () => {

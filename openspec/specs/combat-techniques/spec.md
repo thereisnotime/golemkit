@@ -181,17 +181,6 @@ Bots SHALL never fight a player while `combat.pvp` is `off` (the default). With 
 - **WHEN** the bodyguard is armed for Alice and a player hits Alice, with `combat.pvp` `defend`
 - **THEN** the bot fights that player until they stop or run
 
-### Requirement: No running from faster mobs
-With `combat.fightFastMobs` on, the low-health back-off (`reflexes.retreatBelow`) SHALL NOT apply to mobs that outrun the bot (vindicators, ravagers, spiders, cave spiders, wolves, piglin brutes, hoglins, zoglins); the bot keeps fighting them. The water back-off (`reflexes.waterFightAbove`, from a mob standing in water) SHALL still apply to them.
-
-#### Scenario: Vindicator at 7 health
-- **WHEN** the bot is at 7 health with `retreatBelow` 8 and a vindicator hits it
-- **THEN** it fights the vindicator instead of turning to run
-
-#### Scenario: Fast mob in water
-- **WHEN** the bot is at 12 health with `waterFightAbove` 14 and a spider standing in water hits it
-- **THEN** it backs off as from any mob in water
-
 ### Requirement: Never fight the warden
 The bot SHALL NOT attack a warden, and SHALL back off when one hurts it.
 
@@ -254,61 +243,12 @@ Each fight result SHALL carry `dodges` (leaps of every kind) and `arrowsDodged` 
 - **WHEN** guard-bench runs `--duel zombie,skeleton --dodge on,off`
 - **THEN** each duel runs once with the dodge layer and once without, and each result line carries the setting, dodges, arrows dodged and projectile hits
 
-### Requirement: Risk-based retreat
-With `settings.retreat.enabled` (default on) and `combat.disengageToHeal` on, the fight loop SHALL estimate the damage the hostiles around will do over the next `retreat.hits` (default 2) attack cycles of 1 s: per mob its damage per hit and cooldown from a table (Normal values, scaled for easy and hard, hard cooldowns where they differ), hitting first when it reaches 2 blocks (melee, at its walking speed) or at once with a line of sight within 16 blocks (shooters), reduced by the bot's armour points, toughness and protection (the vanilla formula) and by `retreat.shieldBlocks` (default 0.4) with a shield in the offhand. Creepers SHALL NOT count. It SHALL leave the fight when health is at or below that estimate, or at or below `retreat.floor` (default 4), and once leaving SHALL keep leaving until health is `retreat.hysteresis` (default 4) above the estimate. With `retreat.enabled` off the old rule SHALL apply (back off to eat at 4 health or less when that heals). The reflexes SHALL start `defend` when the rule says leave and a hostile is within 6 blocks. The rule SHALL be pure (incomingDamage, retreatDecision in `src/skills/retreatPlan.ts`).
-
-#### Scenario: Two zombies, no armour
-- **WHEN** two zombies are next to an unarmoured bot at 12 health on Normal
-- **THEN** it leaves the fight (about 12 damage in 2 s)
-
-#### Scenario: One zombie
-- **WHEN** one zombie is next to the same bot at 7 health
-- **THEN** it keeps fighting, and leaves at 6
-
-#### Scenario: Iron armour
-- **WHEN** two zombies are next to a bot in full iron armour at 8 health
-- **THEN** it keeps fighting (about 5.5 damage in 2 s)
-
-#### Scenario: Hysteresis
-- **WHEN** the bot left a fight against one zombie and is at 9 health with the zombie still close
-- **THEN** it keeps leaving until it is above 10
-
-### Requirement: Escape routes
-When it leaves a fight, `defend` SHALL try the escape routes in the order of `retreat.routes` (default home, pillar, sprint, bunker; a route left out is off), skipping those whose pure check refuses: home when there is no home in this dimension, it is further than `retreat.homeRadius` (default 40), the way home runs through the mobs (home within 60 degrees of a mob that is nearer than home) or a mob that outruns the bot is close; pillar without `retreat.pillarHeight` (default 2) filler blocks, placing, room above, in water or a protected area, or with an archer, spider, enderman, slime or flyer close; bunker without digging, in water, a protected area, under a roof or with nothing to seal with; sprint with a mob that outruns the bot. The sprint route SHALL steer the bot directly (forward and sprint away from the melee mobs' centre, turning up to 90 degrees around unsafe steps, jumping when stuck) until the nearest melee mob is `retreat.sprintDistance` (default 24) blocks off, and SHALL count 12 blocks ahead as an escape. With a melee mob within 3 blocks the pillar and bunker routes SHALL sprint off a few blocks first. `ranged_defense` SHALL take the escape routes instead of hiding when the leave rule fires (or a fight ends this way) with a melee mob within 4 blocks, and the reflexes SHALL NOT start another action while an escape runs. After going home it SHALL shut open wooden doors within 4 blocks it is not standing in (`retreat.closeDoors`). On the pillar it SHALL hit what comes into reach without strafing and eat. At most `retreat.maxEscapes` (default 2) escapes SHALL run per defend run; after that, or when no route works, it SHALL back off to eat and fight where it stands.
-
-#### Scenario: Zombies and blocks
-- **WHEN** an unarmoured bot with cobblestone and no home nearby leaves a fight with two zombies
-- **THEN** it pillars 2 blocks and fights them from the top
-
-#### Scenario: A skeleton among them
-- **WHEN** a skeleton with a line of sight is among the mobs
-- **THEN** it does not pillar and digs a bunker or sprints away instead
-
-#### Scenario: Vindicator
-- **WHEN** a vindicator is the threat
-- **THEN** it neither runs home nor sprints, and pillars or bunkers if it can
-
 ### Requirement: Recover and come back
 After an escape the bot SHALL eat when hungry and carrying food, and wait until health reaches `retreat.returnAbove` (default 16), at most `retreat.healSeconds` (default 60), fighting a mob that comes within reach. With `retreat.comeBack` on and healthy again, `defend` SHALL fight the mobs still around: around home after going home (the fight's anchor moves there), where it left after the other routes.
 
 #### Scenario: Healed at home
 - **WHEN** the bot ran home at 6 health, ate to 16, and a zombie stands by its door
 - **THEN** it fights the zombie, and does not walk back to where the fight started
-
-### Requirement: No open fight when poorly placed
-With `retreat.avoidOpen` on (default), before `defend` takes on its first mob it SHALL count no armour (under `retreat.minArmour` points), night, and `retreat.outnumberedAt` (default 2) or more melee mobs within 8 blocks; with `retreat.avoidFactors` (default 2) of them it SHALL go home (when the home route's check passes) or fight from a 1-wide chokepoint within 6 blocks (`retreat.avoidRoutes`, in order), and fight where it stands only when neither works. It SHALL fight regardless when an owner within 16 blocks has a hostile within 6 of them, or when every close melee mob outruns it.
-
-#### Scenario: No armour at night
-- **WHEN** a zombie comes at an unarmoured bot at night 20 blocks from home with nothing in between
-- **THEN** it goes home instead of fighting in the field
-
-#### Scenario: Bolder profile
-- **WHEN** the same happens with `retreat.avoidFactors: 3`
-- **THEN** it fights
-
-#### Scenario: Owner in trouble
-- **WHEN** the owner stands 5 blocks off with a zombie on them
-- **THEN** it fights
 
 ### Requirement: Retreat is reported
 Every escape SHALL be logged with why it left, the routes it could use and why the others were skipped, and where it went; the same line SHALL be in the `defend` result and SHALL be the status `event` (`just status`).
@@ -335,32 +275,6 @@ A mob a defend run leaves for a chase refusal (down a drop, in liquid, in a dark
 - **WHEN** defend left a creeper 6 blocks away because it is down a drop
 - **THEN** the proactive reflex does not start defend on it again within the next minute
 
-### Requirement: Stand against one or two slow melee mobs
-With `retreat.standGround` on, when every hostile within 8 blocks is a slow melee mob (zombie, zombie villager, husk, drowned on land; not a baby) and there are at most `retreat.standMobs` of them, the bot SHALL estimate the damage of killing them in turn with its best carried weapon (bare hands with `retreat.standFists`) and the damage of running (hits as it turns in reach, more when it is too hungry to sprint or cornered), and SHALL fight when the fight leaves at least `retreat.standMargin` health or costs no more than running. Standing SHALL override the risk-based retreat and its floor, `reflexes.retreatBelow`, `retreat.avoidOpen`, the underground climb-out and the ranged reflex's cover.
-
-#### Scenario: Zombie villager at 5 health, starving
-- **WHEN** the bot has 5 health, food 0, no armour and a stone sword, and a zombie villager is in reach
-- **THEN** it fights the zombie villager instead of leaving the fight
-
-#### Scenario: Two zombies at 11 health
-- **WHEN** the bot has 11 health, full food and a stone sword, and two zombies are in reach
-- **THEN** it fights them instead of pillaring or sprinting away
-
-#### Scenario: Two zombies bare-handed
-- **WHEN** the bot has 12 health and no weapon, and two zombies are in reach
-- **THEN** the stand rule does not hold it and the retreat rules decide
-
-#### Scenario: A skeleton in sight as well
-- **WHEN** a zombie is in reach and a skeleton with a line of sight is within 8 blocks
-- **THEN** the stand rule has no opinion
-
-### Requirement: No sprint escape when too hungry to sprint
-The sprint escape route SHALL be refused when food is 6 or less and a melee mob is within 3 blocks.
-
-#### Scenario: Food 0
-- **WHEN** the bot leaves a fight at food 0 with a zombie villager 1.5 blocks away
-- **THEN** sprint is skipped with "too hungry to sprint"
-
 ### Requirement: Creeper watch during any action
 With `combat.creeper.enabled` on, the reflexes SHALL check the nearest creeper every 250 ms whatever action runs, except a fight (defend, attack, protect) that is not running an escape route. A lit creeper within 6 blocks SHALL be run from until 7 blocks away, the fuse is out or it exploded, or faced behind a shield when the rest of the fuse is too short to get away and a shield is available. A creeper that is not lit within `combat.creeper.range` SHALL be hit (defend), baited or led away according to `combat.creeper.technique`. A lit creeper in blast range, or one within 3.5 blocks, SHALL take the body from any reflex but `water_bucket`, including climb_out and retreat. A creeper 2 or more blocks below a bot climbing out SHALL be ignored.
 
@@ -371,24 +285,6 @@ With `combat.creeper.enabled` on, the reflexes SHALL check the nearest creeper e
 #### Scenario: Lit fuse while mining
 - **WHEN** a creeper's fuse lights 4 blocks away while the bot mines
 - **THEN** the bot runs until it is 7 blocks off or the creeper has exploded
-
-### Requirement: Creeper technique
-`combat.creeper.technique` SHALL choose how a creeper that is not lit is handled: `hit` (sprint hits with knockback, backing off from a swell), `bait` (close in until the fuse starts, then stand at `combat.creeper.baitDistance`, past the 6-block blast and inside the 7 blocks where the fuse stops), or `auto`: hit with a weapon of at least `combat.creeper.minWeaponDamage` and health of at least `combat.creeper.hitMinHealth`, bait otherwise. Within `combat.creeper.baseRadius` of home it SHALL never bait: it hits with any weapon, or bare-handed keeps the creeper 7+ blocks away.
-
-#### Scenario: Bare hands away from home
-- **WHEN** a creeper walks up to a bot with no weapon 100 blocks from home
-- **THEN** the bot baits it and the creeper explodes more than 6 blocks from it
-
-#### Scenario: Bare hands at home
-- **WHEN** the same happens 10 blocks from home
-- **THEN** the bot does not bait it and keeps it 7 or more blocks away
-
-### Requirement: Eat before a fight
-With `combat.eatBeforeFight` on, `defend` SHALL eat before engaging when it has food and food is 6 or less with the nearest mob 5+ blocks away, or health is below 20 and food below 18 with the nearest mob 8+ blocks away. In a lull inside a fight it SHALL eat at food 6 or less even at full health.
-
-#### Scenario: Starving with a zombie 6 blocks off
-- **WHEN** defend starts at food 4 with bread in the inventory and the zombie 6 blocks away
-- **THEN** it eats the bread before fighting
 
 ### Requirement: Hazard blocks
 Powder snow (unless leather boots are worn), lava, fire, magma, campfires, cactus, berry bushes, wither roses and cobwebs SHALL be hazards: the pathfinder SHALL add a large cost to a step into, onto or under one, `pillar` and the pillar and bunker escape routes SHALL refuse to start in or on one (always in powder snow, where a block can't be placed), and when the bot has been in one (feet or head) for a second the reflexes SHALL run `leave_hazard` to the nearest safe standable cell within 4 blocks, taking the body from any reflex but water_bucket and air.

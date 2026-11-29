@@ -29,7 +29,7 @@ const pause = (ms: number) => new Promise(r => setTimeout(r, ms))
 const variant = defineVariant({
   name: 'fight-test',
   skills: [...standardSkills(), navigation(), ...extendedSkills()],
-  brains: [reflexes({ retreatBelow: 0, waterFightAbove: 0 })]
+  brains: [reflexes()]
 })
 
 async function connect (agent: Agent): Promise<void> {

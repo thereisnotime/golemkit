@@ -96,10 +96,10 @@ test('arm, configure, disarm and reset', () => {
 test('config is the base and runtime changes persist across restarts', () => {
   const reg = defaultBehaviorRegistry()
   const backing = memStore()
-  const config = validateBehaviorConfig(mergeConfigs({ keep_fed: true, stay_safe: true }, { stay_safe: { retreatBelow: 12 } }), reg)
+  const config = validateBehaviorConfig(mergeConfigs({ keep_fed: true, stay_safe: true }, { stay_safe: { homeRange: 12 } }), reg)
   const a = new ArmedStore(reg, backing, config)
   assert.deepEqual(a.armed().map(e => e.name), ['stay_safe', 'keep_fed'])
-  assert.equal(a.options('stay_safe').retreatBelow, 12)
+  assert.equal(a.options('stay_safe').homeRange, 12)
   a.disarm('keep_fed', 'player:Robin')
   a.arm('follow_owner', { distance: 4 }, 'brain:llm')
 
@@ -131,8 +131,8 @@ behaviors:
   assert.equal(v.keep_fed?.options.below, 10)
   assert.equal(v.wander?.enabled, false)
   assert.equal(v.wander?.options.radius, 4)
-  assert.throws(() => validateBehaviorConfig({ keep_food: true, stay_safe: { retreatBelow: 'x' } }, reg, 'pax.yaml: behaviors'),
-    (e: Error) => /pax\.yaml: behaviors/.test(e.message) && /keep_food/.test(e.message) && /retreatBelow/.test(e.message))
+  assert.throws(() => validateBehaviorConfig({ keep_food: true, stay_safe: { homeRange: 'x' } }, reg, 'pax.yaml: behaviors'),
+    (e: Error) => /pax\.yaml: behaviors/.test(e.message) && /keep_food/.test(e.message) && /homeRange/.test(e.message))
   assert.throws(() => validateBehaviorConfig({ keep_fed: 'yes' }, reg), /expected true, false or an options map/)
   assert.throws(() => parseProfile('variant: x\nbehaviors: [keep_fed]\n'), /behaviors/)
 })

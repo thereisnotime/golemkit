@@ -3,7 +3,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { hazardOf, hazardStepCost, pillarRefusal, inHazard, HAZARD_STEP_COST } from '../src/skills/hazardPlan.ts'
-import { planEscape, ESCAPE_ROUTES, RETREAT_DEFAULTS, type EscapeInput } from '../src/skills/retreatPlan.ts'
+import { safetyPlan } from '../src/skills/safetyPlan.ts'
 
 test('hazards: powder snow unless leather boots, fire unless fire resistance, lava always', () => {
   assert.match(hazardOf('powder_snow')!, /powder snow/)
@@ -35,13 +35,11 @@ test('no pillar in powder snow (a block cannot go there), even with leather boot
   assert.equal(inHazard({ feet: 'air', head: 'air' }), null)
 })
 
-test('the escape routes skip pillar and bunker in powder snow', () => {
-  const input: EscapeInput = {
-    home: null, canPlace: true, blocks: 16, headroom: 4, protectedHere: false, canDig: true, sealable: true, roofed: false, inWater: false,
-    threats: [{ name: 'zombie', ranged: false, flying: false, dist: 2 }], hazardHere: 'standing in powder snow', settings: RETREAT_DEFAULTS
-  }
-  const p = planEscape(input, ['pillar', 'bunker', 'sprint'], ESCAPE_ROUTES)
-  assert.deepEqual(p.usable, ['sprint'])
-  assert.deepEqual(p.skipped.map(x => x.why), ['standing in powder snow', 'standing in powder snow'])
+test('the safety planner shelters nowhere in powder snow', () => {
+  const d = safetyPlan({
+    health: 8, food: 20, defence: { points: 0, toughness: 0 }, weapon: { name: null, damage: 1, cooldownMs: 250 }, hasFood: false, blocks: 16, night: false, home: null,
+    threats: [{ name: 'zombie', dist: 2 }], canDig: true, canPlace: true, diggable: true, hazard: 'standing in powder snow'
+  })
+  assert.deepEqual(d.refused.find(r => r.option === 'shelter'), { option: 'shelter', why: 'standing in powder snow' })
 })
 

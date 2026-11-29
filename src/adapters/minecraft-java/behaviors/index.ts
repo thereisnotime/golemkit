@@ -18,7 +18,7 @@ import { checkStorage, stashPrecious } from './storage.ts'
 import { startOverBehavior } from './startOver.ts'
 
 export { keepFed, nextFoodStep, isHungry, senseFood, COOKED, type FoodStep, type FoodWorld, type FoodStepOptions } from './keepFed.ts'
-export { staySafe, avoidMobs, assessDanger } from './safety.ts'
+export { staySafe, avoidMobs, safetyScore } from './safety.ts'
 export { bodyguard } from './bodyguard.ts'
 export { followOwner, guardOwner, greetPlayersBehavior, idleLook } from './social.ts'
 export { sleepAtNightBehavior, returnHome, wanderBehavior, guardArea } from './routine.ts'

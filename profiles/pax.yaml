@@ -51,15 +51,12 @@ askHelp: { enabled: true, failures: 3, minutes: 10, maxPerHour: 3 }
 building: library             # library | creative | ask: reuse a saved blueprint, design one, or let ${MC_OWNER:-Robin} pick
 retry:
   actions: { goto: 1, chop_tree: 1 }
-reflexes:
-  retreatBelow: 0             # stand its ground: always fight back, never back off
-  waterFightAbove: 0
 settings:
   # Safe mining (docs/guide/progression.md#safe-mining). Pax died at y 10 with stone tools, no
   # armour and no torches after upgrade_tools walked it into a cave for iron. Now it only goes
   # deeper than 8 blocks with a weapon, 4+ food and a shield or armour (the first iron ingot from
   # surface ore becomes a shield), and underground it climbs out at 12 health or with 2 hostiles
-  # close, whatever reflexes.retreatBelow says.
+  # close, unless the safety planner would fight the mobs on it there.
   mining: { gear: shield_or_armour, minFood: 4, retreatBelow: 12, retreatHostiles: 2 }
   # Pantry in the room by home (placed by the owner's OK on 2026-11-23): keep_fed walks over and
   # looks inside when it has no food, so it works after a restart too.
@@ -108,8 +105,7 @@ behaviors:
                               # still be had (no lava/void/other dimension, close enough) and the spot is safe for its gear,
                               # then armour back on, home, and "got back 23 of 31 items: ..." to ${MC_OWNER:-Robin}
   farm_setup: { tendRange: 128 }   # starts its own wheat farm near home (or where it is), tends it, bakes bread, breeds animals
-  stay_safe: { retreatBelow: 0, avoidWater: false }   # stands its ground like the reflexes above;
-                                                      # still pillars up when surrounded, goes home at night
+  stay_safe: {}               # the safety planner: fight, run, cover, shelter, home, sleep, rest by expected damage (settings.safety)
   follow_owner: { player: "${MC_OWNER:-Robin}", distance: 3 }   # stay with ${MC_OWNER:-Robin} when there is nothing else to do
   bodyguard: { enabled: false, player: "${MC_OWNER:-Robin}" }   # off until ${MC_OWNER:-Robin} says "guard me" (!behavior_arm bodyguard / !behavior_disarm bodyguard);
                                                  # then stays by ${MC_OWNER:-Robin}, kills what threatens them, warns, feeds, stays out at night

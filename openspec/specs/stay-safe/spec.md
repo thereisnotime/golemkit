@@ -16,24 +16,6 @@ The bot SHALL count as home when its distance to the middle of the home block, c
 - **WHEN** the bot stands 7 blocks below and 6 blocks beside home with homeRange 8
 - **THEN** stay_safe does not send it home
 
-### Requirement: Night hysteresis
-stay_safe SHALL start heading home at night when the bot is farther than homeRange, SHALL keep going until it is within go_home's range (homeRange, at most 4), and for 3 minutes after arriving SHALL only head home again beyond homeRange + 4.
-
-#### Scenario: Walking back
-- **WHEN** stay_safe is taking the bot home and it is 6 blocks out with homeRange 8
-- **THEN** stay_safe still applies
-
-#### Scenario: Chore after arriving
-- **WHEN** the bot got home a minute ago and a chore takes it 9 blocks out
-- **THEN** stay_safe does not send it home
-
-### Requirement: go_home back-off
-After a failed go_home, stay_safe SHALL not try go_home again for 60 s, doubling per failure in a row up to 5 minutes; meanwhile an unprepared bot SHALL shelter (bunker, where allowed) or stand guard in place, and more urgent dangers SHALL still apply.
-
-#### Scenario: Unreachable home
-- **WHEN** go_home fails at night
-- **THEN** stay_safe holds position for 60 s before trying again
-
 ### Requirement: Stale path stop retried once
 A path stopped within the first 1.5 s SHALL be started once more; a second stop SHALL be reported as the path being stopped repeatedly.
 
@@ -56,7 +38,7 @@ When a find_food leg fails because the bot kept running out of air under water, 
 - **THEN** the bot heads to the nearest dry spot and find_food reports that reason
 
 ### Requirement: Ranged threats
-Every bot with reflexes or stay_safe SHALL notice mobs that shoot at it (skeletons, strays, bogged, pillagers, witches, blazes, ghasts, drowned holding a trident) within 24 blocks with a line of sight, projectiles on course for it (arrows, bolts, potions, tridents, fireballs) and hits from range, and SHALL answer by health and gear: shoot back with a bow or crossbow and arrows, raise a shield and close in, charge a lone shooter when healthy and armed, or take cover behind a block (a spot with a solid block between it and every shooter) and back out of range when there is none. At 8 health or less, or against 3 or more shooters (or a pillager patrol of 3+) with a gear score below what that many need (see Graded gear), it SHALL take cover or back off instead of fighting, and SHALL eat only out of the shooters' sight. The reflex SHALL preempt whatever job runs (find_food, find_target, chop_wood_loop), and stay_safe SHALL score cover above keep_fed when hurt (12 or less) or outnumbered.
+Every bot with reflexes SHALL notice mobs that shoot at it (skeletons, strays, bogged, pillagers, witches, blazes, ghasts, drowned holding a trident) within 24 blocks with a line of sight, projectiles on course for it and hits from range, and ranged_defense SHALL answer by health and gear: shoot back with a bow or crossbow and arrows, raise a shield and close in, charge a lone shooter when healthy and armed, or take cover behind a block and back out of range when there is none, eating only out of the shooters' sight. The reflex SHALL preempt whatever job runs. stay_safe and the reflexes SHALL start it with cover when the safety planner picks cover.
 
 #### Scenario: Starving bot shot by a pillager while scouting
 - **WHEN** a bot at food 0 walks on a find_food leg and a pillager with a line to it hits it with a bolt
@@ -83,7 +65,7 @@ Every bot with reflexes or stay_safe SHALL notice mobs that shoot at it (skeleto
 - **THEN** stay_safe leaves archers to protect
 
 ### Requirement: Graded gear
-The fight-or-hide decision against 3 or more shooters (or a patrol of 3+) SHALL use a gear score from 0 to 100 made of armour points (up to 35), a shield (20), the best melee weapon's damage (up to 15), a bow or crossbow with arrows (up to 15, nothing without arrows) and health (up to 15). The bot SHALL fight when the score reaches 65 for 3 shooters plus 5 for each one more, and hide otherwise; stay_safe's ranged danger SHALL use the same score.
+The fight-or-hide decision against 3 or more shooters (or a patrol of 3+) SHALL use a gear score from 0 to 100 made of armour points (up to 35), a shield (20), the best melee weapon's damage (up to 15), a bow or crossbow with arrows (up to 15, nothing without arrows) and health (up to 15). The bot SHALL fight when the score reaches 65 for 3 shooters plus 5 for each one more, and hide otherwise.
 
 #### Scenario: Iron and a shield against four
 - **WHEN** four pillagers have a line to a bot at full health with iron armour, a shield and an iron sword

@@ -2,7 +2,8 @@
 // any action (death 3 on 2026-11-29: blown up while climbing out of a cave), and baiting steps.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { blastDamage, creeperTechnique, creeperWatch, baitStep, creeperSettings, CREEPER_DEFAULTS, CreeperSchema, type CreeperWatchInput } from '../src/skills/creeperPlan.ts'
+import { blastDamage, creeperHow, creeperWatch, baitStep, creeperSettings, CREEPER_DEFAULTS, CreeperSchema, type CreeperWatchInput } from '../src/skills/creeperPlan.ts'
+import { SAFETY_DEFAULTS } from '../src/skills/safetyPlan.ts'
 import { TOGGLES } from '../src/core/toggles.ts'
 
 const S = CREEPER_DEFAULTS
@@ -22,21 +23,20 @@ test('blast damage: vanilla power 3 on Normal, nothing past 6 blocks, less behin
   assert.ok(blastDamage(8, { charged: true }) > 0, 'a charged creeper reaches 12')
 })
 
-test('technique: hit with a weapon and health, bait without, never bait by the base', () => {
-  const t = (o: object) => creeperTechnique({ health: 20, weaponDamage: 5, nearBase: false, settings: S, ...o }).how
-  assert.equal(t({}), 'hit')
-  assert.equal(t({ weaponDamage: 1 }), 'bait', 'bare hands: 20 punches next to a fuse')
-  assert.equal(t({ health: 6 }), 'bait', 'low health: no room for a swell in reach')
-  assert.equal(t({ nearBase: true, weaponDamage: 1 }), 'away', 'no crater by the chests: lead it off')
-  assert.equal(t({ nearBase: true, health: 6 }), 'hit', 'by the base it hits with whatever it has')
-  assert.equal(t({ settings: { ...S, technique: 'bait' } }), 'bait')
-  assert.equal(t({ settings: { ...S, technique: 'bait' }, nearBase: true }), 'hit')
-  assert.equal(t({ settings: { ...S, technique: 'hit' }, weaponDamage: 1 }), 'hit')
+test('technique: the setting forces hit or bait (never bait by the base); auto asks the safety planner', () => {
+  const sit = (o: object = {}) => ({ health: 20, food: 20, defence: { points: 0, toughness: 0 }, weapon: { name: 'diamond_sword', damage: 7, cooldownMs: 625 }, hasFood: true, blocks: 0, night: false, home: null, threats: [{ name: 'creeper', dist: 5 }], canDig: true, canPlace: true, ...o })
+  const t = (o: object, cs = S) => creeperHow(sit(o), cs, SAFETY_DEFAULTS).how
+  assert.equal(t({}), 'hit', 'a diamond sword: three hits, little chance of a swell')
+  assert.equal(t({ weapon: { name: null, damage: 1, cooldownMs: 250 } }), 'bait', 'bare hands: 20 punches next to a fuse')
+  assert.equal(t({ weapon: { name: null, damage: 1, cooldownMs: 250 }, nearBase: true }), 'away', 'no crater by the chests: lead it off')
+  assert.equal(t({ weapon: { name: null, damage: 1, cooldownMs: 250 } }, { ...S, technique: 'hit' }), 'hit')
+  assert.equal(t({}, { ...S, technique: 'bait' }), 'bait')
+  assert.equal(t({ nearBase: true }, { ...S, technique: 'bait' }), 'hit', 'no baiting by the base, whatever the setting')
 })
 
 const w = (o: Partial<CreeperWatchInput> = {}): CreeperWatchInput => ({
-  creeper: { dist: 4, lit: false, litMs: 0, dy: 0 }, health: 20, weaponDamage: 5, shield: false, canSprint: true,
-  nearBase: false, inFight: false, climbing: false, running: false, settings: S, ...o
+  creeper: { dist: 4, lit: false, litMs: 0, dy: 0 }, health: 20, how: { how: 'hit', why: 'test' }, shield: false, canSprint: true,
+  inFight: false, climbing: false, running: false, settings: S, ...o
 })
 
 test('death 3: a creeper walking up during climb_out at the same level is dealt with; one below the shaft is not', () => {
@@ -58,8 +58,8 @@ test('lit fuse in blast range: run, or shield up when too close to outrun; urgen
 
 test('not lit: hit (defend), bait or walk away by the technique; nothing beyond range or in a fight that handles it', () => {
   assert.equal(creeperWatch(w()).do, 'engage')
-  assert.equal(creeperWatch(w({ weaponDamage: 1 })).do, 'bait')
-  assert.equal(creeperWatch(w({ weaponDamage: 1, nearBase: true })).do, 'away')
+  assert.equal(creeperWatch(w({ how: { how: 'bait', why: '' } })).do, 'bait')
+  assert.equal(creeperWatch(w({ how: { how: 'away', why: '' } })).do, 'away')
   assert.equal(creeperWatch(w({ creeper: { dist: 9, lit: false, litMs: 0, dy: 0 } })).do, 'none')
   assert.equal(creeperWatch(w({ inFight: true, creeper: { dist: 2, lit: true, litMs: 0, dy: 0 } })).do, 'none', 'fight.ts runs its own creeper rules')
   assert.equal(creeperWatch(w({ running: true })).do, 'none')

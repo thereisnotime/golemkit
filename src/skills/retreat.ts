@@ -1,14 +1,14 @@
-// Mineflayer glue for the retreat rule (retreatPlan.ts): reads the threats, armour and
-// difficulty off the bot and asks the planner whether to leave. fight.ts calls retreatCheck()
-// every tick of a fight; the reflexes call it to start defend early. escape.ts runs the routes.
+// Mineflayer glue for fights: reads the threats, armour and difficulty off the bot; retreatCheck()
+// asks the safety planner (safety.ts) whether fighting on costs more than leaving. fight.ts and
+// ranged.ts call it during a fight; escape.ts runs the routes.
 import type { Bot } from 'mineflayer'
 import type { Agent } from '../core/index.ts'
 import { isHostile, FLYING } from '../core/index.ts'
-import { incomingDamage, retreatDecision, armourDefence, retreatSettings, type RetreatSettings, type Risk, type Threat, type Difficulty } from './retreatPlan.ts'
+import { armourDefence, retreatSettings, type RetreatSettings, type Threat, type Difficulty } from './retreatPlan.ts'
 import { shouldDisengageToHeal } from './tactics.ts'
 import { isRangedMob, meleeDamage } from './weapons.ts'
 import { attackCooldownMs } from './tactics.ts'
-import { standDecision, type StandDecision } from './standPlan.ts'
+import { agentFor, safetyNow, ESCAPES } from './safety.ts'
 import { lineOfSight } from './fight.ts'
 import { bestFood } from './survival.ts'
 
@@ -44,11 +44,7 @@ export function difficultyOf (bot: Bot): Difficulty | null {
   return d === 'peaceful' || d === 'easy' || d === 'normal' || d === 'hard' ? d : null
 }
 
-export function riskNow (bot: Bot, s: RetreatSettings): Risk {
-  return incomingDamage({ threats: threatsAround(bot), defence: defenceOf(bot), difficulty: difficultyOf(bot), hits: s.hits, shieldBlocks: s.shieldBlocks })
-}
-
-// ---- standing ground against one or two slow melee mobs (standPlan.ts) ----
+// ---- the weapon the fight would use ----
 
 /** The melee weapon fight.ts would pick: highest damage per second (bare hands: 1 per 0.5 s). */
 export function bestCarriedWeapon (items: readonly string[]): { name: string | null, damage: number, cooldownMs: number } {
@@ -60,32 +56,6 @@ export function bestCarriedWeapon (items: readonly string[]): { name: string | n
     if (dps(w) > dps(best)) best = w
   }
   return best
-}
-
-const lastStandLog = new WeakMap<Bot, number>()
-
-/**
- * Whether to stand and fight the slow melee mobs close by (zombies, husks, drowned on land)
- * instead of leaving, or null when the rule has nothing to say. `cornered`: no good way out
- * (underground). Logged at most every 10 s.
- */
-export function standNow (bot: Bot, s: RetreatSettings, opts: { cornered?: boolean, log?: (m: string) => void } = {}): StandDecision | null {
-  if (!s.standGround || !bot.entity) return null
-  const mobs = threatsAround(bot, 12).map(t => {
-    const e = bot.entities[t.id] as any
-    const md = e?.metadata as unknown[] | undefined
-    const feet = e?.position ? bot.blockAt(e.position.floored())?.name : undefined
-    return { name: t.name, dist: t.dist, health: typeof md?.[9] === 'number' ? md[9] as number : null, baby: md?.[16] === true, inWater: feet === 'water', ranged: t.ranged, los: t.los }
-  })
-  const d = standDecision({
-    health: bot.health, food: bot.food, mobs, weapon: bestCarriedWeapon(bot.inventory.items().map(i => i.name)),
-    defence: defenceOf(bot), difficulty: difficultyOf(bot), shieldBlocks: s.shieldBlocks, cornered: opts.cornered, settings: s
-  })
-  if (d?.stand && opts.log && Date.now() - (lastStandLog.get(bot) ?? 0) > 10_000) {
-    lastStandLog.set(bot, Date.now())
-    opts.log(`standing ground: ${d.why}`)
-  }
-  return d
 }
 
 // ---- leaving, with memory (hysteresis across fights) ----
@@ -100,24 +70,29 @@ export function leaving (bot: Bot): boolean {
 export function clearLeaving (bot: Bot): void { leavingUntil.delete(bot) }
 
 /**
- * Why the bot should leave the fight now, or null. With settings.retreat.enabled off it is the
- * old rule (combat.disengageToHeal at 4 health when backing off heals). Remembers that it is
- * leaving, so the next check (and the next fight) uses the hysteresis bar.
+ * Why the bot should leave the fight now, or null: the safety planner scores an escape (run, go
+ * home, shelter) below fighting on. With settings.retreat.enabled off, or no agent known for the
+ * bot, it is the old rule (combat.disengageToHeal at 4 health when backing off heals). Remembers
+ * that it is leaving until health is back to returnAbove.
  */
 export function retreatCheck (bot: Bot, s: RetreatSettings | undefined, disengageToHeal = true): string | null {
-  const apple = bot.inventory.items().some(i => /^(enchanted_)?golden_apple$/.test(i.name))
-  if (!s || !s.enabled) {
+  const agent = agentFor(bot)
+  if (!s || !s.enabled || !agent) {
+    const apple = bot.inventory.items().some(i => /^(enchanted_)?golden_apple$/.test(i.name))
     return shouldDisengageToHeal({ enabled: disengageToHeal, health: bot.health, food: bot.food, hasFood: !!bestFood(bot), hasGoldenApple: apple })
       ? `health ${Math.ceil(bot.health)}`
       : null
   }
   if (!disengageToHeal) return null
-  // one or two slow melee mobs it can beat (or can't outrun anyway): no leaving
-  if (standNow(bot, s)?.stand) return null
-  const d = retreatDecision({ health: bot.health, risk: riskNow(bot, s), leaving: leaving(bot), settings: s })
-  if (d.leave) leavingUntil.set(bot, Date.now() + LEAVING_MS)
-  else if (leaving(bot) && bot.health >= s.returnAbove) clearLeaving(bot)
-  return d.why
+  const d = safetyNow(bot, agent, { current: leaving(bot) ? null : 'fight', allow: { hold: false, sleep: false, eat: false, creeper: false } })
+  const fight = d.scores.find(x => x.option === 'fight')
+  const away = d.scores.find(x => ESCAPES.has(x.option))
+  if (fight && away && away.loss < fight.loss) {
+    leavingUntil.set(bot, Date.now() + LEAVING_MS)
+    return `${away.why} beats fighting on (${fight.loss} vs ${away.loss})`
+  }
+  if (leaving(bot) && bot.health >= s.returnAbove) clearLeaving(bot)
+  return null
 }
 
 // ---- what happened, for status, logs and the bench ----

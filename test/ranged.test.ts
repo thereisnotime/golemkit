@@ -6,7 +6,6 @@ import {
   heavyFire, quickCover, quickWall, exposureHits, shieldWhileFleeing, fleePoint, FLEE_CAP,
   type RangedState, type ShooterView
 } from '../src/skills/ranged-plan.ts'
-import { rangedDanger } from '../src/adapters/minecraft-java/behaviors/safety.ts'
 import { creeperMove } from '../src/skills/tactics.ts'
 import { threatReason, rankGuardThreats, etaToPlayer, interceptPoint, pullPlan, type GuardThreat } from '../src/skills/guard-plan.ts'
 
@@ -145,17 +144,6 @@ test('retreat point: straight away from the shooters', () => {
   const p = retreatPoint({ x: 0, y: 64, z: 0 }, [{ x: 10, y: 64, z: 0 }, { x: 10, y: 64, z: 4 }], 20)
   assert.ok(p.x < -18)
   assert.ok(Math.abs(p.z) < 5)
-})
-
-test('stay_safe ranged danger: hurt, outnumbered, escorting', () => {
-  const base = { active: 1, patrol: 0, health: 20, armor: 0, shield: true, escorting: false }
-  assert.ok(!rangedDanger(base), 'one skeleton at full health: the reflex handles it')
-  assert.ok(rangedDanger({ ...base, health: 12 }))
-  assert.ok(rangedDanger({ ...base, patrol: 3 }), 'a patrol without armour')
-  assert.ok(!rangedDanger({ ...base, patrol: 3, armor: 15 }), 'iron and a shield')
-  assert.ok(!rangedDanger({ ...base, active: 0, health: 4 }), 'nobody with a shot')
-  assert.ok(!rangedDanger({ ...base, health: 12, escorting: true }), 'a bodyguard stays with its player')
-  assert.ok(rangedDanger({ ...base, health: 8, escorting: true }))
 })
 
 test('creeper: back off a lit fuse, shoot from range, else hit and step back', () => {
@@ -320,14 +308,6 @@ test('build cover: pillar up when the ground around will not take blocks', () =>
   const set = new Set(plan!.blocks.map(b => `${b.x},${b.y},${b.z}`))
   const after = (x: number, y: number, z: number) => solid(x, y, z) || set.has(`${x},${y},${z}`)
   for (const dy of [1.0, 1.62]) assert.ok(lineBlocked({ x: 0.5, y: plan!.stand.y + dy, z: 0.5 }, { x: 12.5, y: 65.5, z: 0.5 }, after))
-})
-
-test('stay_safe ranged danger: graded by gear and health', () => {
-  const base = { active: 3, patrol: 0, health: 20, armor: 15, shield: true, escorting: false }
-  assert.ok(!rangedDanger(base), 'iron, shield and a sword against 3')
-  assert.ok(rangedDanger({ ...base, active: 5 }), 'but not 5')
-  assert.ok(!rangedDanger({ ...base, active: 5, bow: true, arrows: 32 }), 'unless it has a bow')
-  assert.ok(rangedDanger({ ...base, weaponDamage: 1 }), 'no weapon')
 })
 
 // Pax, 23 Nov 2026: food 12, stone sword, no armour or shield, 3 skeletons at 665 61 -91. It walked to

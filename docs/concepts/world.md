@@ -217,12 +217,12 @@ flowchart TB
   bodyguard's player is in the line); otherwise it hits once and steps back. A lit fuse within 5
   blocks sends it 7 blocks away until the fizzle (`creeperMove` in `tactics.ts`).
 - **Outnumbered** (3+ melee mobs within 6, health under half): it leaves by an escape route, see
-  [Leaving fights](#leaving-fights). With `retreat.enabled` off: pillar 2 blocks and fight from
+  the [safety planner](#safety-planner). With `retreat.enabled` off: pillar 2 blocks and fight from
   the top; without blocks, go home if it is within 48 blocks, else back off.
 - **Sustain**: in a lull (nothing within 4 blocks) it eats when hunger blocks regeneration
   (food < 18), or a golden apple when health ≤ 10. With `combat.disengageToHeal` (default on)
-  it leaves a fight it is losing ([Leaving fights](#leaving-fights)), even with
-  `retreatBelow: 0`. Standing ground doesn't mean dying. With `retreat.enabled` off the old rule
+  it leaves a fight when the [safety planner](#safety-planner) scores an escape below fighting on.
+  With `retreat.enabled` off the old rule
   applies: at health ≤ 4 it backs off ~10 blocks, eats (or waits for natural regeneration) and
   re-engages.
 - **Gear** (`combat.autoArmor`, default on): the reflexes run `gear_up` whenever the inventory
@@ -232,106 +232,98 @@ flowchart TB
 - **Reacting**: reflexes start `defend` when hurt (also on any health drop, the backstop for a
   missed hurt event), and before the first hit when a creeper is within 7 blocks or any hostile
   within 4. Shooters out of reach get `ranged_defense` instead, see [Ranged threats](#ranged-threats).
-- **Night**: `stay_safe` heads home at night with higher priority when the bot has no armour,
-  weapon or food; without a home it digs in with `bunker` until morning (needs digging, not
-  under a roof already).
+- **Night**: `stay_safe` asks the [safety planner](#safety-planner): walk home when that is cheap,
+  sleep with a bed close, otherwise shelter until morning (dig in, wall in), off ice and out of
+  spawn protection first.
 
-### Leaving fights
+### Safety planner
 
-Pax fought to the death: 62 of its 126 deaths were in `defend`, the median health before the
-last hit was 1.7, and it had no armour and a stone sword. The old rule left at 4 health, which
-against two zombies (3 damage each, a hit a second) is one exchange from dying, and it backed
-off at walking pace before eating. `settings.retreat` (`src/skills/retreatPlan.ts`, pure and
-tested; glue in `retreat.ts` and `escape.ts`) replaces it with three decisions.
+"Not safe right now" used to be a pile of special cases: stay_safe's danger ladder, the retreat
+route order, a stand-or-flee rule for zombies, the night walk home, ranged cover, the creeper
+technique, eat-before-fight, and Pax's own night shelter. On 2026-11-29 they contradicted each
+other: Pax respawned at world spawn at night with nothing and walked 300 blocks home (and died,
+many times), hid from skeletons in cover with a zombie on it, turned its back on zombies, was
+blown up during `climb_out`, drowned while getting air, and sat on a frozen lake failing to
+bunker (ice drops no block). They are now one decision, `safetyPlan` in
+`src/skills/safetyPlan.ts` (pure, `test/safety-plan.test.ts`), with the glue in
+`src/skills/safety.ts`.
 
-**When to leave.** Every fight tick it estimates what the threats will do over the next
-`retreat.hits` attack cycles (default 2, one second each): for each hostile within 12 blocks (16
-for archers with a line of sight) it takes the mob's damage per hit and cooldown from a table,
-the time it needs to walk into reach, the bot's armour points, toughness and protection (the
-vanilla formula), a share of hits blocked by a shield (`shieldBlocks`, 0.4) and the server's
-difficulty. It leaves when health is at or below that estimate, or at `retreat.floor` (4)
-whatever the estimate says. Two zombies on an unarmoured bot come to 12 damage, so it leaves at
-12 instead of 4; one zombie, 6; full iron armour against two zombies, about 5.5. Once leaving it
-keeps leaving until health is `hysteresis` (4) above the estimate, so it doesn't step in and out
-at the edge. Creepers are left to the creeper rules (their blast would make every creeper a
-retreat).
+It takes a snapshot (health, food, armour and shield, the best weapon carried, blocks and food in
+the inventory, time to dawn, home and bed, the threats with distance, line of sight and fuse, the
+ground: ice, water, a roof, sealed in, diggable, a protected area, how far to land or out of the
+protected area) and scores a fixed set of options by the damage each is expected to cost over a
+horizon (`safety.horizon`, 60 s by day; at night until dawn, at most `nightHorizon`, 300 s):
 
-**Where to go.** The escape routes are a list, tried in the order of `retreat.routes` (default
-`home, pillar, sprint, bunker`: bunker last, since digging three blocks under a crowd failed in every live try while sprinting worked); leave one out to turn it off. Each has its own check:
+| option | how it is scored |
+|---|---|
+| `fight` | kill the threats nearest first with the best weapon (its damage and cooldown, never faster than the mob's invulnerability frames); each mob hits from when it arrives until it dies, melee at `landed` (0.5) of its swings, shooters while they see the bot; a creeper adds its blast times the chance it swells in reach (more hits, more chance) |
+| `flee` | `turnHits` (2) per mob within 3 blocks as it turns, one more each when too hungry to sprint, arrows until out of range, a hit per mob that follows; refused when a mob that outruns it (vindicator, ravager, flyers, babies, a drowned in water) is within 12 |
+| `cover` | shooters with a line to it: arrows until behind a block (cover found, a wall, digging in or backing off), the melee mobs that keep hitting it there, then what is left with the shooters still there (nothing by day for skeletons, strays and bogged, which burn) |
+| `shelter` | close itself in: dig down and seal (`bunker`), wall itself in with carried blocks (`enclose`, only when it may dig its way out again) or a pillar (melee mobs only, no archers, spiders or flyers); on ice or in water it walks to land first (or walls in where it is with blocks), in a protected area it walks out first (at most `maxExitWalk`, 56); costs `shelterCost` (3); refused by day with nothing around |
+| `go_home` | the walk (`walkFactor` 1.4 x the distance) exposed to the night, plus mobs in reach as for flee |
+| `sleep` | at night with a bed within 32 blocks and no mob within 8 |
+| `hold` | stay put: under a roof, sealed in, or resting at low health; refused with a mob close |
+| `eat` | 1.6 s of eating with the mobs that reach it meanwhile, then the best other option with the food (and sprint) it gives |
+| `creeper` | bait an unlit creeper into blowing up out of reach (`baitCost` 3); never near the base |
+| `none` | carry on: every threat hits undefended and the night does what it does |
 
-| route | does | not when |
-|---|---|---|
-| `home` | `go_home`, then shuts open wooden doors next to it (`closeDoors`) | no home, home further than `homeRadius` (40), the way home runs through the mobs, a mob that outruns it (vindicator, ravager, wolf...) |
-| `pillar` | pillars `pillarHeight` (2) blocks: zombie reach ends below its feet and it still hits their heads; fights from the top, eats, waits to heal | no blocks, may not place, protected area, in water, no room above, an archer (it would be shot off), spiders, endermen, slimes or flyers |
-| `bunker` | the `bunker` action: dig down 3, seal the hole, wait for the mobs to leave | may not dig, protected area, in water, already under a roof, nothing to seal with |
-| `sprint` | sprints straight away from the mobs (steering around drops, water and walls, jumping when stuck) until the nearest is `sprintDistance` (24) blocks off; 12 blocks ahead still counts | a mob that outruns it |
+Out in the open at night (or in a dark cave by day) costs `nightDps` (0.25) a second, scaled by
+armour (the vanilla formula), weapon (bare hands 1.5x, a diamond sword 0.6x) and regeneration
+(food 18+ halves it); sealed in, at home or guarding a player costs nothing. Roaming by day costs
+`dayDps` (0.03), which is what makes a badly hurt bot rest. Each option's loss is its damage plus
+`deathWeight` (30) times the chance that damage kills it (a normal spread around the estimate),
+plus its fixed costs (shelter, bait, leaving an escorted player: `escortCost`, 10). The cheapest
+wins when it beats carrying on by `minGain` (1); the option already running counts `stick` (1)
+cheaper, so a walk home doesn't flip to digging in at the edge. Two hard rules come first,
+whatever the scores: a lit creeper in blast range (get out, or face it with a shield when the
+rest of the fuse is too short), then drowning (get air).
 
-After the route it eats (when hungry and it has food) and waits until health is `returnAbove`
-(16), at most `healSeconds` (60). With `comeBack` on it then fights the mobs that are still around:
-after going home the fight is anchored at home (it doesn't walk back out after mobs it left
-behind), after the other routes where it left. A mob right on it ends the wait and it fights.
-With a melee mob within 3 blocks the pillar and bunker routes first sprint a few blocks off:
-in the first live runs every pillar and bunker failed because the zombies' hits knocked the bot
-off its spot, and the pathfinder's back-off re-planned under every hit while two zombies kept up.
-`maxEscapes` (2) per `defend` run stops it from running in circles; after that, or when no route
-works, it falls back to backing off to eat and then fights where it stands. Shooters stay with
-`ranged_defense`, which hides behind cover, builds a wall or digs in when a fight ends this way;
-when melee mobs are on it as well (zombies while it charges a skeleton, how the mixed duels killed
-it) it takes the escape routes instead, since cover doesn't stop a zombie. While an escape runs the
-reflexes leave the bot alone (in the first mixed runs `ranged_defense` kept taking over to build
-cover with a zombie on the bot).
+What falls out of it: respawned at spawn at night with nothing and home 300 blocks off, it walks
+out of spawn protection and digs in until morning; with home 20 blocks off it walks home; with iron
+armour and a diamond sword it walks 70. One or two zombies in reach with a sword: it fights at any
+health above a hit or two, since turning its back costs more. A skeleton with a zombie on it: it
+fights or runs, never hides. One skeleton by day: cover until it burns; hurt at night: dig in.
+Phantoms at night without a weapon: dig in. On a frozen lake with no blocks: land first, then dig;
+with blocks: wall in on the ice. A bed close at night: sleep. All knobs are `safety.*` toggles;
+`safety.enabled: false` leaves only the hard rules.
 
-**Whether to fight in the open at all.** Before `defend` takes on the first mob it counts what is
-against it: no armour (under `minArmour` points), night, and `outnumberedAt` (2) or more melee
-mobs within 8 blocks. With `avoidFactors` (2) of them it doesn't fight in the open: it goes home
-(same checks as the home route) or fights from a 1-wide gap such as a doorway (`avoidRoutes`,
-default `home, chokepoint`), and only fights where it stands when neither works. It always fights
-when an owner within 16 blocks has a hostile on them, or when every mob close outruns it. A
-bolder profile sets `avoidFactors: 3` or `avoidOpen: false`.
+Where it is used:
 
-**Standing ground against one or two slow mobs.** Three deaths in a row (2026-11-29) came from
-the rules above turning the bot's back on a zombie: at 5 health, starving and unarmoured, it left
-a zombie villager it could have killed in four sword hits, went home, got cornered, climbed out of
-a hole, tried a chokepoint and a "sprint" it couldn't do at food 0, and was hit at every step.
-Running from a mob that is already in reach costs a hit as the bot turns, and a hungry bot
-(food 6 or less) can't sprint, so it is caught again. `retreat.standGround` (`standPlan.ts`, pure
-and tested) compares two estimates when everything within 8 blocks is one or two (`standMobs`)
-slow melee mobs: zombies, zombie villagers, husks and drowned on land (no babies, which are fast;
-an archer that can't see the bot doesn't count, one that can puts the case back to the rules above):
+- **stay_safe** (behaviour priority 35) runs the pick through the existing actions: `defend`,
+  `flee`, `ranged_defense { cover: true }`, `shelter`, `go_home` (60 s back-off after a failure,
+  doubling), `sleep`, `eat`, `creeper`; its score is 40 plus 5 per health point gained, up to 95.
+- **The reflexes** (priority 60) ask it when hit or with a mob within 6: an escape (flee, shelter,
+  go home) starts `retreat`, cover starts `ranged_defense`, otherwise `defend`.
+- **Leaving a fight** (`retreatCheck`, every fight tick): it leaves when an escape scores below
+  fighting on. `retreat.enabled: false` keeps the old rule (back off to eat at 4 health).
+- **Escape routes** (`escapeFight`, used by `retreat`, `defend` and `ranged_defense`): the routes
+  are tried in the planner's order: `home` (then shuts doors, `closeDoors`), `bunker`, `enclose`,
+  `pillar` (`pillarHeight` 2, fights from the top) and `sprint` (steered by hand around drops and
+  water until `sprintDistance`, 24, off). With a melee mob within 3 blocks the pillar, bunker and
+  enclose routes sprint a few blocks off first, or the hits knock the bot off its spot.
+- **Before a fight** `defend` goes home first when the planner would rather walk home than fight
+  here, and eats first (and in a lull inside a fight) when eating then fighting is cheaper
+  (`combat.eatBeforeFight`).
+- **Creepers**: the creeper watch and `defend` pick hit, bait or walk it away with `creeperChoice`
+  (`combat.creeper.technique: auto`).
+- **keep_fed** treats "the planner would take cover from shooters" as danger.
 
-- fighting: the time to kill them one after the other with the best weapon carried (its damage
-  and cooldown, never faster than a hit per 0.5 s, the mob's invulnerability frames; bare hands
-  count with `standFists`), times each mob's damage per second after armour, shield and
-  difficulty, times `standLanded` (0.5), the share of its swings that land against spacing,
-  knockback and the dodge layer's melee timing
-- running: `standTurnHits` (2) per mob within 3 blocks as it turns and before it is clear, one
-  more per mob within 6 when too hungry to sprint, one more per mob when cornered (underground).
-  2 comes from the logs: fleeing two zombies at 11 health (pillar, then a sprint) cost 10 health
+After an escape it eats and waits until health is `returnAbove` (16), at most `healSeconds` (60);
+with `comeBack` it then fights the mobs still around (anchored at home after going home).
+`maxEscapes` (2) per `defend` run stops it running in circles. While an escape runs the reflexes
+leave the bot alone. The log and the `defend` result say why it left and where it went, and the
+status shows it as `event`.
 
-It stands when the fight leaves `standMargin` (3) health or costs no more than running. Then the
-risk estimate and its floor, `reflexes.retreatBelow`, `avoidOpen`, the underground climb-out and
-the ranged reflex's cover (with a zombie on it) all stay out of the way and `defend` fights.
-Otherwise the rules above decide as before. The numbers are estimates, not a simulation: 0.5
-landed is a guess from watching duels, not a measured rate, and the estimate knows nothing about
-terrain. Examples: a zombie villager in reach at 5 health with a stone sword is about 4 damage to
-kill and 9 to run from at food 0, so it fights; one zombie at full health bare-handed is about
-15 to kill, which leaves 5, so it fights; two zombies in reach at 11 health with a stone sword is
-about 11 to fight and 12 to run, so it fights; two zombies at 12 health bare-handed is far more to
-fight than to run, so it runs. The sprint route is refused when food is 6 or less with a mob within 3
-blocks (it would be a walk with the mob hitting its back).
+The numbers are estimates, not a simulation: `landed`, `nightDps` and the death spread are
+guesses from watching duels and the death log, and the planner knows nothing about terrain beyond
+the snapshot. Not done: digging sideways into a wall as a shelter method, and the unified local
+movement planner (being built separately): `shelter` walks to land and out of protection with
+`goto` for now, the seam is `walkTo` in `safety.ts`.
 
-**Eating first.** `defend` eats before it engages when it is too hungry to sprint (food 6 or less)
-and the nearest mob is 5+ blocks off, or hurt with regeneration blocked (food under 18) and the mob
-8+ off (`combat.eatBeforeFight`). Inside a fight the lull rule eats with nothing within 4 blocks
-when hunger blocks regeneration, and now also at full health when food is 6 or less.
+#### Before the planner
 
-The log says why it left and where it went (`retreat: left the fight (health 11 would not
-survive 2 zombie for 2 s (about 12 damage)), escaped to a 2-block pillar at 1250 65 445; healed
-to 16`), the `defend` result carries the same line, and the status shows it as `event`
-(`just status`).
-
-**Live bench** (guard-bench `--duel`, stone sword, no shield, no armour, 16 cobblestone,
-`--retreat-below 0` like Pax, 2 minutes per duel, one round each, server time kept; mobs
+**Live bench of the risk retreat that came before the planner** (guard-bench `--duel`, stone sword, no shield, no armour, 16 cobblestone,
+standing its ground like Pax, 2 minutes per duel, one round each, server time kept; mobs
 spawning naturally at night joined some runs, so the numbers are noisy):
 
 | duel | old rule (deaths / damage / kills) | risk retreat (deaths / damage / kills, escapes) |
@@ -397,12 +389,9 @@ loop, `defend` and the reflexes. Each one has a live toggle, on by default excep
   the mobs is walled on both sides too (a 1-wide corridor or doorway), walks there and fights
   without strafing, so the mobs reach it one at a time. Under half health the outnumbered rules
   (pillar, home, back off) apply as before.
-- **No running from fast mobs** (`combat.fightFastMobs`): the low-health back-off
-  (`reflexes.retreatBelow`) doesn't apply to mobs that outrun the bot (vindicators, ravagers,
-  spiders, wolves, piglin brutes, hoglins): backing off only turned its back on them. It keeps
-  fighting; golden apples and the back-off to eat at 4 health still apply, and so does the
-  water back-off (`reflexes.waterFightAbove`) from one standing in water.
-- **Warden**: never fought (500 health, its hits go through shields); hit by one, the bot backs off.
+- **No running from fast mobs**: the safety planner refuses to flee from mobs that outrun the bot
+  (vindicators, ravagers, wolves, piglin brutes, hoglins, flyers): it fights or shelters instead.
+- **Warden**: 500 health and hits through shields, so the planner's fight estimate never wins; it runs or shelters.
 - Kept from before: weapon-cooldown timing, crit jumps, the sprinted first hit, spacing and
   strafing, hit-and-step-back, bow lead with arrow physics, shield against archers, pillaring
   when outnumbered, bunkering from phantoms, healing breaks.
@@ -465,10 +454,12 @@ Two ways a player deals with one walking up, both a technique (`combat.creeper.t
   the creeper stood, the gunpowder (a creeper killed by its own blast drops none) and anything
   dropped nearby, and a block in the way of backing off or a misjudged distance hurts.
 
-`auto` (default) hits with a weapon of `minWeaponDamage` (4: a wooden sword) or better and
-`hitMinHealth` (10) health, baits otherwise. Within `baseRadius` (24) of home it never baits (the
-crater, the chests): it hits with any weapon, or with bare hands keeps the creeper 7+ blocks off
-for a few seconds so it follows the bot away. `technique: hit` always hits (bare-handed too),
+`auto` (default) asks the [safety planner](#safety-planner) (`creeperChoice`): hitting costs the
+blast times the chance it swells in reach (a diamond sword's three hits rarely let it, twenty
+punches always do), baiting costs `safety.baitCost`, walking it away leaves it on its heels. So it
+hits with a good sword, baits bare-handed or with a weak one, and within `baseRadius` (24) of home
+it never baits (the crater, the chests): it hits, or keeps the creeper 7+ blocks off so it follows
+the bot away. `technique: hit` always hits (bare-handed too),
 `technique: bait` baits except near home. Not done: hiding behind a block to cut the blast (the
 distance alone is enough at 6.4 and doesn't need a free block), a charged creeper's 12-block
 blast (`blastDamage` knows it, the watch treats it like a normal one).
@@ -831,14 +822,13 @@ climbs per run before it gives up).
 flowchart TB
   H(["bot got hurt"]) --> M{"hostile within 8<br/>(flyers: 20)?"}
   M -- no --> X(["ignore"])
-  M -- yes --> R{"retreat?<br/>health ≤ retreatBelow, or<br/>mob in water and health<br/>&lt; waterFightAbove<br/>(never for flyers; fast mobs:<br/>water rule only)"}
-  R -- yes --> RT["retreat: back off 18 blocks"]
-  R -- no --> DF["defend: fight it"]
-  T(["every 2 s"]) --> LR{"health ≤ retreatBelow,<br/>hostile within 6?"}
-  LR -- yes --> RT
-  LR -- no --> LOW{"losing, mob close<br/>(retreat estimate;<br/>disengageToHeal)?"}
-  LOW -- yes --> DF
-  LOW -- no --> PRE{"hostile within 4,<br/>or creeper within 7?"}
+  M -- yes --> R{"safety planner:<br/>escape, cover<br/>or fight?"}
+  R -- "flee, shelter,<br/>go home" --> RT["retreat: the planner's<br/>best escape route"]
+  R -- cover --> RD["ranged_defense"]
+  R -- fight --> DF["defend: fight it"]
+  T(["every 2 s"]) --> LR{"hostile within 6<br/>and the planner<br/>says escape or cover?"}
+  LR -- yes --> R
+  LR -- no --> PRE{"hostile within 4,<br/>or creeper within 7?"}
   PRE -- yes --> DF
   PRE -- no --> G{"better armour,<br/>shield or totem?<br/>(autoArmor)"}
   G -- yes --> GU["gear_up<br/>(beside the current action)"]
@@ -850,9 +840,9 @@ flowchart TB
   classDef g fill:#dcfce7,stroke:#16a34a,color:#14532d
   classDef r fill:#fee2e2,stroke:#dc2626,color:#7f1d1d
   class H,T a
-  class M,R,E,LR,LOW,PRE,G d
+  class M,R,E,LR,PRE,G d
   class DF,EAT,GU g
-  class RT r
+  class RT,RD r
   class X a
 ```
 
@@ -898,8 +888,6 @@ reflexes:
   selfDefense: true
   autoEat: true
   eatBelow: 15          # eat when food drops below this
-  retreatBelow: 8       # back off at or below this health; 0 = stand your ground
-  waterFightAbove: 14   # don't fight mobs in water below this health; 0 = always fight
   rangedDefense: true   # shoot back, shield, cover or back off when mobs shoot at it
   air: true             # get air when drowning
   airBelow: 10          # ...at or below this much air (of 20), earlier at low health
@@ -983,9 +971,9 @@ but `water_bucket` interrupts it; `travel`'s low-air stop uses the same code.
 `rangedDefense` can also be set in the variant, `reflexes({ rangedDefense: false })`; the profile
 and `!config_set reflexes.rangedDefense` override it.
 
-Pax uses `retreatBelow: 0` and `waterFightAbove: 0`: it always fights back. It still leaves a
-fight it is losing (`combat.disengageToHeal` and `settings.retreat`), see
-[Leaving fights](#leaving-fights).
+Whether to fight back or get away is the [safety planner](#safety-planner)'s call (tuned with
+`settings.safety`); `combat.disengageToHeal` and `settings.retreat` decide whether a fight that
+is going badly is left.
 
 In a profile the `combat` values go under `settings:` (a top-level `combat:` key is ignored with a
 warning).

@@ -28,7 +28,7 @@ import { rangedSituation, gearNow } from '../../../skills/ranged.ts'
 import { gearScore } from '../../../skills/ranged-plan.ts'
 import { wornArmorPoints } from '../../../skills/gear.ts'
 import { escorting } from '../../../skills/bodyguard.ts'
-import { rangedDanger } from './safety.ts'
+import { safetyNow } from '../../../skills/safety.ts'
 import { pickFuel } from '../../../skills/crafting.ts'
 import { knownContainers, configuredChests, sameContainer, chestView, chestTotals } from '../../../skills/containers.ts'
 import { getPlaces, sameDimension } from '../../../skills/navigation.ts'
@@ -233,16 +233,13 @@ function saveMemory (agent: Agent, m: LadderMemory): void {
   try { st?.set(MEMORY_KEY, m) } catch {}
 }
 
-/** The shared danger signals (stay_safe's ranged danger, surrounded, hurt with mobs near, a remembered danger zone), or null. */
+/** The shared danger signals (the safety planner taking cover from shooters, surrounded, hurt with mobs near, a remembered danger zone), or null. */
 export function senseDanger (agent: Agent, bot: Bot): string | null {
   const pos = bot.entity.position
   const health = typeof bot.health === 'number' ? bot.health : 20
   let ranged = false
-  try {
-    const r = rangedSituation(bot)
-    const shield = bot.inventory?.slots?.[45]?.name === 'shield' || !!bot.inventory?.items?.().some(i => i.name === 'shield')
-    ranged = rangedDanger({ active: r.active.length, patrol: r.patrol, health, armor: bot.inventory?.slots ? wornArmorPoints(bot) : 0, shield, escorting: !!escorting(agent) })
-  } catch {}
+  // the safety planner would take cover from the shooters around
+  try { ranged = rangedSituation(bot).active.length > 0 && safetyNow(bot, agent).option === 'cover' } catch {}
   return foodDanger({ ranged, close: hostilesNear(bot, pos, 6).length, near: hostilesNear(bot, pos, 10).length, health, inZone: inDangerZone(agent, pos) })
 }
 

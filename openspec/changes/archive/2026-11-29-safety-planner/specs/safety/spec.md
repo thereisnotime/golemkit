@@ -1,0 +1,98 @@
+## ADDED Requirements
+
+### Requirement: One safety planner
+What the bot does to stay alive SHALL be decided by one pure planner (`safetyPlan` in `src/skills/safetyPlan.ts`) from a situation snapshot: health, food, armour, shield, best weapon, filler blocks and food carried, difficulty, night and time to dawn, darkness, home (distance, whether the way runs through the mobs, at home), a bed close by, threats (name, distance, line of sight, lit fuse, baby, in water, health), roof, sealed in, on ice, in water, drowning, whether the floor can be dug and sealed, blocks needed to wall in, protected area and the walk out of it, the walk to land, may dig, may place, headroom, a hazard, escorting, cover distance, near the base, failed shelters, go_home backing off, and the running option. It SHALL score fight, flee, cover, shelter, go_home, sleep, hold, eat and creeper (bait) against carrying on by the damage expected over a horizon (`safety.horizon` by day; at night until dawn, at least the day horizon and at most `safety.nightHorizon`) plus `safety.deathWeight` times the chance that damage reaches its health, plus fixed costs, and SHALL pick the cheapest when it beats carrying on by `safety.minGain`. The running option SHALL count `safety.stick` cheaper. It SHALL return the option, its parameters, a reason, the gain, every scored option and every refused option with why.
+
+#### Scenario: Calm day
+- **WHEN** the bot is at full health by day with nothing around
+- **THEN** the planner says carry on
+
+#### Scenario: Badly hurt by day
+- **WHEN** the bot has 3 health by day with nothing around
+- **THEN** the planner says hold (rest)
+
+#### Scenario: Off
+- **WHEN** `safety.enabled` is off
+- **THEN** the planner says carry on except for the hard rules
+
+### Requirement: Hard rules before the scores
+A lit creeper within 6 blocks SHALL come first (evade, or shield up when the rest of the fuse is too short to get away and a shield is there), then drowning (get air), whatever else is around and whatever the scores.
+
+#### Scenario: Creeper during climb_out
+- **WHEN** a creeper 3 blocks off is fusing while the bot climbs out of a cave
+- **THEN** the planner says creeper, evade, urgent
+
+#### Scenario: Drowning
+- **WHEN** the bot's head is under water and the air is running out
+- **THEN** the planner says air
+
+### Requirement: Night is a cost, not a rule
+Being out in the open at night, or in the dark by day, SHALL cost `safety.nightDps` damage a second scaled by armour, weapon (bare hands more, a strong weapon less) and regeneration (food 18 or more halves it), half under a roof, nothing sealed in, at home or while escorting a player; roaming by day SHALL cost `safety.dayDps`. Going home SHALL cost the walk (`safety.walkFactor` x distance at walking speed) at that rate; sheltering SHALL cost the walk to a spot it may dig in (out of a protected area, onto land), the build time and `safety.shelterCost`; sleeping SHALL need a bed within 32 blocks and no mob within 8.
+
+#### Scenario: Respawn at world spawn at night with nothing
+- **WHEN** the bot respawns at night without armour, weapon or food, inside spawn protection, 330 blocks from home, with the edge of protection 30 blocks off
+- **THEN** it walks out of the protected area and digs in until morning instead of walking home
+
+#### Scenario: Home close at night
+- **WHEN** the same bot is 20 blocks from home
+- **THEN** it walks home
+
+#### Scenario: Geared
+- **WHEN** a bot in iron armour with a diamond sword is 70 blocks from home at night
+- **THEN** it walks home
+
+#### Scenario: No flip at the edge
+- **WHEN** a bot walking home at night gets one block closer at a time
+- **THEN** its choice changes at most once
+
+### Requirement: Shelter by any means
+The shelter option SHALL enclose the bot by whatever works: dig down and seal (the floor can be dug, not under a roof, and a block is carried, the floor drops one or a pickaxe is carried), wall itself in with carried blocks (only when it may also dig, to get out again), or a pillar against melee mobs (never with a shooter, flyer or climber around). On ice or in water it SHALL first walk to land unless it can wall itself in where it is; in a protected area it SHALL first walk out, at most `safety.maxExitWalk` blocks. It SHALL be refused by day with nothing within 16 blocks, after `safety.maxShelterTries` failures in a row, and in a hazard block. The `shelter` action SHALL carry this out.
+
+#### Scenario: Frozen lake without blocks
+- **WHEN** the bot stands on ice at night with no blocks and land 20 blocks off
+- **THEN** the planner says shelter, land first, then dig
+
+#### Scenario: Frozen lake with blocks
+- **WHEN** the bot stands on ice at night with 16 cobblestone
+- **THEN** the planner says shelter by walling itself in where it stands
+
+### Requirement: Fight or get away by the numbers
+Fighting SHALL be scored for any mix of mobs (nearest first, the best carried weapon's damage and cooldown, each mob hitting from arrival until it dies, melee swings landing `safety.landed`, shooters with a line 70%, flyers twice as long to kill, a creeper's blast times the chance it swells in reach). Fleeing SHALL cost `safety.turnHits` hits from each mob in reach, one more each when too hungry to sprint (food 6 or less), arrows until out of range and a hit from each mob that follows, and SHALL be refused when a mob that outruns the bot is within 12 blocks. Cover SHALL only be scored against shooters with a line to the bot and SHALL count melee mobs that keep hitting it there.
+
+#### Scenario: Zombies in reach with a sword
+- **WHEN** one or two zombies are in reach of a bot with a stone sword at 5 health or more, whatever its food
+- **THEN** it fights instead of turning its back
+
+#### Scenario: Skeleton and a zombie on it
+- **WHEN** a skeleton shoots at a bot without a shield and a zombie is in reach
+- **THEN** it does not hide in cover
+
+#### Scenario: Skeleton by day
+- **WHEN** a skeleton shoots at a healthy bot by day with cover 4 blocks off
+- **THEN** it takes cover until the skeleton burns
+
+#### Scenario: Vindicator
+- **WHEN** a vindicator is 3 blocks off
+- **THEN** fleeing is refused because it would catch the bot
+
+#### Scenario: Bodyguard
+- **WHEN** the bot escorts a player at night far from home, or three zombies come at it at full health while escorting
+- **THEN** it stays with the player and fights
+
+### Requirement: Everyone asks the planner
+stay_safe SHALL run the planner's pick through the existing actions (defend, flee or retreat, ranged_defense, shelter, go_home, sleep, eat, creeper, holding still), backing off go_home 60 s doubling to 5 minutes after a failure, with a behaviour score of 40 plus 5 per health point gained, at most 95, and nothing for carrying on or the hard rules (the reflexes own those). The reflexes SHALL start retreat, ranged_defense or defend by the planner's pick when hit or with a mob within 6 blocks. A fight SHALL be left when an escape scores below fighting on (retreatCheck), and escape routes SHALL be tried in the planner's order (home, bunker, wall in, pillar, sprint). defend SHALL go home instead of fighting when the planner prefers going home, and SHALL eat first when the planner says eating then fighting is cheaper. keep_fed's ranged danger SHALL be the planner taking cover. The creeper technique `auto` SHALL use the planner's comparison of hitting (blast risk), baiting (`safety.baitCost`, never near the base) and walking it away.
+
+#### Scenario: Creeper with bare hands
+- **WHEN** a creeper walks up to a bot with no weapon away from home
+- **THEN** the bot baits it
+
+#### Scenario: Creeper with a diamond sword
+- **WHEN** a creeper walks up to a bot with a diamond sword
+- **THEN** the bot hits it
+
+### Requirement: Safety knobs are toggles
+Every key of `settings.safety` SHALL have a live toggle `safety.<key>`, and stay_safe SHALL take `homeRange` and an on/off switch per option (homeAtNight, shelter, ranged, sleep, fight).
+
+#### Scenario: Every key
+- **WHEN** the toggle list is compared with the settings schema
+- **THEN** every key has a toggle whose schema accepts the default

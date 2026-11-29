@@ -36,6 +36,7 @@
 import { z } from 'zod'
 import { afterArmour, difficultyDamage, type Defence, type Difficulty } from './retreatPlan.ts'
 import { creeperEscape, CREEPER_FUSE_MS, LEAP_GAIN } from './techniques.ts'
+import { creeperChoice, type SafetySituation, type SafetySettings } from './safetyPlan.ts'
 
 export const CREEPER_POWER = 3
 /** Entities within this many blocks of the blast are hurt (2 x power). */
@@ -64,10 +65,8 @@ export type CreeperTechnique = typeof CREEPER_TECHNIQUES[number]
 /** settings.combat.creeper (live with config_set combat.creeper.*). */
 export const CreeperSchema = z.object({
   enabled: z.boolean().default(true).describe('the creeper watch: react to a creeper close by during any action, not only in a fight'),
-  technique: z.enum(CREEPER_TECHNIQUES).default('auto').describe('hit (sprint-hit and back off), bait (make it blow up out of reach) or auto (hit with a weapon and health to spare, bait otherwise, never bait near the base)'),
+  technique: z.enum(CREEPER_TECHNIQUES).default('auto').describe('hit (sprint-hit and back off), bait (make it blow up out of reach) or auto (the safety planner weighs the blast risk of hitting against baiting and walking it away; never bait near the base)'),
   range: z.number().min(3).max(16).default(6).describe('deal with a creeper that is not fusing yet when it comes this close'),
-  hitMinHealth: z.number().min(0).max(20).default(10).describe('auto: hit only at this health or more'),
-  minWeaponDamage: z.number().min(1).max(20).default(4).describe('auto: hit only with a weapon doing at least this much per hit (wooden sword 4, stone sword 5)'),
   baitDistance: z.number().min(6).max(6.9).default(6.4).describe('bait: stand this far from the fusing creeper (past the 6-block blast, inside the 7 where the fuse stops)'),
   baseRadius: z.number().min(0).max(128).default(24).describe('never bait within this many blocks of home (the crater, the chests); 0 = bait anywhere')
 })
@@ -87,16 +86,13 @@ export function creeperSettings (raw: unknown): CreeperSettings {
   return out as CreeperSettings
 }
 
-/** How to deal with a creeper that is not fusing: 'hit', 'bait', or 'away' (walk it off: near the base with nothing to hit it with). */
-export function creeperTechnique (i: { health: number, weaponDamage: number, nearBase: boolean, settings: CreeperSettings }): { how: 'hit' | 'bait' | 'away', why: string } {
-  const s = i.settings
-  const armed = i.weaponDamage >= s.minWeaponDamage
-  if (s.technique === 'hit') return { how: 'hit', why: 'technique hit' }
-  if (s.technique === 'bait') return i.nearBase ? (armed ? { how: 'hit', why: 'no baiting by the base' } : { how: 'away', why: 'no baiting by the base, nothing to hit it with' }) : { how: 'bait', why: 'technique bait' }
-  if (i.nearBase) return armed || i.weaponDamage > 1 ? { how: 'hit', why: 'by the base: a blast there would wreck it' } : { how: 'away', why: 'by the base with bare hands: leading it away' }
-  if (!armed) return { how: 'bait', why: i.weaponDamage <= 1 ? 'no weapon' : 'weapon too weak' }
-  if (i.health < s.hitMinHealth) return { how: 'bait', why: `health ${Math.ceil(i.health)} too low to risk a swell in reach` }
-  return { how: 'hit', why: 'weapon and health to spare' }
+export type CreeperHow = { how: 'hit' | 'bait' | 'away', why: string }
+
+/** How to deal with a creeper that is not fusing: the technique setting, or (auto) the safety planner's creeperChoice. Never bait near the base. */
+export function creeperHow (s: SafetySituation, cs: CreeperSettings, o: SafetySettings): CreeperHow {
+  if (cs.technique === 'hit') return { how: 'hit', why: 'technique hit' }
+  if (cs.technique === 'bait' && !s.nearBase) return { how: 'bait', why: 'technique bait' }
+  return creeperChoice(s, o)
 }
 
 export type CreeperDo = 'none' | 'evade' | 'shield' | 'engage' | 'bait' | 'away'
@@ -105,14 +101,12 @@ export interface CreeperWatchInput {
   /** The nearest creeper (null: none in sight). */
   creeper: { dist: number, lit: boolean, litMs: number, dy: number } | null
   health: number
-  /** Best melee damage carried (1 bare-handed). */
-  weaponDamage: number
+  /** How to deal with it while it is not lit (creeperHow). */
+  how: CreeperHow
   /** A shield in the offhand or the inventory, not disabled. */
   shield: boolean
   /** Food above 6: it can sprint away (gains more per second). */
   canSprint: boolean
-  /** Within settings.baseRadius of home. */
-  nearBase: boolean
   /** A fight that handles creepers itself runs (defend, attack, protect, not escaping). */
   inFight: boolean
   /** Climbing out of a hole (climb_out, or a path out from underground). */
@@ -136,7 +130,7 @@ const NONE: CreeperWatch = { do: 'none', urgent: false, why: '' }
  *   - lit and within the blast: get out of range, or face it with a shield when the rest of the
  *     fuse is too short to get away (techniques.creeperEscape); urgent
  *   - not lit, within `range`: hit it (defend), bait it, or walk it away from the base
- *     (creeperTechnique); urgent once it is within the 3 blocks that start its fuse
+ *     (creeperHow); urgent once it is within the 3 blocks that start its fuse
  * Nothing while a fight that handles creepers runs, while climbing away from one below, or while
  * the creeper action already runs.
  */
@@ -156,7 +150,7 @@ export function creeperWatch (i: CreeperWatchInput): CreeperWatch {
       : { do: 'evade', urgent: true, why: `creeper fusing ${c.dist.toFixed(1)} blocks off: getting out of the blast` }
   }
   if (c.dist > s.range) return NONE
-  const t = creeperTechnique({ health: i.health, weaponDamage: i.weaponDamage, nearBase: i.nearBase, settings: s })
+  const t = i.how
   const urgent = c.dist < IGNITE_DIST + 0.5
   const d = c.dist.toFixed(1)
   if (t.how === 'hit') return { do: 'engage', urgent, why: `creeper ${d} blocks off: hitting it (${t.why})` }

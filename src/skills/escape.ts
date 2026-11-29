@@ -1,18 +1,17 @@
-// Runs the escape routes retreatPlan.ts picks (ESCAPE_ROUTES, settings.retreat.routes) and the
-// recovery after them: go home (and shut the door), pillar up and hit down, bunker, sprint
-// away; then eat and wait to heal (recoverStep), and tell defend whether to come back. Each
-// route is one executor in ROUTE_RUNNERS, so a new one is a planner entry plus a function here.
+// Runs the escape routes the safety planner ranks (safetyPlan.ts: go home, shelter by digging,
+// walling in or a pillar, run) and the recovery after them: go home (and shut the door), pillar up
+// and hit down, bunker, wall in, sprint away; then eat and wait to heal (recoverStep), and tell
+// defend whether to come back. Each route is one executor in ROUTE_RUNNERS.
 import type { Bot } from 'mineflayer'
 import type { Entity } from 'prismarine-entity'
-import { pillarRefusalHere } from './hazard.ts'
 import type { ActionContext } from '../core/index.ts'
 import { fmtPos, sleep, checkAborted } from '../core/index.ts'
 import { fightTarget, eatNow, fightFood, eyeReach, safeStep, clearMoves } from './fight.ts'
-import { fillerBlock, bestFood, roofAbove } from './survival.ts'
-import { getHome, homeOffset, sameDimension } from './navigation.ts'
+import { bestFood } from './survival.ts'
 import { weaponFlags } from './weapons.ts'
 import { threatsAround, noteRetreat } from './retreat.ts'
-import { ESCAPE_ROUTES, planEscape, homeThroughThreats, recoverStep, type EscapeInput, type RetreatSettings, type RouteId } from './retreatPlan.ts'
+import { recoverStep, type RetreatSettings } from './retreatPlan.ts'
+import { safetyNow, ESCAPES } from './safety.ts'
 
 /** Runs another action's body inline (agent.act from inside an action would preempt this one). */
 export async function runInline (ctx: ActionContext, name: string, params: Record<string, unknown>): Promise<{ ok: boolean, message: string } | null> {
@@ -23,40 +22,21 @@ export async function runInline (ctx: ActionContext, name: string, params: Recor
   return typeof r === 'string' ? { ok: true, message: r } : r
 }
 
-const HAND_DROPS = /^(dirt|grass_block|coarse_dirt|rooted_dirt|mud|clay|sand|red_sand|snow_block|podzol|mycelium)$/
+export type RouteId = 'home' | 'pillar' | 'bunker' | 'enclose' | 'sprint'
 
-function freeAbove (bot: Bot, max = 4): number {
-  const p = bot.entity.position.floored()
-  for (let dy = 2; dy < 2 + max; dy++) if (bot.blockAt(p.offset(0, dy, 0))?.boundingBox !== 'empty') return dy - 2
-  return max
-}
-
-/** What the routes look at, read off the world. */
-export function escapeInputs (ctx: ActionContext, s: RetreatSettings): EscapeInput {
-  const { bot, agent } = ctx
-  const me = bot.entity.position
-  const threats = threatsAround(bot, 16)
-  const home = getHome(agent)
-  const rel = (p: { x: number, z: number }) => ({ x: p.x - me.x, z: p.z - me.z })
-  const filler = fillerBlock(bot)
-  const blocks = filler ? bot.inventory.items().filter(i => i.name === filler).reduce((n, i) => n + i.count, 0) : 0
-  const floor = bot.blockAt(me.floored().offset(0, -1, 0))?.name ?? ''
-  const feet = bot.blockAt(me.floored())?.name ?? ''
-  return {
-    home: home && sameDimension(bot, home) ? { dist: homeOffset(me, home), throughThreats: homeThroughThreats(rel(home), threats.filter(t => t.dist <= 12).map(t => rel(t.pos))) } : null,
-    canPlace: agent.settings.canPlace !== false && !!agent.getAction('pillar'),
-    blocks,
-    headroom: freeAbove(bot),
-    protectedHere: agent.protectedAreas.isProtected(me),
-    canDig: agent.canDig && !!agent.getAction('bunker'),
-    sealable: blocks > 0 || HAND_DROPS.test(floor) || bot.inventory.items().some(i => /_pickaxe$/.test(i.name)),
-    roofed: roofAbove(bot, 12) !== null,
-    inWater: /water/.test(feet),
-    threats: threats.filter(t => t.dist <= 12).map(t => ({ name: t.name, ranged: t.ranged, flying: t.flying, dist: t.dist })),
-    canSprint: bot.food > 6,
-    hazardHere: pillarRefusalHere(bot),
-    settings: s
+/**
+ * The escape routes in the order the safety planner scores them (go home, shelter by digging,
+ * walling in or a pillar, run), best first. Fighting on, holding, eating and sleeping are left
+ * out: this is about leaving.
+ */
+export function escapeRoutes (ctx: ActionContext): { usable: RouteId[], skipped: string } {
+  const d = safetyNow(ctx.bot, ctx.agent, { allow: { fight: false, hold: false, eat: false, sleep: false, cover: false, creeper: false } })
+  const usable: RouteId[] = []
+  for (const x of d.scores) {
+    const id: RouteId | null = x.option === 'go_home' ? 'home' : x.option === 'flee' ? 'sprint' : x.option === 'shelter' ? (x.params.method === 'dig' ? 'bunker' : x.params.method as RouteId) : null
+    if (id && !usable.includes(id)) usable.push(id)
   }
+  return { usable, skipped: d.refused.filter(r => ESCAPES.has(r.option)).map(r => `${r.option}: ${r.why}`).join('; ') }
 }
 
 /**
@@ -125,7 +105,7 @@ export interface RouteResult { ok: boolean, where: string, /** Where the fight i
 
 type Runner = (ctx: ActionContext, s: RetreatSettings) => Promise<RouteResult>
 
-/** One executor per route id (the planner's ESCAPE_ROUTES says when each applies). */
+/** One executor per route id (the safety planner ranks them, escapeRoutes). */
 export const ROUTE_RUNNERS: Record<RouteId, Runner> = {
   async home (ctx, s) {
     const r = await runInline(ctx, 'go_home', { range: 2 }).catch(e => ({ ok: false, message: (e as Error).message }))
@@ -152,6 +132,11 @@ export const ROUTE_RUNNERS: Record<RouteId, Runner> = {
       else await sleep(250, signal)
     }
     return { ok: true, where, recovered: true }
+  },
+  async enclose (ctx, s) {
+    await breakContact(ctx.bot, ctx.signal)
+    const r = await runInline(ctx, 'shelter', { method: 'enclose', untilDay: false, maxMinutes: Math.max(0.5, Math.min(15, s.healSeconds / 60)) }).catch(e => ({ ok: false, message: (e as Error).message }))
+    return r?.ok ? { ok: true, where: `walled in: ${r.message}` } : { ok: false, where: r?.message ?? 'no shelter action' }
   },
   async bunker (ctx, s) {
     await breakContact(ctx.bot, ctx.signal)
@@ -203,15 +188,15 @@ export interface EscapeResult {
  * Leaves the fight: tries the usable routes in the configured order, then recovers. `why` is the
  * retreat rule's reason. Logs and notes (status, retreatHistory) why it left and where it went.
  */
-export async function escapeFight (ctx: ActionContext, why: string, s: RetreatSettings, order: readonly RouteId[] = s.routes): Promise<EscapeResult> {
+export async function escapeFight (ctx: ActionContext, why: string, s: RetreatSettings): Promise<EscapeResult> {
   escaping.set(ctx.bot, (escaping.get(ctx.bot) ?? 0) + 1)
-  try { return await runEscape(ctx, why, s, order) } finally { escaping.set(ctx.bot, Math.max(0, (escaping.get(ctx.bot) ?? 1) - 1)) }
+  try { return await runEscape(ctx, why, s) } finally { escaping.set(ctx.bot, Math.max(0, (escaping.get(ctx.bot) ?? 1) - 1)) }
 }
 
-async function runEscape (ctx: ActionContext, why: string, s: RetreatSettings, order: readonly RouteId[]): Promise<EscapeResult> {
+async function runEscape (ctx: ActionContext, why: string, s: RetreatSettings): Promise<EscapeResult> {
   const { bot, agent, log } = ctx
-  const plan = planEscape(escapeInputs(ctx, s), order, ESCAPE_ROUTES)
-  const skipped = plan.skipped.map(x => `${x.id}: ${x.why}`).join('; ')
+  const plan = escapeRoutes(ctx)
+  const skipped = plan.skipped
   log.info(`retreat: leaving the fight (${why}); routes ${plan.usable.join(', ') || 'none'}${skipped ? ` (skipped ${skipped})` : ''}`)
   const failed: string[] = []
   for (const id of plan.usable) {

@@ -34,7 +34,7 @@ type P = { x: number, y: number, z: number }
 const variant = defineVariant({
   name: 'home-storage-test',
   skills: [...standardSkills(), navigation(), ...extendedSkills()],
-  brains: [reflexes({ retreatBelow: 0, waterFightAbove: 0 }), behaviorsBrain({ defaults: {} })]
+  brains: [reflexes(), behaviorsBrain({ defaults: {} })]
 })
 
 async function connect (agent: Agent): Promise<void> {

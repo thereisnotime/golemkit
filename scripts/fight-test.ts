@@ -25,7 +25,7 @@ const pause = (ms: number) => new Promise(r => setTimeout(r, ms))
 const variant = defineVariant({
   name: 'fight-test',
   skills: [...standardSkills(), navigation(), ...extendedSkills()],
-  brains: [reflexes({ retreatBelow: 0, waterFightAbove: 0 })]
+  brains: [reflexes()]
 })
 
 async function step (agent: Agent, name: string, params: Record<string, unknown> = {}): Promise<ActionResult> {

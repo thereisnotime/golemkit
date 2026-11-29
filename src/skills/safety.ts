@@ -1,0 +1,263 @@
+// Mineflayer glue for the safety planner (safetyPlan.ts): reads the situation off the bot, asks
+// the planner, and the `shelter` action that closes the bot in by whatever works where it is.
+// Callers: stay_safe (behaviors/safety.ts), the reflexes' fight-or-flee, escape.ts's route choice,
+// retreatCheck (leave a fight), defend's eat-first, keep_fed's danger sense, the creeper watch.
+import type { Bot } from 'mineflayer'
+import type { Agent, ActionContext } from '../core/index.ts'
+import { defineAction, ok, fail, z, fmtPos, goals, goto, sleep, checkAborted } from '../core/index.ts'
+import { safetyPlan, safetySettings, exitPoint, toDawnS, type SafetySituation, type SafetyDecision, type SafetyOption, type SafetySettings } from './safetyPlan.ts'
+import { homeThroughThreats } from './retreatPlan.ts'
+import { threatsAround, defenceOf, difficultyOf, bestCarriedWeapon } from './retreat.ts'
+import { fillerBlock, bestFood, roofAbove, pitHere } from './survival.ts'
+import { getHome, homeOffset, sameDimension, findStandable, dryLandOffsets } from './navigation.ts'
+import { creeperFuseLit } from './fight.ts'
+import { creeperSettingsOf, nearBase, litFor } from './creeper.ts'
+import { escorting } from './bodyguard.ts'
+import { pillarRefusalHere } from './hazard.ts'
+import { placeAt } from './world.ts'
+import { runInline } from './escape.ts'
+
+export function safetyOf (agent: Agent): SafetySettings {
+  return safetySettings((agent.settings as { safety?: unknown }).safety)
+}
+
+const agents = new WeakMap<Bot, Agent>()
+/** Remembers which agent drives a bot, for code that only has the bot (the fight loop). */
+export function registerAgent (bot: Bot, agent: Agent): void { agents.set(bot, agent) }
+export function agentFor (bot: Bot): Agent | undefined { return agents.get(bot) }
+
+const HAND_DROPS = /^(dirt|grass_block|coarse_dirt|rooted_dirt|mud|clay|sand|red_sand|snow_block|podzol|mycelium|gravel)$/
+const SIDES = [[1, 0], [-1, 0], [0, 1], [0, -1]] as const
+const solid = (bot: Bot, p: any) => bot.blockAt(p)?.boundingBox === 'block'
+
+/** Free blocks above the head, up to `max`. */
+export function freeAbove (bot: Bot, max = 4): number {
+  const p = bot.entity.position.floored()
+  for (let dy = 2; dy < 2 + max; dy++) if (bot.blockAt(p.offset(0, dy, 0))?.boundingBox !== 'empty') return dy - 2
+  return max
+}
+
+/** The cells to fill to wall the bot in where it stands: open sides at feet and head, then the roof. */
+function encloseCells (bot: Bot): any[] {
+  const p = bot.entity.position.floored()
+  const cells: any[] = []
+  for (const dy of [0, 1]) for (const [dx, dz] of SIDES) if (!solid(bot, p.offset(dx, dy, dz))) cells.push(p.offset(dx, dy, dz))
+  if (!solid(bot, p.offset(0, 2, 0))) cells.push(p.offset(0, 2, 0))
+  return cells
+}
+
+/** The nearest dry, diggable spot to walk to (off ice or out of water), null when none within `max`. */
+export function findLand (bot: Bot, max = 48): { x: number, y: number, z: number, dist: number } | null {
+  const p = bot.entity.position
+  for (const [dx, dz] of dryLandOffsets(max)) {
+    const spot = findStandable(bot, Math.floor(p.x) + dx, Math.floor(p.y), Math.floor(p.z) + dz, 6)
+    if (!spot) continue
+    const floor = bot.blockAt(p.floored().offset(dx, spot.y - 1 - Math.floor(p.y), dz))?.name ?? ''
+    const feet = bot.blockAt(p.floored().offset(dx, spot.y - Math.floor(p.y), dz))?.name ?? ''
+    if (/water|ice|lava/.test(floor) || /water/.test(feet)) continue
+    return { x: spot.x, y: spot.y, z: spot.z, dist: Math.hypot(dx, dz) }
+  }
+  return null
+}
+
+const landSeen = new WeakMap<Bot, { at: number, key: string, land: ReturnType<typeof findLand> }>()
+/** findLand, cached 5 s per block it stands on (a lake search reads a lot of blocks). */
+function landNear (bot: Bot): ReturnType<typeof findLand> {
+  const key = bot.entity.position.floored().toString()
+  const c = landSeen.get(bot)
+  if (c && c.key === key && Date.now() - c.at < 5000) return c.land
+  const land = findLand(bot)
+  landSeen.set(bot, { at: Date.now(), key, land })
+  return land
+}
+
+const bedSeen = new WeakMap<Bot, { at: number, dist: number | null }>()
+function bedDist (bot: Bot): number | null {
+  const c = bedSeen.get(bot)
+  if (c && Date.now() - c.at < 10_000) return c.dist
+  let dist: number | null = null
+  try {
+    const b = bot.findBlock({ matching: (x: any) => bot.isABed(x), maxDistance: 24 })
+    dist = b ? b.position.distanceTo(bot.entity.position) : null
+  } catch {}
+  bedSeen.set(bot, { at: Date.now(), dist })
+  return dist
+}
+
+export interface SituationOpts {
+  current?: SafetyOption | null
+  allow?: SafetySituation['allow']
+  homeRange?: number
+  shelterFails?: number
+  homeBlocked?: boolean
+}
+
+/** What the planner looks at, read off the world. */
+export function readSituation (bot: Bot, agent: Agent, o: SituationOpts = {}): SafetySituation {
+  registerAgent(bot, agent)
+  const me = bot.entity.position
+  const feet = me.floored()
+  const items = bot.inventory.items()
+  const filler = fillerBlock(bot)
+  const blocks = filler ? items.filter(i => i.name === filler).reduce((n, i) => n + i.count, 0) : 0
+  const raw = threatsAround(bot, 24)
+  const threats = raw.map(t => {
+    const e = bot.entities[t.id] as any
+    const md = e?.metadata as unknown[] | undefined
+    const lit = t.name === 'creeper' && e ? creeperFuseLit(e) : false
+    return {
+      name: t.name, dist: t.dist, los: t.los, lit, litMs: lit ? litFor(bot, e) : 0,
+      baby: md?.[16] === true, inWater: bot.blockAt(t.pos as any)?.name === 'water', health: typeof md?.[9] === 'number' ? md[9] as number : null
+    }
+  })
+  const home = getHome(agent)
+  const homeHere = home && sameDimension(bot, home) ? home : null
+  const rel = (p: { x: number, z: number }) => ({ x: p.x - me.x, z: p.z - me.z })
+  const homeDist = homeHere ? homeOffset(me, homeHere) : null
+  const floor = bot.blockAt(feet.offset(0, -1, 0))
+  const feetName = bot.blockAt(feet)?.name ?? ''
+  const t = bot.time?.timeOfDay ?? 6000
+  const dawn = toDawnS(t)
+  const sky = (bot.blockAt(feet) as any)?.skyLight
+  const protectedHere = !!agent.protectedAreas?.isProtected(me)
+  const onIce = /ice/.test(floor?.name ?? '')
+  const inWater = /water/.test(feetName)
+  const s = safetyOf(agent)
+  const pit = pitHere(bot, agent)
+  return {
+    health: bot.health,
+    food: bot.food,
+    defence: defenceOf(bot),
+    weapon: bestCarriedWeapon(items.map(i => i.name)),
+    hasFood: !!bestFood(bot),
+    blocks,
+    difficulty: difficultyOf(bot),
+    night: dawn > 0,
+    toDawnS: dawn,
+    dark: dawn === 0 && typeof sky === 'number' && sky < 8 && ((bot.blockAt(feet) as any)?.light ?? 15) < 8,
+    home: homeHere && homeDist !== null ? { dist: homeDist, throughThreats: homeThroughThreats(rel(homeHere), raw.filter(x => x.dist <= 12).map(x => rel(x.pos))) } : null,
+    atHome: homeDist !== null && homeDist <= (o.homeRange ?? 8),
+    bed: agent.getAction?.('sleep') && dawn > 0 ? (d => d === null ? null : { dist: d })(bedDist(bot)) : null,
+    threats,
+    roofed: roofAbove(bot, 12) !== null,
+    sealed: pit?.act === 'stay' || agent.currentAction?.name === 'bunker',
+    onIce,
+    inWater,
+    diggable: !!floor && floor.boundingBox === 'block' && !onIce && (blocks > 0 || HAND_DROPS.test(floor.name) || items.some(i => /_pickaxe$/.test(i.name))),
+    encloseBlocks: encloseCells(bot).length,
+    protectedHere,
+    exitDist: protectedHere ? exitPoint(me, homeHere, p => !!agent.protectedAreas?.isProtected({ x: p.x, y: me.y, z: p.z }), { maxDist: s.maxExitWalk, margin: 6 })?.dist ?? null : null,
+    landDist: onIce || inWater ? landNear(bot)?.dist ?? null : null,
+    canDig: !!agent.canDig && !!agent.getAction?.('bunker'),
+    canPlace: agent.settings.canPlace !== false,
+    headroom: freeAbove(bot),
+    hazard: pillarRefusalHere(bot),
+    escorting: !!escorting(agent),
+    nearBase: nearBase(bot, agent, creeperSettingsOf(agent)),
+    shelterFails: o.shelterFails,
+    homeBlocked: o.homeBlocked,
+    current: o.current,
+    allow: { go_home: !!agent.getAction?.('go_home'), shelter: !!agent.getAction?.('shelter'), cover: !!agent.getAction?.('ranged_defense'), ...o.allow }
+  }
+}
+
+const cache = new WeakMap<Bot, { at: number, key: string, d: SafetyDecision }>()
+
+/** The planner's decision now (cached for 250 ms per bot and set of options). */
+export function safetyNow (bot: Bot, agent: Agent, o: SituationOpts = {}): SafetyDecision {
+  const key = JSON.stringify(o)
+  const c = cache.get(bot)
+  if (c && c.key === key && Date.now() - c.at < 250) return c.d
+  const d = safetyPlan(readSituation(bot, agent, o), safetyOf(agent))
+  cache.set(bot, { at: Date.now(), key, d })
+  return d
+}
+
+/** Options that mean getting away from the fight (escape.ts runs them). */
+export const ESCAPES = new Set<SafetyOption>(['flee', 'shelter', 'go_home'])
+
+/** Waits in a shelter until morning (untilDay) or until no hostile is within 24 blocks, or maxMinutes. */
+async function waitItOut (bot: Bot, signal: AbortSignal, untilDay: boolean, maxMinutes: number): Promise<void> {
+  const until = Date.now() + maxMinutes * 60_000
+  while (Date.now() < until) {
+    checkAborted(signal)
+    if (untilDay ? toDawnS(bot.time.timeOfDay) === 0 : !threatsAround(bot, 24).length) return
+    await sleep(3000, signal)
+  }
+}
+
+/** Walls the bot in where it stands with carried blocks; true when every open side and the roof are filled. */
+async function enclose (ctx: ActionContext): Promise<{ ok: boolean, note: string }> {
+  const { bot, signal } = ctx
+  const cells = encloseCells(bot)
+  let placed = 0
+  for (const cell of cells) {
+    checkAborted(signal)
+    const filler = fillerBlock(bot)
+    if (!filler) break
+    try { await placeAt(bot, filler, cell, signal); placed++ } catch (e) { checkAborted(signal) }
+  }
+  const left = encloseCells(bot).length
+  return left === 0 ? { ok: true, note: `walled in with ${placed} blocks` } : { ok: false, note: `walled in ${placed} of ${cells.length}, ${left} open` }
+}
+
+/** Walk somewhere first (out of protection, onto land). Movement seam: the local movement planner replaces this goto once it lands. */
+async function walkTo (ctx: ActionContext, x: number, y: number | null, z: number): Promise<boolean> {
+  try {
+    await goto(ctx.bot, y === null ? new goals.GoalNearXZ(x, z, 2) : new goals.GoalNear(x, y, z, 1), ctx.signal)
+    return true
+  } catch (e) { checkAborted(ctx.signal); return false }
+}
+
+export const shelterAction = defineAction({
+  name: 'shelter',
+  capabilities: ['move'],
+  description: 'Close itself in until morning (or until the mobs leave) by whatever works where it is: walk out of a protected area and off ice or water first, ' +
+    'then dig down and seal the hole, or wall itself in with carried blocks, or pillar up out of melee reach. Used by stay_safe.',
+  params: z.object({
+    method: z.enum(['auto', 'dig', 'enclose', 'pillar']).default('auto').describe('how; auto lets the safety planner pick'),
+    untilDay: z.boolean().default(true).describe('stay until morning instead of until the mobs leave'),
+    maxMinutes: z.number().min(0.5).max(15).default(15).describe('give up waiting after this long')
+  }),
+  longRunning: true,
+  async run (ctx, p) {
+    const { bot, agent, log } = ctx
+    const notes: string[] = []
+    if (agent.protectedAreas.isProtected(bot.entity.position)) {
+      const home = getHome(agent)
+      const me = bot.entity.position
+      const out = exitPoint(me, home && sameDimension(bot, home) ? home : null, q => agent.protectedAreas.isProtected({ x: q.x, y: me.y, z: q.z }), { maxDist: safetyOf(agent).maxExitWalk, margin: 6 })
+      if (!out) return fail('protected here and no way out close by')
+      if (!await walkTo(ctx, out.x, null, out.z)) return fail(`couldn't walk out of the protected area to ${out.x} ${out.z}`)
+      notes.push(`walked out of the protected area to ${fmtPos(bot.entity.position)}`)
+    }
+    let method = p.method
+    if (method === 'auto') {
+      const d = safetyPlan({ ...readSituation(bot, agent), night: true, threats: [] }, safetyOf(agent))
+      const s = d.scores.find(x => x.option === 'shelter')
+      method = (s?.params.method as typeof method | undefined) ?? 'dig'
+      if (s?.params.land) {
+        const land = findLand(bot)
+        if (!land) return fail('on ice or in water and no land close by')
+        if (!await walkTo(ctx, land.x, land.y, land.z)) return fail(`couldn't get to land at ${land.x} ${land.y} ${land.z}`)
+        notes.push(`got to land at ${fmtPos(bot.entity.position)}`)
+      }
+    }
+    log.info(`shelter: ${method}${notes.length ? ` (${notes.join(', ')})` : ''}`)
+    const pre = notes.length ? `${notes.join(', ')}; ` : ''
+    if (method === 'dig') {
+      const r = await runInline(ctx, 'bunker', { untilDay: p.untilDay, maxMinutes: p.maxMinutes })
+      return r?.ok ? ok(pre + r.message) : fail(pre + (r?.message ?? 'no bunker action'))
+    }
+    if (method === 'pillar') {
+      const r = await runInline(ctx, 'pillar', { height: 2 })
+      if (!r?.ok) return fail(pre + (r?.message ?? 'no pillar action'))
+      await waitItOut(bot, ctx.signal, false, Math.min(p.maxMinutes, 2))
+      return ok(`${pre}${r.message}, waited up there`)
+    }
+    const e = await enclose(ctx)
+    if (!e.ok) return fail(pre + e.note)
+    await waitItOut(bot, ctx.signal, p.untilDay, p.maxMinutes)
+    return ok(`${pre}${e.note} at ${fmtPos(bot.entity.position)}, waited it out`)
+  }
+})

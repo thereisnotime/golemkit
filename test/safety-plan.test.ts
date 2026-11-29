@@ -1,0 +1,262 @@
+// The safety planner (src/skills/safetyPlan.ts). The deaths of 2026-11-29 as general cases:
+// respawning at spawn at night with nothing and walking 300 blocks home, skeletons with no shield
+// while hiding in cover with a zombie on it, turning its back on zombies, a creeper during
+// climb_out, drowning while getting air, sitting on a frozen lake failing to bunker. Most tests
+// generate many situations (mob mixes, distances, health, gear, time) from a seeded random source
+// and check properties of the pick rather than one fixture each.
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import {
+  safetyPlan, safetySettings, deathChance, swellChance, exitPoint, toDawnS, SAFETY_DEFAULTS, SafetySchema,
+  type SafetySituation, type SafetyThreat
+} from '../src/skills/safetyPlan.ts'
+import { safetyScore } from '../src/adapters/minecraft-java/behaviors/safety.ts'
+import { TOGGLES } from '../src/core/toggles.ts'
+
+const fist = { name: null, damage: 1, cooldownMs: 250 }
+const wood = { name: 'wooden_sword', damage: 4, cooldownMs: 625 }
+const stone = { name: 'stone_sword', damage: 5, cooldownMs: 625 }
+const iron = { name: 'iron_sword', damage: 6, cooldownMs: 625 }
+const diamond = { name: 'diamond_sword', damage: 7, cooldownMs: 625 }
+const WEAPONS = [fist, wood, stone, iron, diamond]
+const bare = { points: 0, toughness: 0 }
+const ironSet = { points: 15, toughness: 0 }
+
+const sit = (o: Partial<SafetySituation> = {}): SafetySituation => ({
+  health: 20, food: 20, defence: bare, weapon: stone, hasFood: true, blocks: 0, night: false, home: null, threats: [],
+  canDig: true, canPlace: true, diggable: true, ...o
+})
+const night = { night: true, toDawnS: 400 }
+
+/** A small seeded random source (mulberry32), so failures repeat. */
+function rng (seed: number) {
+  return () => {
+    seed |= 0; seed = seed + 0x6D2B79F5 | 0
+    let t = Math.imul(seed ^ seed >>> 15, 1 | seed)
+    t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t
+    return ((t ^ t >>> 14) >>> 0) / 4294967296
+  }
+}
+const pick = <T>(r: () => number, xs: readonly T[]): T => xs[Math.floor(r() * xs.length)]!
+const between = (r: () => number, a: number, b: number) => a + r() * (b - a)
+const MOBS = ['zombie', 'husk', 'zombie_villager', 'skeleton', 'stray', 'spider', 'creeper', 'pillager', 'witch', 'phantom', 'vindicator', 'drowned', 'enderman']
+
+function randomSituation (r: () => number): SafetySituation {
+  const threats: SafetyThreat[] = Array.from({ length: Math.floor(r() * 5) }, () => ({ name: pick(r, MOBS), dist: between(r, 1, 22), los: r() > 0.3, baby: r() > 0.9 }))
+  return sit({
+    health: Math.ceil(between(r, 1, 20)), food: Math.floor(between(r, 0, 20)), weapon: pick(r, WEAPONS), defence: r() > 0.6 ? ironSet : bare,
+    hasFood: r() > 0.4, blocks: pick(r, [0, 0, 3, 16]), night: r() > 0.5, toDawnS: between(r, 30, 500), threats,
+    home: r() > 0.3 ? { dist: between(r, 0, 400), throughThreats: r() > 0.8 } : null, bed: r() > 0.8 ? { dist: between(r, 2, 30) } : null,
+    roofed: r() > 0.8, onIce: r() > 0.9, inWater: r() > 0.9, diggable: r() > 0.3, protectedHere: r() > 0.85, exitDist: r() > 0.5 ? between(r, 5, 80) : null,
+    landDist: r() > 0.5 ? between(r, 5, 40) : null, canDig: r() > 0.2, canPlace: r() > 0.2, escorting: r() > 0.9, homeBlocked: r() > 0.9, shelterFails: Math.floor(r() * 5)
+  })
+}
+
+test('generated: the pick is always possible in the situation', () => {
+  const r = rng(1)
+  for (let i = 0; i < 3000; i++) {
+    const s = randomSituation(r)
+    const d = safetyPlan(s)
+    const ctx = JSON.stringify({ i, option: d.option, why: d.why, s })
+    if (d.urgent) continue
+    const close = s.threats.filter(t => t.dist <= 12)
+    if (d.option === 'flee') assert.ok(!close.some(t => ['phantom', 'vindicator'].includes(t.name) || (t.baby && ['zombie', 'husk', 'zombie_villager', 'drowned', 'spider'].includes(t.name))), ctx)
+    if (d.option === 'cover') assert.ok(s.threats.some(t => ['skeleton', 'stray', 'pillager', 'witch'].includes(t.name) && t.los !== false), ctx)
+    if (d.option === 'go_home') assert.ok(s.home && !s.homeBlocked && !s.atHome, ctx)
+    if (d.option === 'sleep') assert.ok(s.night && s.bed && !s.threats.some(t => t.dist <= 8), ctx)
+    if (d.option === 'eat') assert.ok(s.hasFood && s.food < 20, ctx)
+    if (d.option === 'shelter') {
+      assert.ok(s.canDig || s.canPlace, ctx)
+      assert.ok((s.shelterFails ?? 0) < SAFETY_DEFAULTS.maxShelterTries, ctx)
+      if (s.protectedHere) assert.ok(d.params.exit && s.exitDist != null && s.exitDist <= SAFETY_DEFAULTS.maxExitWalk, ctx)
+      if ((s.onIce || s.inWater) && d.params.method === 'dig') assert.ok(d.params.land, ctx)
+      if (d.params.method === 'enclose') assert.ok(s.canDig, 'never walls itself in without a way to dig out: ' + ctx)
+    }
+    if (d.option === 'none') assert.ok(d.gain < SAFETY_DEFAULTS.minGain, ctx)
+    assert.ok(Number.isFinite(d.gain), ctx)
+  }
+})
+
+test('generated: a lit creeper in blast range comes first, then drowning, whatever else is going on', () => {
+  const r = rng(2)
+  for (let i = 0; i < 500; i++) {
+    const s = randomSituation(r)
+    const dist = between(r, 0.5, 5.9)
+    const d = safetyPlan({ ...s, drowning: r() > 0.5, threats: [...s.threats, { name: 'creeper', dist, lit: true, litMs: between(r, 0, 1400) }] })
+    assert.equal(d.option, 'creeper')
+    assert.equal(d.urgent, true)
+    assert.ok(['evade', 'shield'].includes(d.params.mode as string))
+    const w = safetyPlan({ ...s, drowning: true })
+    assert.equal(w.option, 'air')
+  }
+  assert.notEqual(safetyPlan(sit({ threats: [{ name: 'creeper', dist: 6.5, lit: true }] })).option, 'creeper', 'out of the blast already')
+  assert.equal(safetyPlan(sit({ defence: { ...bare, shield: true }, food: 4, threats: [{ name: 'creeper', dist: 1.5, lit: true, litMs: 1300 }] })).params.mode, 'shield', 'too close to outrun: shield')
+})
+
+test('respawned at night with nothing: never a long walk home in the dark; digs in (out of spawn protection first); walks a short way home', () => {
+  const r = rng(3)
+  for (let i = 0; i < 300; i++) {
+    const far = between(r, 150, 400)
+    const s = sit({ ...night, weapon: fist, hasFood: false, food: 20, home: { dist: far }, protectedHere: r() > 0.5, exitDist: between(r, 10, 50) })
+    const d = safetyPlan(s)
+    assert.equal(d.option, 'shelter', `${Math.round(far)} blocks: ${d.why}`)
+    if (s.protectedHere) assert.equal(d.params.exit, true)
+    assert.equal(d.params.untilDay, true)
+    const near = safetyPlan({ ...s, protectedHere: false, home: { dist: between(r, 2 + 8, 25) } })
+    assert.equal(near.option, 'go_home', near.why)
+  }
+  // in spawn protection with no way out close: shelter is refused and says why
+  const stuck = safetyPlan(sit({ ...night, weapon: fist, hasFood: false, home: { dist: 330 }, protectedHere: true, exitDist: null }))
+  assert.match(stuck.refused.find(x => x.option === 'shelter')!.why, /protected/)
+  // gear makes a longer night walk worth it
+  const mid = { ...night, home: { dist: 70 } }
+  assert.equal(safetyPlan(sit({ ...mid, weapon: fist, hasFood: false })).option, 'shelter')
+  assert.equal(safetyPlan(sit({ ...mid, weapon: diamond, defence: ironSet })).option, 'go_home')
+})
+
+test('walking home at night does not flip to digging in at the edge: the running option sticks', () => {
+  let flips = 0
+  for (let dist = 20; dist <= 120; dist += 1) {
+    const a = safetyPlan(sit({ ...night, weapon: wood, home: { dist }, current: 'go_home' })).option
+    const b = safetyPlan(sit({ ...night, weapon: wood, home: { dist: dist - 1 }, current: 'go_home' })).option
+    if (a !== b) flips++
+  }
+  assert.ok(flips <= 1, `${flips} flips walking in`)
+})
+
+test('frozen lake or water at night: gets to land first to dig in, or walls itself in where it is with blocks', () => {
+  const r = rng(4)
+  for (let i = 0; i < 200; i++) {
+    const land = between(r, 3, 40)
+    const ice = safetyPlan(sit({ ...night, onIce: r() > 0.5, inWater: false, diggable: false, landDist: land, blocks: 0 }))
+    if (ice.option === 'shelter') { assert.equal(ice.params.land, true); assert.equal(ice.params.method, 'dig') }
+    const s = sit({ ...night, onIce: true, diggable: false, landDist: land, blocks: 16, encloseBlocks: 9 })
+    const walled = safetyPlan(s)
+    assert.equal(walled.option, 'shelter')
+    assert.equal(walled.params.method, 'enclose', 'blocks on it: no walk across the ice')
+  }
+  const lost = safetyPlan(sit({ ...night, onIce: true, diggable: false, landDist: null, blocks: 0 }))
+  assert.match(lost.refused.find(x => x.option === 'shelter')!.why, /ice/)
+})
+
+test('slow melee mobs in reach with a weapon: fight, do not turn your back (any health above a hit, 1-2 mobs)', () => {
+  const r = rng(5)
+  for (let i = 0; i < 400; i++) {
+    const n = 1 + Math.floor(r() * 2)
+    const health = Math.ceil(between(r, 5, 20))
+    const threats = Array.from({ length: n }, (_, k) => ({ name: pick(r, ['zombie', 'husk', 'zombie_villager']), dist: 1.2 + k }))
+    const s = sit({ health, weapon: pick(r, [stone, iron, diamond]), food: Math.floor(between(r, 0, 20)), hasFood: false, threats, canDig: false, canPlace: false })
+    const d = safetyPlan(s)
+    assert.equal(d.option, 'fight', `${n} at ${health}: ${d.why}`)
+  }
+})
+
+test('skeleton without a shield: no hiding in cover with a zombie on it; cover by day when it burns; dig in when hurt at night', () => {
+  const r = rng(6)
+  for (let i = 0; i < 300; i++) {
+    const health = Math.ceil(between(r, 6, 20))
+    const zombieOn = safetyPlan(sit({ health, threats: [{ name: 'skeleton', dist: between(r, 8, 15) }, { name: 'zombie', dist: 1.5 }], coverDist: 4 }))
+    assert.notEqual(zombieOn.option, 'cover', zombieOn.why)
+  }
+  assert.equal(safetyPlan(sit({ threats: [{ name: 'skeleton', dist: 12 }], coverDist: 4 })).option, 'cover')
+  const hurt = safetyPlan(sit({ ...night, health: 8, threats: [{ name: 'skeleton', dist: 10 }] }))
+  assert.ok(['shelter', 'cover'].includes(hurt.option), hurt.why)
+  assert.notEqual(safetyPlan(sit({ threats: [{ name: 'skeleton', dist: 12, los: false }] })).option, 'cover', 'no line of sight: nothing to hide from')
+})
+
+test('mobs that outrun the bot: never run from them', () => {
+  for (const name of ['vindicator', 'phantom', 'ravager']) {
+    for (const health of [4, 10, 20]) {
+      const d = safetyPlan(sit({ health, threats: [{ name, dist: 3 }] }))
+      assert.notEqual(d.option, 'flee', `${name} at ${health}`)
+      assert.ok(d.refused.some(x => x.option === 'flee' && /catch/.test(x.why)))
+    }
+  }
+})
+
+test('phantoms at night with no weapon: dig in instead of punching the sky', () => {
+  assert.equal(safetyPlan(sit({ ...night, weapon: fist, threats: [{ name: 'phantom', dist: 6 }] })).option, 'shelter')
+})
+
+test('a crowd: pillar up or shelter rather than fight four zombies at 12 health; a pillar never against archers or spiders', () => {
+  const crowd = [1.5, 2, 3, 3.5].map(dist => ({ name: 'zombie', dist }))
+  const d = safetyPlan(sit({ health: 12, blocks: 10, threats: crowd }))
+  assert.ok(['shelter', 'flee'].includes(d.option), d.why)
+  const archers = safetyPlan(sit({ health: 12, blocks: 10, canDig: false, threats: [...crowd, { name: 'skeleton', dist: 10 }] }))
+  assert.notEqual(archers.params.method, 'pillar')
+  const spider = safetyPlan(sit({ health: 12, blocks: 10, canDig: false, threats: [{ name: 'spider', dist: 2 }, ...crowd] }))
+  assert.notEqual(spider.params.method, 'pillar')
+})
+
+test('bodyguard: stays with its player at night and fights a crowd at full health', () => {
+  const escort = safetyPlan(sit({ ...night, escorting: true, home: { dist: 140 } }))
+  assert.equal(escort.option, 'none', escort.why)
+  const crowd = safetyPlan(sit({ escorting: true, threats: [1.5, 2, 3].map(dist => ({ name: 'zombie', dist })) }))
+  assert.equal(crowd.option, 'fight', crowd.why)
+})
+
+test('calm: carry on by day; rest when badly hurt; stay sealed in or under a roof at night; sleep with a bed close', () => {
+  assert.equal(safetyPlan(sit()).option, 'none')
+  assert.equal(safetyPlan(sit({ health: 3 })).option, 'hold')
+  assert.equal(safetyPlan(sit({ ...night, sealed: true })).option, 'none', 'nothing beats staying in the hole')
+  assert.equal(safetyPlan(sit({ ...night, roofed: true })).option, 'hold')
+  assert.equal(safetyPlan(sit({ ...night, bed: { dist: 10 }, home: { dist: 10 } })).option, 'sleep')
+  assert.equal(safetyPlan(sit({ ...night, bed: { dist: 10 }, threats: [{ name: 'zombie', dist: 6 }] })).refused.find(x => x.option === 'sleep')?.why, 'a zombie within 8 blocks')
+})
+
+test('eat first: hungry with the mob still far off; not with one in reach', () => {
+  const far = safetyPlan(sit({ food: 4, health: 10, threats: [{ name: 'zombie', dist: 14 }] }))
+  const eat = far.scores.find(x => x.option === 'eat')!
+  assert.ok(eat, far.why)
+  assert.ok(eat.loss <= Math.min(...far.scores.filter(x => x.option !== 'eat').map(x => x.loss)) + 0.5, far.why)
+  const close = safetyPlan(sit({ food: 4, health: 10, threats: [{ name: 'zombie', dist: 1.5 }] }))
+  assert.notEqual(close.option, 'eat', close.why)
+})
+
+test('more health never makes fighting the same mobs worse', () => {
+  const r = rng(7)
+  for (let i = 0; i < 300; i++) {
+    const threats = Array.from({ length: 1 + Math.floor(r() * 3) }, () => ({ name: pick(r, MOBS.filter(m => m !== 'creeper')), dist: between(r, 1, 10) }))
+    const weapon = pick(r, WEAPONS)
+    const loss = (health: number) => safetyPlan(sit({ health, threats, weapon })).scores.find(x => x.option === 'fight')?.loss
+    const lo = loss(6)
+    const hi = loss(18)
+    if (lo !== undefined && hi !== undefined) assert.ok(hi <= lo + 1e-9)
+  }
+})
+
+test('creepers walking up: the blast risk of hitting grows with the hits it takes', () => {
+  assert.ok(swellChance(3) < swellChance(5))
+  assert.ok(swellChance(20) <= 0.9)
+})
+
+test('numbers: death chance, dawn, exit from protection', () => {
+  assert.equal(deathChance(0, 10), 0)
+  assert.ok(deathChance(10, 20) < 0.05)
+  assert.ok(deathChance(10, 10) > 0.45 && deathChance(10, 10) < 0.55)
+  assert.ok(deathChance(20, 5) > 0.95)
+  assert.equal(toDawnS(6000), 0)
+  assert.equal(toDawnS(13_460), 500)
+  const prot = (p: { x: number, z: number }) => Math.hypot(p.x, p.z) < 20
+  const e = exitPoint({ x: 0, z: 0 }, { x: 0, z: 300 }, prot, { maxDist: 56, margin: 6 })!
+  assert.ok(e.z > 20 && Math.abs(e.x) < 3, 'out towards home')
+  assert.equal(exitPoint({ x: 0, z: 0 }, null, () => true, { maxDist: 56, margin: 6 }), null)
+})
+
+test('behaviour score: nothing for carrying on or the reflexes\' hard rules, more for a bigger gain', () => {
+  assert.equal(safetyScore({ option: 'none', gain: 0, urgent: false }), 0)
+  assert.equal(safetyScore({ option: 'creeper', gain: Infinity, urgent: true }), 0)
+  assert.ok(safetyScore({ option: 'shelter', gain: 10, urgent: false }) > safetyScore({ option: 'hold', gain: 2, urgent: false }))
+  assert.ok(safetyScore({ option: 'cover', gain: 100, urgent: false }) <= 95)
+})
+
+test('settings: defaults, a bad value keeps the default, every key has a toggle, off does nothing', () => {
+  assert.deepEqual(safetySettings(undefined), SAFETY_DEFAULTS)
+  assert.equal(safetySettings({ minGain: 'x' }).minGain, SAFETY_DEFAULTS.minGain)
+  assert.equal(safetySettings({ nightDps: 0.3 }).nightDps, 0.3)
+  const keys = TOGGLES.filter(t => t.key.startsWith('safety.')).map(t => t.key.slice(7)).sort()
+  assert.deepEqual(keys, Object.keys(SafetySchema.shape).sort())
+  for (const t of TOGGLES.filter(t => t.key.startsWith('safety.'))) assert.ok(t.schema.safeParse((SAFETY_DEFAULTS as any)[t.key.slice(7)]).success, t.key)
+  assert.equal(safetyPlan(sit({ ...night, home: { dist: 300 } }), { ...SAFETY_DEFAULTS, enabled: false }).option, 'none')
+  assert.equal(safetyPlan(sit({ drowning: true }), { ...SAFETY_DEFAULTS, enabled: false }).option, 'air', 'hard rules stay')
+})

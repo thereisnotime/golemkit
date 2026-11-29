@@ -167,8 +167,8 @@ at 4 health without a mob in sight; that is why air and health count without a h
 **Underground fights** ([reflexes](/concepts/world#reflexes)): the same test runs when the bot is hit or a hostile is
 within 6 blocks, or while health is still dropping (drowning, lava, a fall). Underground (3+
 solid blocks overhead and little sky light) and losing, it runs
-`climb_out` instead of `defend`, whatever `reflexes.retreatBelow` says (Pax keeps 0 there and
-still climbs out underground). A melee mob right on it at its level still gets fought
+`climb_out` instead of `defend`, unless the [safety planner](/concepts/world#safety-planner)
+would fight the mobs on it there (one or two zombies it can beat). A melee mob right on it at its level still gets fought
 (`keepClimbing`), and the climb is retried 15 seconds later. Once started, the climb isn't taken
 over by another reflex (`ranged_defense` never, a fight only for a melee mob right next to it);
 that is the [reflex referee](/concepts/world#reflexes). Once no hostile is within 6 blocks, the

@@ -5,7 +5,6 @@ import {
   motion, facingTowards, shouldRetarget, inLineOfFire, type GuardThreat, type FeedState
 } from '../src/skills/guard-plan.ts'
 import { attackRefusal, type AttackCandidate } from '../src/skills/tactics.ts'
-import { assessDanger } from '../src/adapters/minecraft-java/behaviors/safety.ts'
 import { setEscort, escorting } from '../src/skills/bodyguard.ts'
 import { defaultBehaviorRegistry } from '../src/brains/behaviors/index.ts'
 
@@ -154,20 +153,6 @@ test('motion: approaching and diving from two samples', () => {
   assert.equal(facingTowards(Math.PI, { x: 0, y: 0, z: 10 }, { x: 0, y: 0, z: 0 }), false)
 })
 
-test('stay_safe does not go home at night while a bodyguard escorts someone', () => {
-  const agent: any = { storage: { get: (_k: string, d: unknown) => d }, protectedAreas: { isProtected: () => false }, getAction: () => null, canDig: false }
-  const home = { x: 100, y: 64, z: 100 }
-  agent.storage.get = (k: string, d: unknown) => k === 'home' ? home : d
-  const bot: any = { entity: { position: { x: 0, y: 64, z: 0, offset: () => ({}) } }, health: 20, entities: {}, inventory: { items: () => [] } }
-  const bb: any = { facts: { isNight: true, sleeping: false, homeDistance: 141 } }
-  const o = { retreatBelow: 10, mobRadius: 10, surroundedBy: 3, pillar: true, avoidWater: true, homeAtNight: true, homeRange: 8, shelterUnprepared: true, ranged: true }
-  const before = assessDanger({ agent, bot, bb }, o)
-  setEscort(agent, 'Owner')
-  assert.equal(escorting(agent), 'Owner')
-  assert.equal(assessDanger({ agent, bot, bb }, o), null)
-  assert.notEqual(before, null, 'sanity: without the escort it does want to leave')
-})
-
 test('bodyguard is registered, at behaviour level, with the documented options', () => {
   const reg = defaultBehaviorRegistry()
   const def = reg.get('bodyguard')!
@@ -187,20 +172,6 @@ test('protect drops its target for a clearly more urgent one, not for a close ca
   assert.equal(shouldRetarget(4, two), null, 'two zombies a few blocks apart: keep the current one')
   assert.equal(shouldRetarget(99, two)?.id, 3, 'the current target is no threat any more')
   assert.equal(shouldRetarget(3, []), null)
-})
-
-test('stay_safe: a healthy bodyguard keeps fighting in a crowd, a hurt one still gets out', () => {
-  const agent: any = { storage: { get: (_k: string, d: unknown) => d }, protectedAreas: { isProtected: () => false }, getAction: () => null, canDig: false }
-  const at = (x: number) => ({ x, y: 64, z: 0 })
-  const zombie = (id: number, x: number) => ({ id, name: 'zombie', type: 'hostile', position: at(x) })
-  const bot: any = { entity: { position: at(0) }, health: 20, entities: { 1: zombie(1, 2), 2: zombie(2, -2), 3: zombie(3, 3) }, inventory: { items: () => [] } }
-  const bb: any = { facts: { isNight: false, sleeping: false, homeDistance: null } }
-  const o = { retreatBelow: 10, mobRadius: 10, surroundedBy: 3, pillar: true, avoidWater: true, homeAtNight: true, homeRange: 8, shelterUnprepared: false, ranged: true }
-  assert.equal(assessDanger({ agent, bot, bb }, o), 'surrounded', 'not escorting: 3 zombies within 6 is surrounded')
-  setEscort(agent, 'Owner')
-  assert.equal(assessDanger({ agent, bot, bb }, o), null, 'escorting at full health: fight')
-  bot.health = 12
-  assert.equal(assessDanger({ agent, bot, bb }, o), 'surrounded', 'escorting and hurt: get out')
 })
 
 test('protect holds fire when the player is in the line of fire', () => {

@@ -1,5 +1,5 @@
 // go_home / stay_safe loop: an at-home check that measures in 3D with some vertical slack,
-// stay_safe's night hysteresis and go_home back-off, and the controller's flip back-off.
+// stay_safe's go_home back-off, and the controller's flip back-off.
 import { test } from 'node:test'
 import { minecraftView } from './fake-attach.ts'
 import assert from 'node:assert/strict'
@@ -8,9 +8,7 @@ import { NpcController } from '../src/brains/npc/controller.ts'
 import type { Behavior } from '../src/brains/npc/index.ts'
 import { ok, createLogger, type ActionResult } from '../src/core/index.ts'
 import { atHome, homeOffset, navigation } from '../src/skills/navigation.ts'
-import {
-  assessDanger, needsHome, homeBackoffMs, newHomeTrips, HOME_BACKOFF_MS, MAX_HOME_BACKOFF_MS, HOME_SETTLE_MS
-} from '../src/adapters/minecraft-java/behaviors/safety.ts'
+import { homeBackoffMs, HOME_BACKOFF_MS, MAX_HOME_BACKOFF_MS } from '../src/adapters/minecraft-java/behaviors/safety.ts'
 
 // Pax's home and spots from the log of the loop
 const HOME = { x: 560, y: 68, z: -46 }
@@ -76,52 +74,13 @@ test('go_home retries a path stopped at the start, then reports the real reason'
   assert.match(r2.message, /kept being stopped/)
 })
 
-// ------------------------------------------------------------------ stay_safe night hysteresis and back-off
-
-test('needsHome: starts beyond homeRange, keeps going until arriveRange, more slack just after arriving', () => {
-  const base = { homeRange: 8, arriveRange: 4, running: false, sinceArrivedMs: Infinity }
-  assert.equal(needsHome(7.9, base), false)
-  assert.equal(needsHome(8.5, base), true)
-  assert.equal(needsHome(6, { ...base, running: true }), true, 'on the way: no stop at the edge of homeRange')
-  assert.equal(needsHome(3.9, { ...base, running: true }), false)
-  assert.equal(needsHome(10, { ...base, sinceArrivedMs: 1000 }), false, 'just got home: a chore 10 blocks out is fine')
-  assert.equal(needsHome(12.5, { ...base, sinceArrivedMs: 1000 }), true)
-  assert.equal(needsHome(10, { ...base, sinceArrivedMs: HOME_SETTLE_MS }), true)
-  assert.equal(needsHome(4.2, { ...base, running: true, sinceArrivedMs: 1000 }), false, 'go_home just succeeded: no new trip at the arrive edge')
-})
+// ------------------------------------------------------------------ stay_safe go_home back-off
 
 test('go_home back-off: 60 s, doubling, capped', () => {
   assert.equal(homeBackoffMs(0), 0)
   assert.equal(homeBackoffMs(1), HOME_BACKOFF_MS)
   assert.equal(homeBackoffMs(2), 2 * HOME_BACKOFF_MS)
   assert.equal(homeBackoffMs(9), MAX_HOME_BACKOFF_MS)
-})
-
-function nightCtx (pos: { x: number, y: number, z: number }, current: string | null = null, now = 1_000_000) {
-  const agent: any = { storage: { get: (k: string, d: unknown) => k === 'home' ? HOME : d }, protectedAreas: { isProtected: () => false }, getAction: () => null, canDig: false }
-  const bot: any = { entity: { position: pos }, health: 20, entities: {}, inventory: { items: () => [] } }
-  const bb: any = { facts: { isNight: true, sleeping: false, homeDistance: 9 } }
-  return { agent, bot, bb, current, now }
-}
-
-const O = { retreatBelow: 10, mobRadius: 10, surroundedBy: 3, pillar: true, avoidWater: true, homeAtNight: true, homeRange: 8, shelterUnprepared: true, ranged: true }
-
-test('stay_safe: no flapping at the edge of homeRange', () => {
-  // from the log: 564 68 -38 is 8.3 out, 561 61 -39 only 7.7 once the height slack applies
-  assert.equal(assessDanger(nightCtx({ x: 564, y: 68, z: -38 }), O), 'night')
-  assert.equal(assessDanger(nightCtx({ x: 561, y: 61, z: -39 }), O), null)
-  // walking back it doesn't drop out at 8 ("no longer applies"), only once within go_home's range
-  assert.equal(assessDanger(nightCtx({ x: 563, y: 68, z: -40 }, 'stay_safe'), O), 'night')
-  assert.equal(assessDanger(nightCtx({ x: 561, y: 68, z: -44 }, 'stay_safe'), O), null)
-  // just got home: a chore at 8.3 blocks doesn't send it back
-  const trips = { ...newHomeTrips(), arrivedAt: 1_000_000 - 30_000 }
-  assert.equal(assessDanger(nightCtx({ x: 564, y: 68, z: -38 }), O, trips), null)
-})
-
-test('stay_safe: after a failed go_home it holds position until the back-off ends', () => {
-  const trips = { ...newHomeTrips(), failures: 1, backoffUntil: 1_000_000 + 30_000 }
-  assert.equal(assessDanger(nightCtx({ x: 570, y: 68, z: -30 }), O, trips), 'hold')
-  assert.equal(assessDanger(nightCtx({ x: 570, y: 68, z: -30 }, null, 1_000_000 + 31_000), O, trips), 'night')
 })
 
 // ------------------------------------------------------------------ controller flip back-off
@@ -194,13 +153,6 @@ test('go_home: stopping right at the edge of the range counts as home', async ()
   const { bot, agent } = homeBot(pos, () => { Object.assign(pos, { x: 564.8, z: -45.5 }); return Promise.resolve() })
   const r = await goHomeAction().run({ agent, bot, signal: new AbortController().signal } as any, { range: 4 }) as ActionResult
   assert.equal(r.ok, true, r.message)
-})
-
-test('stay_safe: night does not pull it out of its own mine (dig_mine has its own retreat)', () => {
-  const c = nightCtx({ x: 600, y: 16, z: -60 })
-  c.agent.currentAction = { name: 'dig_mine' }
-  assert.equal(assessDanger(c, O), null)
-  assert.equal(assessDanger(nightCtx({ x: 600, y: 16, z: -60 }), O), 'night')
 })
 
 test('dry land offsets: near rings first, out to the lake-size radius with 16 directions', async () => {

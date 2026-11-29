@@ -9,12 +9,13 @@ import type { Bot } from 'mineflayer'
 import type { Entity } from 'prismarine-entity'
 import { goals, FLYING, isHostile, sleep, checkAborted, Scope } from '../core/index.ts'
 import { equipForTarget, hasRanged, shootAt, readyShield, isRangedMob, meleeDamage, DEFAULT_MAX_CHASE, type WeaponFlags } from './weapons.ts'
-import { attackCooldownMs, swingDecision, spacing, chaseRefusal, outnumbered, shouldEatInLull, creeperMove, MELEE_REACH } from './tactics.ts'
+import { attackCooldownMs, swingDecision, spacing, chaseRefusal, outnumbered, creeperMove, MELEE_REACH } from './tactics.ts'
 import { hitStyle, sweepWorth, wantKnockback, shieldAgainstMelee, creeperEscape, goldenAppleNow, rangedUseless, SPRINT_LEAD_MS, CREEPER_FUSE_MS, LEAP_GAIN, type HitStyle } from './techniques.ts'
 import { dodgeLayer } from './dodge.ts'
 import { DODGE_DEFAULTS } from './dodgePlan.ts'
 import { bestFood } from './survival.ts'
 import { retreatCheck } from './retreat.ts'
+import { agentFor, safetyNow } from './safety.ts'
 import { enchantsOf } from './enchants.ts'
 
 export type FightEnd = 'killed' | 'escaped' | 'timeout' | 'gave_up' | 'heal' | 'outnumbered' | 'retarget'
@@ -403,8 +404,9 @@ export async function fightTarget (bot: Bot, target: Entity, signal: AbortSignal
 
       // a lull: nothing close and hunger blocks regeneration
       if (tactical && Date.now() - lastEat > 5000) {
-        const nearest = nearestHostileDist(bot)
-        if (shouldEatInLull({ health: bot.health, food: bot.food, nearestMob: nearest, hasFood: !!bestFood(bot), hasGoldenApple: bot.inventory.items().some(i => GOLDEN.test(i.name)) })) {
+        const agent = agentFor(bot)
+        // the safety planner's eat-first: eating now and then fighting beats fighting on hungry
+        if (agent && bestFood(bot) && nearestHostileDist(bot) >= 4 && safetyNow(bot, agent, { allow: { hold: false, sleep: false, go_home: false, shelter: false, flee: false, cover: false } }).option === 'eat') {
           lastEat = Date.now()
           if (mode === 'path') { bot.pathfinder.setGoal(null); mode = 'still' }
           clearMoves(bot)

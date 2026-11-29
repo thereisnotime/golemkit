@@ -4,7 +4,7 @@
 //        [--seed 1] [--sword stone|iron] [--armour] [--tester-food 8] [--interval 30] [--cap 8]
 //        [--time keep|day|night] [--wait-day] [--phantoms] [--waves mixed|ranged] [--bow] [--blocks 0] [--no-intercept] [--no-pull] [--variants a,b]
 //        [--tag run] [--scout] [--cleanup] [--force]
-//        [--duel zombie,skeleton,creeper,vindicator,mixed] [--duel-count 2] [--dodge on,off] [--retreat on|off] [--retreat-below 8] [--clutch 5] [--clutch-height 22]
+//        [--duel zombie,skeleton,creeper,vindicator,mixed] [--duel-count 2] [--dodge on,off] [--retreat on|off] [--clutch 5] [--clutch-height 22]
 //        [--no-shield] [--bread 16]
 // DIRECTOR (default ClaudeTest, an op) runs everything with commands: before every phase it
 // kills leftover tagged mobs, fills explosion holes in the arena floor, resets both
@@ -39,7 +39,7 @@
 // plays every duel once per dodge setting (combat.dodge.enabled, set live, reset at the end; order
 // flipped on every repeat) and counts the dodge layer's leaps, arrows dodged and projectile hits.
 // --retreat off turns settings.retreat off (the old 4-health rule) to compare with the risk-based
-// retreat; --retreat-below sets reflexes.retreatBelow (0 = stand ground, like Pax). Each duel row
+// retreat. Each duel row
 // counts the escapes (retreatHistory) and the routes they took.
 // --clutch N tests the water bucket reflex alone: N drops from --clutch-height (default 22, 19 damage without water) blocks
 // above the arena floor with a water bucket, then N stands on a fire block; counts health lost and
@@ -95,8 +95,6 @@ const MIXED = ['zombie', 'skeleton', 'creeper']
 const CLUTCH = Number(opt('clutch', '0'))
 /** settings.retreat.enabled: --retreat off is the old fixed 4-health rule, to compare with the risk-based retreat. */
 const RETREAT = opt('retreat', 'on') !== 'off'
-/** reflexes.retreatBelow for the bot (0 = stand ground, like Pax); unset = the variant's 8. */
-const RETREAT_BELOW = argv.includes('--retreat-below') ? Number(opt('retreat-below', '8')) : null
 const CLUTCH_HEIGHT = Number(opt('clutch-height', '22'))
 
 type Phase = 'guard' | 'follow' | 'none'
@@ -155,7 +153,7 @@ function summonNbt (mob: string): string {
 const botVariant = defineVariant({
   name: 'guard-bench',
   skills: [...standardSkills(), navigation(), ...extendedSkills()],
-  brains: [reflexes(), behaviorsBrain({ defaults: { stay_safe: { shelterUnprepared: false } }, autoHome: false })]
+  brains: [reflexes(), behaviorsBrain({ defaults: { stay_safe: { shelter: false } }, autoHome: false })]
 })
 const testerVariant = defineVariant({
   name: 'guard-bench-tester',
@@ -311,7 +309,7 @@ async function main (): Promise<void> {
   await cmd(`/tp ${DIRECTOR} ${X + 24.5} ${(park?.y ?? G) + 1} ${Z + 0.5}`)
 
   // ---- bot and tester ----
-  const botSettings = { retreat: { enabled: RETREAT }, ...(RETREAT_BELOW !== null ? { reflexes: { retreatBelow: RETREAT_BELOW } } : {}) }
+  const botSettings = { retreat: { enabled: RETREAT } }
   const newBot = () => new Agent(botVariant, server, { username: BOT, dataDir: `${DATA}/agents`, canDig: true, owners: [TESTER], settings: botSettings })
   let bot = newBot()
   const tester = new Agent(testerVariant, server, { username: TESTER, dataDir: `${DATA}/agents`, canDig: true })
@@ -603,7 +601,7 @@ async function main (): Promise<void> {
           minutes: MINUTES, seed: SEED, sword: SWORD, armour: ARMOUR, bow: BOW, shield: SHIELD, blocks: BLOCKS, summoned: st.summoned,
           kills, killsPerMin: Math.round(kills / MINUTES * 10) / 10, botDeaths: st.botDeaths, botHits: st.botHits,
           botDamage: Math.round(st.botDamage), damagePerKill: kills ? Math.round(st.botDamage / kills * 10) / 10 : null,
-          explosions: st.explosions, explosionsNearBot: st.explosionsNear, retreat: RETREAT, retreatBelow: RETREAT_BELOW, escapes: escapes.length, routes,
+          explosions: st.explosions, explosionsNearBot: st.explosionsNear, retreat: RETREAT, escapes: escapes.length, routes,
           dodges: dz.dodges, arrowDodges: dz.arrowDodges, arrowsDodged: dz.arrowsDodged, arrowHits: dz.arrowHits, meleeSteps: dz.meleeSteps, creeperLeaps: dz.creeperLeaps
         }
         log(`RESULT ${JSON.stringify(result)}`)

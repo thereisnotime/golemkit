@@ -57,8 +57,8 @@ test('fleet entries can reference profiles', () => {
 })
 
 test('reflexes.rangedDefense reaches settings.reflexes', () => {
-  const p = parseProfile('variant: x\nreflexes: { rangedDefense: false, retreatBelow: 0 }\n')
-  assert.deepEqual((p.options.settings as any).reflexes, { rangedDefense: false, retreatBelow: 0 })
+  const p = parseProfile('variant: x\nreflexes: { rangedDefense: false, eatBelow: 12 }\n')
+  assert.deepEqual((p.options.settings as any).reflexes, { rangedDefense: false, eatBelow: 12 })
 })
 
 test('unknown profile keys are reported, not fatal', () => {

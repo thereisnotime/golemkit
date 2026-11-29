@@ -6,11 +6,12 @@
 // and picks shoot back / shield up / cover / back off by health and gear. It preempts whatever
 // job runs (scouting for food, chopping), which resumes afterwards.
 // Underground (settings.mining): at mining.retreatBelow health or with mining.retreatHostiles
-// hostiles close, it climbs out (climb_out) instead of standing to fight, whatever
-// reflexes.retreatBelow says; a melee mob right on it still gets fought (keepClimbing).
-// One or two slow melee mobs (zombies, husks, drowned on land) it can beat, or can't get away
-// from without free hits, are fought instead of fled (retreat.standGround, standPlan.ts): that
-// overrides retreatBelow, the underground climb-out and ranged cover with a zombie on it.
+// hostiles close, it climbs out (climb_out) instead of standing to fight, unless the safety
+// planner would fight the mobs on it there; a melee mob right on it still gets fought (keepClimbing).
+// Fight or get away is the safety planner's call (skills/safety.ts, safetyPlan.ts): when hit or
+// with a mob close it scores fighting, running, going home, sheltering and taking cover against
+// the mobs around, its health and gear, the night and the ground, and the reflex starts defend,
+// retreat (which takes the planner's best escape route) or ranged_defense accordingly.
 // Creepers have a watch of their own (every 250 ms, creeperPlan.creeperWatch): during any action
 // a lit fuse in blast range is run from (or blocked with a shield), and one walking up is hit
 // (defend) or baited (the creeper action), whatever else runs. Stuck in powder snow, fire or a
@@ -22,19 +23,19 @@ import { newStuckWatch, noteStuckResult, noteStuckSample, unstickDue, afterUnsti
 import { isRangedMob } from '../../../skills/weapons.ts'
 import { threats, leftMobs } from '../../../skills/combat.ts'
 import { stillLeft } from '../../../skills/tactics.ts'
-import { fightFood, creeperFuseLit, shieldDisabled } from '../../../skills/fight.ts'
-import { retreatOf, retreatCheck, standNow } from '../../../skills/retreat.ts'
+import { creeperFuseLit, shieldDisabled } from '../../../skills/fight.ts'
 import { creeperWatch } from '../../../skills/creeperPlan.ts'
-import { creeperSettingsOf, nearBase, carriedDamage, litFor } from '../../../skills/creeper.ts'
+import { creeperSettingsOf, litFor } from '../../../skills/creeper.ts'
+import { safetyNow, readSituation, safetyOf, registerAgent, ESCAPES } from '../../../skills/safety.ts'
+import { creeperHow } from '../../../skills/creeperPlan.ts'
 import { stuckIn } from '../../../skills/hazard.ts'
 import { isEscaping } from '../../../skills/escape.ts'
 import { gearPlan, hasGearUpgrade } from '../../../skills/gear.ts'
 import { escorting } from '../../../skills/bodyguard.ts'
 import { rangedSituation, onRangedAlarm, noteUnexplainedHit } from '../../../skills/ranged.ts'
-import { isShooter, rangedResponse } from '../../../skills/ranged-plan.ts'
-import { wornArmorPoints } from '../../../skills/gear.ts'
+import { isShooter } from '../../../skills/ranged-plan.ts'
 import { clutchInputs, extinguishInputs, hasWaterBucket, burning } from '../../../skills/clutch.ts'
-import { totemSwap, retreatPointless, retreatReason } from '../../../skills/techniques.ts'
+import { totemSwap } from '../../../skills/techniques.ts'
 import { pvpAllowed } from '../../../skills/defense.ts'
 import { pvpCandidate, PVP_ACTIONS } from '../../../skills/pvp-actions.ts'
 import { mayReplace } from '../../../skills/reflexPlan.ts'
@@ -49,10 +50,6 @@ export interface ReflexOptions {
   autoEat?: boolean
   /** Eat when food drops below this. */
   eatBelow?: number
-  /** At or below this health, back off instead of fighting. Default 8 (4 hearts). */
-  retreatBelow?: number
-  /** Don't fight mobs standing in water below this health (drowned, guardians). Default 14. */
-  waterFightAbove?: number
   /** React to mobs shooting at the bot (ranged_defense). Default true. */
   rangedDefense?: boolean
   /** Get air when drowning (the `air` action). Default true. */
@@ -76,10 +73,10 @@ export const reflexes = (defaults: ReflexOptions = {}) => {
       // use, so in-game changes (config_set reflexes.*) apply immediately.
       const cfg = () => {
         const o: ReflexOptions = { ...defaults, ...(agent.settings.reflexes as ReflexOptions | undefined) }
-        return { selfDefense: o.selfDefense ?? true, autoEat: o.autoEat ?? true, eatBelow: o.eatBelow ?? 15, retreatBelow: o.retreatBelow ?? 8, waterFightAbove: o.waterFightAbove ?? 14, rangedDefense: o.rangedDefense ?? true, air: airSettings(o) }
+        return { selfDefense: o.selfDefense ?? true, autoEat: o.autoEat ?? true, eatBelow: o.eatBelow ?? 15, rangedDefense: o.rangedDefense ?? true, air: airSettings(o) }
       }
+      registerAgent(bot, agent)
       let busy = false
-      let bunkerFailedAt = 0
       let gearTriedAt = 0
       const combatCfg = () => (agent.settings.combat ?? {}) as { autoArmor?: boolean, disengageToHeal?: boolean, totem?: boolean, waterClutch?: boolean }
       // ---- arbitration: one reflex holds the body for a while (reflexPlan.ts) ----
@@ -200,20 +197,22 @@ export const reflexes = (defaults: ReflexOptions = {}) => {
         } catch {}
       }, 500)
 
-      const inWater = (e: any) => {
-        const b = bot.blockAt(e.position)
-        return b?.name === 'water' || e.name === 'drowned' || e.name === 'guardian'
+      // what the safety planner says about the mobs around (cached 250 ms)
+      const plan = () => safetyNow(bot, agent)
+      const standing = () => plan().option === 'fight'
+      /** Start what the plan says about the mobs around; false when it says nothing to do. */
+      const follow = (cur: string): boolean => {
+        const d = plan()
+        if (ESCAPES.has(d.option)) {
+          if (cur !== 'retreat' && agent.getAction('retreat')) { agent.log.debug(`reflex: ${d.why}`); void reflex('retreat') }
+          return true
+        }
+        if (d.option === 'cover' && cfg().rangedDefense && agent.getAction('ranged_defense')) {
+          if (cur !== 'ranged_defense' && !(cur === 'protect' && bot.health > 6)) { rangedTriedAt = Date.now(); void reflex('ranged_defense', true) }
+          return true
+        }
+        return false
       }
-      // Running from flyers is pointless (they're faster); fight them even when low.
-      // Neither from mobs that outrun it at low health (combat.fightFastMobs): it would die from
-      // behind. The water rule (drowned, guardians) still applies to those.
-      const fastMob = (mob: any) => retreatPointless({ enabled: (agent.settings.combat as { fightFastMobs?: boolean } | undefined)?.fightFastMobs !== false, mob: mob?.name })
-      // one or two slow melee mobs it can beat (or can't run from without free hits): fight them (standPlan.ts)
-      const standing = (cornered = false) => standNow(bot, retreatOf(agent), { cornered, log: m => agent.log.info(m) })?.stand === true
-      const shouldRetreat = (mob: any) => retreatReason({
-        health: bot.health, retreatBelow: cfg().retreatBelow, waterFightAbove: cfg().waterFightAbove,
-        flying: FLYING.has(mob.name ?? ''), fast: fastMob(mob), mobInWater: inWater(mob)
-      }) !== null && !standing()
 
       // Climbing out of a cave (climb_out, or goto starting underground): going on up beats
       // stopping to fight unless a melee mob is right on us (keepClimbing). Fighting underground
@@ -239,7 +238,7 @@ export const reflexes = (defaults: ReflexOptions = {}) => {
         const why = undergroundRetreat({ ...u, health: bot.health }, s)
         if (!why) return false
         // zombies on it: climbing turns its back on them all the way up; fight them where it is
-        if (!/air/.test(why) && nearestHostile(bot, bot.entity.position, 4) && standing(true)) return false
+        if (!/air/.test(why) && nearestHostile(bot, bot.entity.position, 4) && standing()) return false
         if (!arbitrate('climb_out')) return false
         climbTriedAt = Date.now()
         escaping = true
@@ -259,24 +258,15 @@ export const reflexes = (defaults: ReflexOptions = {}) => {
         const s = rangedSituation(bot)
         if (!s.active.length || !(s.underFire || s.aimed)) return
         if (climbingAway(s.active[0]!.e)) return
-        const hide = rangedResponse({
-          health: bot.health,
-          armor: wornArmorPoints(bot),
-          bow: false,
-          shield: true,
-          melee: true,
-          shooters: s.active,
-          patrol: s.patrol,
-          coverNear: true
-        })
-        const mustHide = hide?.act === 'cover' || hide?.act === 'build' || hide?.act === 'retreat'
+        // the safety planner would hide (cover) or get away from them
+        const d = plan()
+        const mustHide = d.option === 'cover' || ESCAPES.has(d.option)
         // a fight already running (defend, attack) goes for archers itself; only take over to hide
         if ((cur === 'defend' || cur === 'attack') && !mustHide) return
         // a melee mob on us: defend deals with it first (it ranks archers with a shot right after);
-        // hiding behind cover with a zombie on it is free hits (Pax lost 13 health that way), so
-        // only backing off (retreat) beats defend then
+        // hiding behind cover with a zombie on it is free hits (Pax lost 13 health that way)
         const melee = nearestHostile(bot, bot.entity.position, 3)
-        if (melee && !isShooter(melee.name, (melee as any).heldItem?.name) && (!mustHide || hide?.act !== 'retreat')) return
+        if (melee && !isShooter(melee.name, (melee as any).heldItem?.name) && d.option !== 'cover') return
         // a bodyguard fights archers for its player; take over only when it is about to die
         if (cur === 'protect' && bot.health > 6) return
         rangedTriedAt = Date.now()
@@ -296,33 +286,14 @@ export const reflexes = (defaults: ReflexOptions = {}) => {
           bot.nearestEntity((e: any) => isHostile(e) && FLYING.has(e.name ?? '') && e.position.distanceTo(bot.entity.position) < 20)
         if (!mob) return
         const cur = agent.currentAction?.name
-        if (cur === 'bunker' || cur === 'creeper' || PVP_ACTIONS.has(cur ?? '') || cur === 'water_bucket' || cur === 'air' || isEscaping(bot)) return
-        // Phantoms at night with no weapon (or hurt): dig in instead of punching the sky.
-        const unarmed = !bot.inventory.items().some(i => /_(sword|axe)$/.test(i.name))
-        const night = bot.time.timeOfDay >= 12_500 && bot.time.timeOfDay <= 23_500
-        // a bodyguard stays with its player unless it is about to die
-        const guarding = !!escorting(agent) && bot.health > 6
-        if (mob.name === 'phantom' && night && (unarmed || bot.health <= 12) && !guarding && agent.canDig && agent.getAction('bunker') &&
-            !agent.protectedAreas.isProtected(bot.entity.position) && Date.now() - bunkerFailedAt > 60_000) {
-          // A failed bunker (thin ground, nothing to seal with) isn't retried for a minute; fight instead.
-          if (!busy && arbitrate('bunker')) {
-            busy = true
-            void agent.act('bunker', {}, { caller, priority: PRIORITY.reflex })
-              .then(r => { if (!r.ok) bunkerFailedAt = Date.now() })
-              .finally(() => { busy = false })
-          }
-          return
-        }
-        if (mob.name === 'warden') { if (cur !== 'retreat' && agent.getAction('retreat')) void reflex('retreat', true); return }
+        if (cur === 'bunker' || cur === 'shelter' || cur === 'creeper' || PVP_ACTIONS.has(cur ?? '') || cur === 'water_bucket' || cur === 'air' || isEscaping(bot)) return
         if (climbingAway(mob)) return
         if (undergroundEscape()) return
         // a shooter out of reach: the ranged reflex picks shoot back / shield / cover / back off by health and gear
-        if (cfg().rangedDefense && isShooter(mob.name, mob.heldItem?.name) && mob.position.distanceTo(bot.entity.position) > 4 && agent.getAction('ranged_defense')) {
+        const shooter = cfg().rangedDefense && isShooter(mob.name, mob.heldItem?.name) && mob.position.distanceTo(bot.entity.position) > 4 && agent.getAction('ranged_defense')
+        if (follow(cur ?? '')) return
+        if (shooter) {
           if (cur !== 'ranged_defense' && !(cur === 'protect' && bot.health > 6)) { rangedTriedAt = Date.now(); void reflex('ranged_defense', true) }
-          return
-        }
-        if (shouldRetreat(mob) && agent.getAction('retreat')) {
-          if (cur !== 'retreat') void reflex('retreat')
           return
         }
         // protect (bodyguard) fights for itself and picks targets around the player: don't take over
@@ -428,10 +399,9 @@ export const reflexes = (defaults: ReflexOptions = {}) => {
         const w = creeperWatch({
           creeper: c ? { dist: c.position.distanceTo(me), lit: creeperFuseLit(c), litMs: litFor(bot, c), dy: c.position.y - me.y } : null,
           health: bot.health,
-          weaponDamage: carriedDamage(bot),
+          how: c ? creeperHow(readSituation(bot, agent), s, safetyOf(agent)) : { how: 'hit', why: '' },
           shield: !shieldDisabled(bot) && (bot.inventory.slots[45]?.name === 'shield' || bot.inventory.items().some(i => i.name === 'shield')),
           canSprint: bot.food > 6,
-          nearBase: nearBase(bot, agent, s),
           inFight: FIGHTS.has(cur) && !isEscaping(bot),
           climbing: isClimbingOut(bot),
           running: cur === 'creeper',
@@ -519,24 +489,14 @@ export const reflexes = (defaults: ReflexOptions = {}) => {
       const reflexTick = (): void => {
         if (!needsSurvival(bot)) return // creative/spectator: no hunger, no danger
         if (isEscaping(bot)) return // leaving a fight (escape.ts): it eats and fights back on its own until it is done
-        const { selfDefense, autoEat, eatBelow, retreatBelow } = cfg()
-        // Low health with a hostile close by: get away even before the next hit.
+        const { selfDefense, autoEat, eatBelow } = cfg()
+        // A hostile close by: get away before the next hit when the safety planner says so.
         const mob = selfDefense ? nearestHostile(bot, bot.entity.position, 6) : null
         // underground and losing: to mobs, or to drowning, lava, a fall (health still dropping, no mob needed)
         if ((mob || Date.now() - lastDropAt < 5000) && undergroundEscape()) return
         const climbing = climbingAway(mob)
-        if (mob && !climbing && !FLYING.has(mob.name ?? '') && !fastMob(mob) && bot.health > 0 && bot.health <= retreatBelow && agent.currentAction?.name !== 'retreat' && agent.getAction('retreat') && !standing()) {
-          void reflex('retreat')
-          return
-        }
-        // retreatBelow 0 means stand ground, not die: when losing (settings.retreat, the risk rule; off: <= 4 health
-        // with food) defend leaves the fight by an escape route, or backs off to eat (combat.disengageToHeal)
-        const rs = retreatOf(agent)
-        const losing = () => rs.enabled ? !!retreatCheck(bot, rs, combatCfg().disengageToHeal !== false) : bot.health <= 4 && combatCfg().disengageToHeal !== false && !!fightFood(bot)
-        if (selfDefense && mob && !climbing && agent.currentAction?.name !== 'defend' && agent.getAction('defend') && losing()) {
-          void reflex('defend')
-          return
-        }
+        const cur = agent.currentAction?.name ?? ''
+        if (mob && !climbing && bot.health > 0 && !['retreat', 'ranged_defense', 'bunker', 'shelter', 'creeper'].includes(cur) && follow(cur)) return
         // Don't wait for the first hit: a creeper walking up (its blast is the hit) or a mob at arm's
         // length gets fought now. Same defend action as when hurt.
         // Creepers are the creeper watch's (below).

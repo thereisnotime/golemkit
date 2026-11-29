@@ -32,7 +32,7 @@ const pause = (ms: number) => new Promise(r => setTimeout(r, ms))
 const variant = defineVariant({
   name: 'chest-memory-test',
   skills: [...standardSkills(), navigation(), ...extendedSkills()],
-  brains: [reflexes({ retreatBelow: 0, waterFightAbove: 0 }), behaviorsBrain({ defaults: {} })]
+  brains: [reflexes(), behaviorsBrain({ defaults: {} })]
 })
 
 async function connect (agent: Agent): Promise<void> {

@@ -8,7 +8,7 @@ import { reachEffort, digIntoLiquid, SCAFFOLD_BLOCKS } from './reachPlan.ts'
 import { pickupNearby } from './pickup.ts'
 import { isRangedMob, weaponFlags, type WeaponFlags } from './weapons.ts'
 import { fightTarget, eyeReach, lineOfSight, creeperFuseLit, eatNow, fightFood, meleeNear, type FightResult } from './fight.ts'
-import { rankTargets, attackRefusal, eatBeforeFight, LEFT_MOB_MS, type ThreatInfo } from './tactics.ts'
+import { rankTargets, attackRefusal, LEFT_MOB_MS, type ThreatInfo } from './tactics.ts'
 import { fillerBlock, bestFood } from './survival.ts'
 import { getHome } from './navigation.ts'
 import { gearUp, wornArmorPoints } from './gear.ts'
@@ -19,11 +19,12 @@ import { waterBucket } from './clutch.ts'
 import { defendPlayer, notePlayerHit, installGazeGuard } from './defense.ts'
 import { PVP_ACTION_DEFS, installPvp } from './pvp-actions.ts'
 import { escorting } from './bodyguard.ts'
-import { runInline, escapeFight, escapeInputs, ROUTE_RUNNERS } from './escape.ts'
-import { retreatOf, threatsAround, clearLeaving, noteRetreat, standNow } from './retreat.ts'
-import { creeperAction, baitCreeper, creeperSettingsOf, nearBase, carriedDamage, evadeCreeper } from './creeper.ts'
-import { creeperTechnique } from './creeperPlan.ts'
-import { engageDecision, planEscape, ESCAPE_ROUTES, OUTRUN_US, type RetreatSettings } from './retreatPlan.ts'
+import { runInline, escapeFight, ROUTE_RUNNERS } from './escape.ts'
+import { retreatOf, threatsAround, clearLeaving, noteRetreat } from './retreat.ts'
+import { creeperAction, baitCreeper, creeperSettingsOf, evadeCreeper } from './creeper.ts'
+import { creeperHow } from './creeperPlan.ts'
+import { type RetreatSettings } from './retreatPlan.ts'
+import { safetyNow, readSituation, safetyOf, registerAgent, shelterAction } from './safety.ts'
 const WEAPONS = ['netherite_sword', 'diamond_sword', 'iron_sword', 'stone_sword', 'golden_sword', 'wooden_sword',
   'netherite_axe', 'diamond_axe', 'iron_axe', 'stone_axe']
 
@@ -254,14 +255,13 @@ function standable (bot: Bot, p: any): boolean {
  * (techniques.findChokepoint) within 6 blocks and fight from it without strafing, so they reach
  * the bot one at a time. Null when it doesn't apply or there is no such gap.
  */
-async function holdChokepoint (ctx: ActionContext, flags: WeaponFlags, force = false): Promise<string | null> {
+async function holdChokepoint (ctx: ActionContext, flags: WeaponFlags): Promise<string | null> {
   const { bot, agent, signal } = ctx
   const enabled = ((agent.settings.combat ?? {}) as { chokepoints?: boolean }).chokepoints !== false
-  // force: retreat.avoidOpen sends it to a gap against fewer mobs too (no armour at night, say)
-  if (!(force ? enabled : wantChokepoint({ enabled, meleeNear: meleeNear(bot, 8), health: bot.health }))) return null
+  if (!wantChokepoint({ enabled, meleeNear: meleeNear(bot, 8), health: bot.health })) return null
   const me = bot.entity.position.floored()
   const mobs = threats(bot, 12).filter(e => !FLYING.has(e.name ?? '') && !isRangedMob(e.name) && e.name !== 'creeper')
-  if (mobs.length < (force ? 1 : 3)) return null
+  if (mobs.length < 3) return null
   const toward = { x: mobs.reduce((a, e) => a + e.position.x, 0) / mobs.length - me.x, z: mobs.reduce((a, e) => a + e.position.z, 0) / mobs.length - me.z }
   const spot = findChokepoint((dx, dz) => standable(bot, me.offset(dx, 0, dz)), toward, 6)
   if (!spot) return null
@@ -287,57 +287,21 @@ async function holdChokepoint (ctx: ActionContext, flags: WeaponFlags, force = f
   return `held a chokepoint (${kills} killed there)`
 }
 
-const isNight = (bot: Bot) => { const t = bot.time.timeOfDay; return t >= 12_500 && t <= 23_500 }
-
-/** An owner within 16 blocks with a hostile within 6 of them. */
-function ownerThreatened (ctx: ActionContext): boolean {
-  const { bot, agent } = ctx
-  for (const name of agent.owners) {
-    const p = playerEntity(bot, name)
-    if (!p || p.position.distanceTo(bot.entity.position) > 16) continue
-    if (bot.nearestEntity(e => isHostile(e) && e.position.distanceTo(p.position) <= 6)) return true
-  }
-  return false
-}
-
 /**
- * retreat.avoidOpen: poorly placed for a fight in the open (engageDecision: no armour, night,
- * outnumbered): go home or fight from a chokepoint instead (retreat.avoidRoutes, in order).
- * Null when it takes the fight where it stands.
+ * Before taking a fight: when the safety planner would rather walk home than fight here (night,
+ * no armour, a crowd: whatever adds up), go home and fight from there. Null when it fights here.
  */
-async function avoidOpenFight (ctx: ActionContext, s: RetreatSettings, flags: WeaponFlags): Promise<{ note: string, home: boolean } | null> {
+async function avoidOpenFight (ctx: ActionContext, s: RetreatSettings): Promise<{ note: string, home: boolean } | null> {
   const { bot, log } = ctx
-  // one or two slow melee mobs it can beat: running home or to a gap only gives them free hits
-  if (standNow(bot, s, { log: m => log.info(m) })?.stand) return null
-  const close = threatsAround(bot, 8).filter(t => !t.ranged && !t.flying && t.name !== 'creeper')
-  const d = engageDecision({
-    armour: wornArmorPoints(bot), night: isNight(bot), meleeNear: close.length, ownerThreatened: ownerThreatened(ctx),
-    allFaster: close.length > 0 && close.every(t => OUTRUN_US.has(t.name)), settings: s
-  })
-  if (d.fight) return null
-  for (const id of s.avoidRoutes) {
-    if (id === 'home') {
-      const plan = planEscape(escapeInputs(ctx, s), ['home'], ESCAPE_ROUTES)
-      if (!plan.usable.length) { log.debug(`retreat: not fighting in the open (${d.why}), home: ${plan.skipped[0]?.why}`); continue }
-      const r = await ROUTE_RUNNERS.home(ctx, s)
-      if (r.ok) {
-        const note = `didn't fight in the open (${d.why}), went ${r.where}`
-        log.info(`retreat: ${note}`)
-        ctx.agent.status?.noteEvent?.(note)
-        noteRetreat(bot, { at: Date.now(), why: `avoid: ${d.why}`, route: 'home', ok: true, detail: note })
-        return { note, home: true }
-      }
-    } else if (id === 'chokepoint') {
-      const held = await holdChokepoint(ctx, flags, true)
-      if (held) {
-        const note = `didn't fight in the open (${d.why}), ${held}`
-        log.info(`retreat: ${note}`)
-        noteRetreat(bot, { at: Date.now(), why: `avoid: ${d.why}`, route: 'chokepoint', ok: true, detail: note })
-        return { note, home: false }
-      }
-    }
-  }
-  return null
+  const d = safetyNow(bot, ctx.agent, { allow: { eat: false, hold: false, sleep: false, creeper: false } })
+  if (d.option !== 'go_home') return null
+  const r = await ROUTE_RUNNERS.home(ctx, s)
+  if (!r.ok) return null
+  const note = `didn't fight here (${d.why}), went ${r.where}`
+  log.info(`retreat: ${note}`)
+  ctx.agent.status?.noteEvent?.(note)
+  noteRetreat(bot, { at: Date.now(), why: `avoid: ${d.why}`, route: 'home', ok: true, detail: note })
+  return { note, home: true }
 }
 
 const defend = defineAction({
@@ -369,8 +333,7 @@ const defend = defineAction({
       const mob = threats(bot, 24).find(e => !skip.has(e.id) && e.position.distanceTo(origin) <= maxChase + 12)
       if (!mob) break
       // hungry with food and nothing on it yet: eat first (sprint and regeneration need food above 6 and 17)
-      const gap = mob.position.distanceTo(bot.entity.position)
-      if (Date.now() - ateAt > 5000 && eatBeforeFight({ enabled: eatFirst, food: bot.food, health: bot.health, hasFood: !!bestFood(bot), nearestMob: gap })) {
+      if (eatFirst && Date.now() - ateAt > 5000 && safetyNow(bot, agent, { allow: { hold: false, sleep: false, go_home: false, shelter: false } }).option === 'eat') {
         ateAt = Date.now()
         if (await eatNow(bot, signal)) notes.push(`ate first (food ${bot.food})`)
         continue
@@ -378,7 +341,7 @@ const defend = defineAction({
       // a creeper: hit it (fight.ts) or, with no weapon or health to spare, bait it (creeperPlan.ts)
       if (mob.name === 'creeper') {
         const cs = creeperSettingsOf(agent)
-        const t = creeperTechnique({ health: bot.health, weaponDamage: carriedDamage(bot), nearBase: nearBase(bot, agent, cs), settings: cs })
+        const t = creeperHow(readSituation(bot, agent), cs, safetyOf(agent))
         if (cs.enabled && t.how !== 'hit') {
           if (t.how === 'bait') {
             const b = await baitCreeper(bot, mob, signal, cs)
@@ -391,11 +354,10 @@ const defend = defineAction({
       }
       if (!avoided && mob.name !== 'creeper') { // a creeper is hit where it stands: running home brings it along
         avoided = true
-        const a = await avoidOpenFight(ctx, rs, flags)
+        const a = await avoidOpenFight(ctx, rs)
         if (a) {
           notes.push(a.note)
-          if (a.home) { origin = reanchor(bot); continue }
-          choked = true
+          origin = reanchor(bot)
           continue
         }
       }
@@ -470,12 +432,16 @@ const defend = defineAction({
 
 const retreat = defineAction({
   name: 'retreat',
-  description: 'Back off from nearby hostile mobs (used by reflexes at low health).',
+  description: 'Get away from the hostile mobs around by the escape the safety planner rates best (home, a shelter, a pillar, a sprint), then heal (used by reflexes).',
   params: z.object({ distance: z.number().min(6).max(32).default(18) }),
   internal: true,
-  async run ({ bot, signal }, { distance }) {
+  async run (ctx, { distance }) {
+    const { bot, signal } = ctx
     const mob = nearestHostile(bot, bot.entity.position, distance)
     if (!mob) return ok('nothing to back off from')
+    const e = await escapeFight(ctx, `health ${Math.ceil(bot.health)} with a ${mob.name} close`, retreatOf(ctx.agent))
+    if (e.ok) return ok(e.note)
+    // no route worked: plain backing off
     bot.pathfinder.setGoal(new goals.GoalInvert(new goals.GoalFollow(mob, distance)), true)
     try {
       const until = Date.now() + 12_000
@@ -701,8 +667,9 @@ export const combat = () => defineSkill({
   name: 'combat',
   capabilities: ['move', 'combat'],
   description: 'Fighting hostile mobs, guarding players and hunting animals for food.',
-  actions: [attack, guard, defend, retreat, hunt, creeperAction, gearUp, rangedDefense, waterBucket, defendPlayer, ...PVP_ACTION_DEFS],
+  actions: [attack, guard, defend, retreat, shelterAction, hunt, creeperAction, gearUp, rangedDefense, waterBucket, defendPlayer, ...PVP_ACTION_DEFS],
   setup: (agent, bot, scope) => {
+    registerAgent(bot, agent) // for the fight loop's safety checks (retreatCheck), which only get the bot
     // remember who hit us: neutral mobs are fought only while they attack; players hitting
     // anyone are logged for combat.pvp defend
     const onHurt = (e: Entity, source?: Entity) => {
