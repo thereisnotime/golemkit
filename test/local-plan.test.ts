@@ -411,3 +411,8 @@ test('window: 17 wide, a third below the feet; leans down for get_down and up fo
   assert.equal(windowAround({ x: 0, y: 64, z: 0 }, s, { kind: 'ground' }).origin.y, 48)
   assert.equal(windowAround({ x: 0, y: 64, z: 0 }, s, { kind: 'cell', at: { x: 0, y: 84, z: 0 } }).origin.y, 63)
 })
+
+test('breath: digging down out of a flooded shaft does not count as air (the water follows)', () => {
+  const p = planLocal(floodedSealed(2, COBBLE_HAND, STONE_PICK).view(), { x: 0, y: 2, z: 0 }, { kind: 'breath' }, opts({ blocks: 0, health: 10 }))
+  assert.ok(!moves(p).includes('digDown'), moves(p).join(' '))
+})

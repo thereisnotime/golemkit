@@ -52,6 +52,11 @@ export function feetCell (bot: Bot): Vec3 {
  */
 export async function pillarUp (bot: Bot, signal: AbortSignal, block: string, height: number, log?: (why: string) => void): Promise<number> {
   const up = new Vec3(0, 1, 0)
+  if (inWaterNow(bot)) {
+    let n = 0
+    for (let i = 0; i < height; i++) { if (!await raiseFloor(bot, signal, block, log)) break; n++ }
+    return n
+  }
   let placed = 0
   const stop = (why: string) => { log?.(why); return placed }
   try {
@@ -87,6 +92,41 @@ export async function pillarUp (bot: Bot, signal: AbortSignal, block: string, he
     bot.setControlState('jump', false)
   }
   return placed
+}
+
+/**
+ * In water: swims up clear of the cell above the floor, places a block there (against the floor,
+ * face up) and sinks onto it. Swimming up overshoots by a block or more, which a jump-and-place
+ * on dry land doesn't, so the cell is the one above the floor, not the one under the feet. True
+ * when the block is in.
+ */
+async function raiseFloor (bot: Bot, signal: AbortSignal, block: string, log?: (why: string) => void): Promise<boolean> {
+  const feet = feetCell(bot)
+  let floorY = feet.y - 1
+  while (floorY > feet.y - 4 && bot.blockAt(new Vec3(feet.x, floorY, feet.z))?.boundingBox !== 'block') floorY--
+  const ground = bot.blockAt(new Vec3(feet.x, floorY, feet.z))
+  if (!ground || ground.boundingBox !== 'block') { log?.('nothing solid under the water to build on'); return false }
+  const target = new Vec3(feet.x, floorY + 1, feet.z)
+  if (bot.blockAt(target.offset(0, 2, 0))?.boundingBox === 'block' && bot.entity.position.y < target.y + 1) { log?.('no room above to swim up'); return false }
+  const it = findItem(bot, block)
+  if (!it) { log?.(`no ${block} left`); return false }
+  await bot.equip(it, 'hand')
+  try {
+    bot.setControlState('jump', true)
+    const until = Date.now() + 3000
+    while (bot.entity.position.y < target.y + 1.05 && Date.now() < until) await sleep(50, signal)
+    bot.setControlState('jump', false)
+    try { await bot.placeBlock(ground, new Vec3(0, 1, 0)) } catch { await sleep(200, signal) }
+    if (bot.blockAt(target)?.boundingBox !== 'block') { log?.('could not place under itself in the water'); return false }
+    // sink onto it (sneaking in water goes down)
+    bot.setControlState('sneak', true)
+    const settle = Date.now() + 2000
+    while (!(bot.entity.onGround && feetCell(bot).y === target.y + 1) && Date.now() < settle) await sleep(50, signal)
+    return true
+  } finally {
+    bot.setControlState('jump', false)
+    bot.setControlState('sneak', false)
+  }
 }
 
 // ---------------------------------------------------------------- reading the world

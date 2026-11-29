@@ -428,8 +428,11 @@ export function planLocal (world: LocalWorld | Grid, start: V, goal: LocalGoal, 
       case 'ground': return dryStand(l) && !(g.f(l.x, l.y - 1, l.z) & F_TREE)
       case 'breath': {
         // the head out of water: an air cell, or one it dug to get there (the body is in it) that water won't run into
+        // (a dug cell counts only with air right above it: the grid doesn't know that water from
+        // above fills a hole dug down under it, so digging down out of a flooded shaft looked dry)
         const k = g.k(l.x, l.y + 1, l.z)
-        return (k === K_AIR || k === K_SOLID || k === K_CLIMB) && !g.wet(l.x, l.y + 1, l.z)
+        if (g.wet(l.x, l.y + 1, l.z)) return false
+        return k === K_AIR || k === K_CLIMB || (k === K_SOLID && g.k(l.x, l.y + 2, l.z) === K_AIR)
       }
     }
   }
@@ -664,7 +667,8 @@ export function planLocal (world: LocalWorld | Grid, start: V, goal: LocalGoal, 
     }
     // pillar: in water too (swim up a block and place one under the feet: raising the floor of a
     // flooded shaft keeps it standing, so digging the lid is 5 times faster than afloat)
-    if (l.blocks > 0 && onGround && (feetK === K_AIR || feetK === K_WATER) && !(g.f(x, y, z) & F_NOPLACE)) {
+    // (in water only below the surface: at the top it can't swim a whole block up into the air)
+    if (l.blocks > 0 && onGround && (feetK === K_AIR || (feetK === K_WATER && g.k(x, y + 2, z) === K_WATER)) && !(g.f(x, y, z) & F_NOPLACE)) {
       const dig: V[] = []
       const t = clear(x, y + 2, z, dig)
       if (Number.isFinite(t)) push('pillar', { x, y: y + 1, z }, PILLAR + (feetK === K_WATER ? 4 : 0) + t, { dig, digTicks: t, place: { x, y, z }, blocks: 1, placed: true })
