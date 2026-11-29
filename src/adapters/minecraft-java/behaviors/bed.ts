@@ -11,7 +11,7 @@ import { knownContainers, knownAt, ownChests, configuredChests, missingChest } f
 import { huntRefusal } from '../../../skills/combat.ts'
 import { getSpawn, checkSpawnBed, ownBedsNear, spawnBedState, shearable } from '../../../skills/bed.ts'
 import {
-  nextBedStep, recordSheepSearch, isBedItem, SHEEP_RINGS, SHEEP_RING_MEMORY_MS, DEFAULT_ASK_TEXT, DEFAULT_REMIND_TEXT,
+  nextBedStep, recordSheepSearch, isBedItem, spawnBedScore, spawnFirstSettings, SHEEP_RINGS, SHEEP_RING_MEMORY_MS, DEFAULT_ASK_TEXT, DEFAULT_REMIND_TEXT,
   type BedStep, type BedWorld, type OwnChest
 } from '../../../skills/bedPlan.ts'
 import type { SearchRecord } from '../../../skills/foodPlan.ts'
@@ -73,8 +73,8 @@ export const keepSpawnBed = defineBehavior({
   description: 'Keeps a bed at home and the respawn point on it, so after a death it comes back at home. Knows whether the point is set ' +
     '(server messages, where it respawns); if not: uses its own bed near home, else places one from the inventory or its chests, else crafts ' +
     'one (3 wool of one colour + 3 planks; wool by shearing, shears from 2 iron, or hunting sheep, searching rings for sheep by day), then ' +
-    'right-clicks it. At night that is a short sleep: it waits a few seconds and asks players still up to go to bed. Never breaks a bed; ' +
-    'below safety and food, above idle; backs off with a reason ("no sheep found within 250").',
+    'right-clicks it. Short of wool, 4 string make a white wool (carried or from its chests). At night that is a short sleep: it waits a few seconds and asks players still up to go to bed. Never breaks a bed; ' +
+    'while the respawn point is not at home it comes before gear, farm and wood work (settings.spawnBed), below safety and food; backs off with a reason ("no sheep found within 250").',
   options,
   requires: ['place_bed', 'set_spawn'],
   uses: ['go_home', 'withdraw', 'check_chests', 'craft', 'shear', 'hunt', 'find_food'],
@@ -82,6 +82,8 @@ export const keepSpawnBed = defineBehavior({
   priority: 'npc',
   create (o: Options, { agent }) {
     let cached: { at: number, step: BedStep | null } | null = null
+    // settings.spawnBed (spawn first: above gear and farm work while the respawn point is not at home)
+    const spawnFirst = () => spawnFirstSettings((agent.settings as { spawnBed?: unknown } | undefined)?.spawnBed)
     let lastStuck = ''
     const can = (n: string) => !!agent.getAction(n)
     const world = (bot: Bot, now: number): BedWorld | null => {
@@ -110,7 +112,7 @@ export const keepSpawnBed = defineBehavior({
     const plan = (bot: Bot, now: number, fresh = false): BedStep | null => {
       if (!fresh && cached && now - cached.at < 5000) return cached.step
       const w = world(bot, now)
-      const step = w ? nextBedStep(w, { homeRange: o.homeRange + 2, rings: o.rings, ringMemoryMs: o.ringMemoryMinutes * 60_000 }) : null
+      const step = w ? nextBedStep(w, { homeRange: o.homeRange + 2, rings: o.rings, ringMemoryMs: o.ringMemoryMinutes * 60_000, fromString: spawnFirst().fromString }) : null
       cached = { at: now, step }
       if (step?.do === 'stuck' && step.why !== lastStuck) agent.log.info(`keep_spawn_bed: ${step.why}`)
       lastStuck = step?.do === 'stuck' ? step.why : ''
@@ -125,14 +127,15 @@ export const keepSpawnBed = defineBehavior({
       failureCooldownMs: 60_000,
       maxFailureCooldownMs: 30 * 60_000,
       score: ({ bot, now, current }) => {
-        if (current === 'keep_spawn_bed') return 24
         const step = plan(bot as Bot, now)
-        return step && step.do !== 'stuck' ? 24 : 0
+        const s = spawnFirst()
+        if (current === 'keep_spawn_bed') return Math.max(s.normalScore, spawnBedScore(step, s))
+        return spawnBedScore(step, s)
       },
       // the back-off ends early when what it holds for a bed changes (wool, planks, a bed, shears given or picked up)
       retryKey: ({ bot }) => {
         const inv = (bot as Bot).inventory ? inventoryCounts(bot as Bot) : {}
-        return Object.entries(inv).filter(([k]) => isBedItem(k) || /_wool$|_planks$|_log$|^shears$|^iron_ingot$/.test(k)).map(([k, v]) => `${k}:${v}`).sort().join(',')
+        return Object.entries(inv).filter(([k]) => isBedItem(k) || /_wool$|_planks$|_log$|^shears$|^iron_ingot$|^string$/.test(k)).map(([k, v]) => `${k}:${v}`).sort().join(',')
       },
       async run (ctx) {
         const bot = ctx.bot as Bot

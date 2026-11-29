@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
   parseBedMessage, clickOutcome, noteSpawnSet, noteRespawn, spawnAtHome, bedsWorkIn, planBedSpot, bedSpotProblem, nextBedStep,
-  bestWool, recordSheepSearch, sleepAskStep, noteSleepMessage, askText, nameList, SLEEP_ASK_DEFAULTS, SHEEP_RING_MEMORY_MS,
+  bestWool, recordSheepSearch, spawnBedScore, spawnFirstSettings, SPAWN_FIRST_DEFAULTS, sleepAskStep, noteSleepMessage, askText, nameList, SLEEP_ASK_DEFAULTS, SHEEP_RING_MEMORY_MS,
   type BedCell, type CellAt, type BedWorld, type SleepAskState, type OwnChest
 } from '../src/skills/bedPlan.ts'
 
@@ -245,4 +245,42 @@ test('askText and nameList', () => {
   assert.equal(nameList(['A', 'B', 'C']), 'A, B and C')
   assert.equal(askText('{players}, bed please ({sleeping}/{needed})', ['Robin', 'Alex'], { sleeping: 1, needed: 3 }), 'Robin and Alex, bed please (1/3)')
   assert.equal(askText('{players}: {sleeping}/{needed}', ['Robin']), 'Robin: 1/2')
+})
+
+test('nextBedStep: string makes white wool (4 each), carried first, then from its chests', () => {
+  // 12 string and no wool: 3 white wool
+  assert.deepEqual(nextBedStep(bedWorld({ inv: { string: 12 } })), { do: 'craft', item: 'white_wool', count: 3, why: '12 string: 3 white wool for a bed (4 string each)' })
+  // 1 white wool already: 8 string are enough for the other 2
+  const two = nextBedStep(bedWorld({ inv: { string: 8, white_wool: 1 } }))
+  assert.equal(two?.do, 'craft')
+  assert.equal(two?.do === 'craft' && two.count, 2)
+  // too little string carried, the rest in a chest by home
+  const chest: OwnChest = { x: 562, y: 68, z: -44, contents: { string: 10 } }
+  const w = nextBedStep(bedWorld({ inv: { string: 4 }, chests: [chest] }))
+  assert.equal(w?.do, 'withdraw')
+  assert.equal(w?.do === 'withdraw' && w.item, 'string')
+  assert.equal(w?.do === 'withdraw' && w.count, 8)
+  // not enough anywhere: on to sheep (shear, hunt, search)
+  assert.equal(nextBedStep(bedWorld({ inv: { string: 4 }, huntable: 2 }))?.do, 'hunt')
+  // fromString off: straight to sheep
+  assert.equal(nextBedStep(bedWorld({ inv: { string: 12 }, huntable: 2 }), { fromString: false })?.do, 'hunt')
+  // 3 wool of one colour still wins over string
+  assert.equal(nextBedStep(bedWorld({ inv: { string: 12, red_wool: 3, oak_planks: 3 } }))?.do === 'craft' && (nextBedStep(bedWorld({ inv: { string: 12, red_wool: 3, oak_planks: 3 } })) as { item: string }).item, 'red_bed')
+})
+
+test('spawn first: keep_spawn_bed scores above gear and farm work while the respawn point is not at home', () => {
+  const s = SPAWN_FIRST_DEFAULTS
+  const step = nextBedStep(bedWorld({ inv: { white_bed: 1 } }))
+  assert.equal(spawnBedScore(step, s), 42)
+  assert.ok(spawnBedScore(step, s) > 30, 'above farm_setup (30) and keep_tools_upgraded (28)')
+  assert.ok(spawnBedScore(step, s) < 45, 'below the starving hold (45)')
+  // urgent off: the old low score
+  assert.equal(spawnBedScore(step, { ...s, urgent: false }), 24)
+  // done or stuck: nothing
+  assert.equal(spawnBedScore(null, s), 0)
+  assert.equal(spawnBedScore({ do: 'stuck', why: 'night' }, s), 0)
+  // settings with per-key fallback
+  const t = spawnFirstSettings({ score: 50, urgent: 'x' })
+  assert.equal(t.score, 50)
+  assert.equal(t.urgent, true)
 })

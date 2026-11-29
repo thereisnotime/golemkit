@@ -5,8 +5,8 @@ import { TOGGLES, getPath } from '../src/core/toggles.ts'
 import assert from 'node:assert/strict'
 import {
   startOverSettings, START_OVER_DEFAULTS, packPlan, dryLegHeading, packValue, gearSlot, chooseHeading, headingAfterBlock, angleCompass,
-  siteVerdict, fallbackOk, startOverStep, betterBest, inAvoided, nameMatches,
-  type StartOverState, type SiteFacts, type StepFacts
+  siteVerdict, fallbackOk, startOverStep, betterBest, inAvoided, nameMatches, foodScore, applyLeave,
+  type StartOverState, type SiteFacts, type StepFacts, type SiteFood
 } from '../src/skills/startOverPlan.ts'
 
 const FOOD: Record<string, number> = { bread: 5, cooked_beef: 8, apple: 4, rotten_flesh: 0 }
@@ -23,7 +23,7 @@ test('settings: per-key fallback from the toggle schemas', () => {
   const n = startOverSettings({ weights: { grass: 2, logs: 'x' }, fallback: { grass: 3 }, detours: [30, 60, 120], badBiomes: 'desert, *_badlands' })
   assert.equal(n.weights.grass, 2)
   assert.equal(n.weights.logs, START_OVER_DEFAULTS.weights.logs)
-  assert.deepEqual(n.fallback, { grass: 3, logs: START_OVER_DEFAULTS.fallback.logs })
+  assert.deepEqual(n.fallback, { grass: 3, logs: START_OVER_DEFAULTS.fallback.logs, food: START_OVER_DEFAULTS.fallback.food })
   assert.deepEqual(n.detours, [30, 60, 120])
   assert.deepEqual(n.badBiomes, ['desert', '*_badlands'])
   assert.equal(startOverSettings({ avoidRadius: 50, avoid: [{ x: 1, z: 2 }] }).avoid[0]!.radius, 50)
@@ -133,7 +133,7 @@ test('site verdict', () => {
   assert.ok(siteVerdict(GOOD, s).score > siteVerdict({ ...GOOD, logs: 2 }, s).score)
   assert.equal(fallbackOk({ ...GOOD, animals: 0, water: 0 }, s), true)
   assert.equal(fallbackOk({ ...GOOD, biome: 'frozen_river' }, s), false)
-  assert.equal(fallbackOk({ ...GOOD, grass: 10 }, { ...s, fallback: { grass: 20, logs: 4 } }), false)
+  assert.equal(fallbackOk({ ...GOOD, grass: 10 }, { ...s, fallback: { grass: 20, logs: 4, food: 0 } }), false)
 })
 
 const S = startOverSettings({ minDistance: 500, maxDistance: 1500, legLength: 100 })
@@ -415,4 +415,60 @@ test('one tier table for gear; the stash comes from the pack kinds', async () =>
   assert.deepEqual(stashPicks(inv, fp, START_OVER_DEFAULTS.stash), { raw_iron: 5, diamond: 2, redstone: 9 })
   assert.deepEqual(stashPicks(inv, fp, ['food', 'light']), { bread: 4, torch: 30 })
   assert.deepEqual(stashPicks(inv, fp, []), {})
+})
+
+// ------------------------------------------------------------------ the food check
+
+const NO_FOOD: SiteFood = { animals: {}, seeds: 0, crops: 0, berries: 0, fish: 0, village: 0 }
+
+test('food score: animals, seeds, crops, berries, open water and a village, capped, cut in the cold', () => {
+  const s = START_OVER_DEFAULTS
+  assert.equal(foodScore(NO_FOOD, false, s), 0)
+  // big animals weigh more than small ones
+  assert.ok(foodScore({ ...NO_FOOD, animals: { cow: 2 } }, false, s) > foodScore({ ...NO_FOOD, animals: { rabbit: 2 } }, false, s))
+  // caps: a huge herd counts as foodCaps.big animals
+  assert.equal(foodScore({ ...NO_FOOD, animals: { sheep: 50 } }, false, s), s.foodCaps.big * s.foodWeights.big)
+  // a village is worth a lot on its own
+  assert.ok(foodScore({ ...NO_FOOD, village: 3 }, false, s) >= s.minFood)
+  // the cold cuts it
+  const plains: SiteFood = { animals: { cow: 3, pig: 1 }, seeds: 20, crops: 0, berries: 0, fish: 3, village: 0 }
+  assert.ok(foodScore(plains, true, s) < foodScore(plains, false, s))
+  assert.equal(foodScore(plains, true, { ...s, coldFood: 1 }), foodScore(plains, false, s))
+})
+
+test('site verdict: a place with little food is no good, whatever the grass and trees', () => {
+  const s = startOverSettings({ badBiomes: [], badCold: false, iceAsWater: true, minAnimals: 1 })
+  const base: SiteFacts = { biome: 'grove', cold: true, grass: 80, logs: 40, water: 4, animals: 2, buildBlocks: 0, protected: false }
+  // a snowy grove: two rabbits, no grass plants, the water frozen (counted as water with iceAsWater, not as open water)
+  const grove = { ...base, food: { ...NO_FOOD, animals: { rabbit: 2 } } }
+  const v = siteVerdict(grove, s)
+  assert.equal(v.ok, false)
+  assert.match(v.why, /little food/)
+  // the same rules without food facts (an old caller): no food rule
+  assert.equal(siteVerdict(base, s).ok, true)
+  // a temperate place with cows, grass plants and open water passes
+  const plains = { ...base, biome: 'plains', cold: false, food: { animals: { cow: 3, sheep: 1 }, seeds: 24, crops: 0, berries: 0, fish: 3, village: 0 } }
+  assert.equal(siteVerdict(plains, s).ok, true)
+  // minFood 0 turns the rule off; a higher minFood is stricter
+  assert.equal(siteVerdict(grove, { ...s, minFood: 0 }).ok, true)
+  assert.equal(siteVerdict(plains, { ...s, minFood: 500 }).ok, false)
+  // food raises the score, so the best place seen is the one with food
+  assert.ok(siteVerdict(plains, s).score > siteVerdict({ ...plains, food: NO_FOOD }, s).score)
+  // and the fallback needs fallback.food
+  assert.equal(fallbackOk({ ...plains, food: NO_FOOD }, s), false)
+  assert.equal(fallbackOk(plains, s), true)
+})
+
+test('time limit: after maxMinutes of travelling it settles at the best place seen', () => {
+  const s = startOverSettings({ minDistance: 500, maxDistance: 1500, maxMinutes: 60 })
+  const left = applyLeave({ phase: 'packing', startedAt: 0, by: 't', origin: { x: 0, y: 64, z: 0 } }, 0, {}, 1000)
+  assert.equal(left.leftAt, 1000)
+  const best = { x: 600, y: 70, z: 0, score: 30, why: 'grass 40', fallback: false }
+  const facts: StepFacts = { pos: { x: 700, y: 70, z: 0 }, isNight: false, daylightMs: 300_000, now: 1000 + 61 * 60_000 }
+  const step = startOverStep({ ...left, best }, facts, s)
+  assert.equal(step.do, 'settle')
+  // before the limit, or with no limit, or nothing seen yet: it keeps going
+  assert.notEqual(startOverStep({ ...left, best }, { ...facts, now: 1000 + 30 * 60_000 }, s).do, 'settle')
+  assert.notEqual(startOverStep({ ...left, best }, facts, { ...s, maxMinutes: 0 }).do, 'settle')
+  assert.notEqual(startOverStep(left, facts, s).do, 'settle')
 })

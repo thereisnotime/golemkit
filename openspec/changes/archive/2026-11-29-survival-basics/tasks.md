@@ -1,0 +1,5 @@
+- [x] bedPlan: string to wool, spawnBedScore + spawnBed.* settings; keep_spawn_bed uses them; settle clicks the bed
+- [x] stashPlan + stash_precious behaviour + stash.* settings
+- [x] startOverPlan: SiteFood, foodScore, minFood, fallback.food, maxMinutes; lookAround reads the food
+- [x] starvePlan + keep_fed widen/relocate + starve.* settings
+- [x] tests, toggles, docs (live-config, config, start-over guide, behaviours)

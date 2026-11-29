@@ -5,6 +5,7 @@
 // the skill (bed.ts) and the behaviour feed it plain data. Unit-tested in test/bed-plan.test.ts.
 import { nextRing, recordSearch, type SearchRecord } from './foodPlan.ts'
 import { plankTopUp, samePlanks } from './toolkit.ts'
+import { toggleSettings } from '../core/toggles.ts'
 
 export interface Pos { x: number, y: number, z: number }
 export type Facing = 'north' | 'south' | 'east' | 'west'
@@ -316,7 +317,12 @@ export interface BedStepOptions {
   homeRange?: number
   rings?: readonly number[]
   ringMemoryMs?: number
+  /** Craft white wool from string (4 string make 1 wool), carried or from its chests near home. Default true. */
+  fromString?: boolean
 }
+
+/** String for one wool (the vanilla 2x2 recipe). */
+export const STRING_PER_WOOL = 4
 
 export type BedStep =
   | { do: 'use', bed: Pos, why: string }
@@ -381,6 +387,18 @@ export function nextBedStep (w: BedWorld, o: BedStepOptions = {}): BedStep | nul
     }
     if (pick) return { do: 'withdraw', ...pick, why: `${pick.item} in my chest` }
   }
+  // spider string: 4 make a white wool; what it carries first, then string in its chests near home
+  if (o.fromString !== false) {
+    const white = woolByColour(w.inv).white ?? 0
+    const whiteNeed = Math.max(0, 3 - white)
+    const want = whiteNeed * STRING_PER_WOOL
+    const string = w.inv.string ?? 0
+    if (whiteNeed > 0 && string >= want) return { do: 'craft', item: 'white_wool', count: whiteNeed, why: `${string} string: ${whiteNeed} white wool for a bed (${STRING_PER_WOOL} string each)` }
+    if (whiteNeed > 0 && w.can.withdraw) {
+      const c = w.chests.find(c => string + (c.contents.string ?? 0) >= want)
+      if (c) return { do: 'withdraw', item: 'string', count: want - string, from: { x: c.x, y: c.y, z: c.z }, why: `string in my chest makes ${whiteNeed} white wool` }
+    }
+  }
   const need = 3 - (wool?.count ?? 0)
   const shears = (w.inv.shears ?? 0) > 0
   if (shears && w.shearable > 0 && w.can.shear) return { do: 'shear', why: `need ${need} more wool, shearing sheep` }
@@ -396,6 +414,39 @@ export function nextBedStep (w: BedWorld, o: BedStepOptions = {}): BedStep | nul
   const empty = w.searches.filter(s => !s.found && w.now - s.at < memory)
   const retryInMs = empty.length ? Math.max(0, Math.min(...empty.map(s => s.at + memory - w.now))) : undefined
   return { do: 'stuck', why: `no sheep found within ${rings[rings.length - 1]}`, ...(retryInMs !== undefined ? { retryInMs } : {}) }
+}
+
+// ------------------------------------------------------------------ spawn first
+
+/**
+ * settings.spawnBed: how much getting the respawn point home matters. The type, range and
+ * description of every key live in the spawnBed.* toggles (core/toggles.ts).
+ */
+export interface SpawnFirstSettings {
+  /** With a home and the respawn point not at it, keep_spawn_bed scores `score` (above gear, farm and wood work) instead of `normalScore`. */
+  urgent: boolean
+  score: number
+  normalScore: number
+  /** Craft white wool from string when short of wool. */
+  fromString: boolean
+}
+
+export const SPAWN_FIRST_DEFAULTS: SpawnFirstSettings = { urgent: true, score: 42, normalScore: 24, fromString: true }
+
+/** settings.spawnBed with per-key fallback. */
+export function spawnFirstSettings (raw: unknown): SpawnFirstSettings {
+  return toggleSettings('spawnBed', raw, SPAWN_FIRST_DEFAULTS)
+}
+
+/**
+ * keep_spawn_bed's score for its next step: 0 with nothing to do (null: the respawn point is a
+ * bed at home) or when stuck (backing off); with urgent on, `score` while the respawn point is not
+ * at home (a death would put it back at world spawn, empty-handed and far away, which is how a
+ * new base turns into a death loop), else `normalScore`. Pure.
+ */
+export function spawnBedScore (step: BedStep | null, s: SpawnFirstSettings = SPAWN_FIRST_DEFAULTS): number {
+  if (!step || step.do === 'stuck') return 0
+  return s.urgent ? s.score : s.normalScore
 }
 
 /** Records a sheep search (keeps a dozen). */

@@ -1080,8 +1080,10 @@ behaviors:
 ## Respawn point: keep_spawn_bed
 
 `keep_spawn_bed` keeps a bed at home and the respawn point on it, so a death ends at home
-instead of at the world spawn. It runs at the npc level with score 24: below safety, food and
-`keep_tools_upgraded` (28), above idle chores. The steps come from the pure planner
+instead of at the world spawn. It runs at the npc level with score 42 while it has a home and the
+respawn point isn't a bed there ([spawn first](./start-over#after-settling-spawn-first),
+`settings.spawnBed`): above gear (28), the farm (30) and wood (38), below starving (45), food and
+safety. With `spawnBed.urgent` off it scores 24. The steps come from the pure planner
 `nextBedStep` (`src/skills/bedPlan.ts`); the `spawn_bed` skill does the work with three actions:
 `place_bed`, `set_spawn` and `shear`.
 
@@ -1106,14 +1108,16 @@ backs off (60 s, doubling up to 30 min) when a step fails:
 4. craft one: 3 wool of one colour and 3 planks of one kind (planks from a log first); no wood
    raises the `wood` need for `chop_wood_loop`
 5. take wool from its chests when that makes 3 of one colour
-6. shear sheep (`shear`); with 2 iron ingots and no shears it makes shears first
-7. hunt woolly sheep (`hunt animal=sheep`), sparing `spareSheep` adults
-8. by day only, search the `rings` around home for sheep (`find_food` with sheep only); a ring searched
+6. craft white wool from string, 4 each (`spawnBed.fromString`), from what it carries, else taking
+   the string from its chests
+7. shear sheep (`shear`); with 2 iron ingots and no shears it makes shears first
+8. hunt woolly sheep (`hunt animal=sheep`), sparing `spareSheep` adults
+9. by day only, search the `rings` around home for sheep (`find_food` with sheep only); a ring searched
    all the way round without sheep is skipped for `ringMemoryMinutes` (one cut short by nightfall
    is searched again). With every ring empty it stops with "no sheep found
    within 250" and tries again when the oldest empty ring is forgotten.
 
-The back-off ends early when the wool, planks, logs, shears, iron or beds it carries change.
+The back-off ends early when the wool, string, planks, logs, shears, iron or beds it carries change.
 
 `place_bed` picks the spot with `planBedSpot`: both bed cells free (not liquid) with a full
 block under them and room above, nothing in a protected area or danger zone, not in front of a
@@ -1687,6 +1691,14 @@ Carries out a start-over (the start_over action, or settings.startOver.go once o
 |---|---|---|---|
 | `announce` | boolean | `true` | tell the owner when it leaves, settles or gives up |
 
+### `stash_precious`
+
+*survival · priority npc (20) · needs `deposit` · uses `go_home`, `goto`, `place_chest` when present*
+
+Keeps precious things (settings.stash.kinds: gems, ores, metal, dust by default) out of harm: right after a start-over settles, and whenever it is weak (health or food low, night, no armour) while carrying stash.carryAbove or more of them, it goes home and puts them into its own chest there, putting down a new chest (crafted from any planks) when it has none with room. A death then loses only what it needs. Above gear, farm, wood and the spawn bed; below food, safety and getting drops back.
+
+No options.
+
 ### `bodyguard`
 
 *combat · priority behavior (35) · needs `protect` · uses `goto`, `go_home` when present*
@@ -1771,7 +1783,7 @@ Walks back home when it strays too far by day, and stays close to home at night.
 
 *routine · priority npc (20) · needs `place_bed`, `set_spawn`, block placing · uses `go_home`, `withdraw`, `check_chests`, `craft`, `shear`, `hunt`, `find_food` when present*
 
-Keeps a bed at home and the respawn point on it, so after a death it comes back at home. Knows whether the point is set (server messages, where it respawns); if not: uses its own bed near home, else places one from the inventory or its chests, else crafts one (3 wool of one colour + 3 planks; wool by shearing, shears from 2 iron, or hunting sheep, searching rings for sheep by day), then right-clicks it. At night that is a short sleep: it waits a few seconds and asks players still up to go to bed. Never breaks a bed; below safety and food, above idle; backs off with a reason ("no sheep found within 250").
+Keeps a bed at home and the respawn point on it, so after a death it comes back at home. Knows whether the point is set (server messages, where it respawns); if not: uses its own bed near home, else places one from the inventory or its chests, else crafts one (3 wool of one colour + 3 planks; wool by shearing, shears from 2 iron, or hunting sheep, searching rings for sheep by day), then right-clicks it. Short of wool, 4 string make a white wool (carried or from its chests). At night that is a short sleep: it waits a few seconds and asks players still up to go to bed. Never breaks a bed; while the respawn point is not at home it comes before gear, farm and wood work (settings.spawnBed), below safety and food; backs off with a reason ("no sheep found within 250").
 
 | option | type | default | description |
 |---|---|---|---|

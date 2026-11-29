@@ -300,12 +300,30 @@ can't change their own.
 | `startOver.caps.animals` | 1–100 | animals counted at most, for the score (default 10) |
 | `startOver.fallback.grass` | 0–1000 | grass a place needs to be the fallback once the range is used up (default 8) |
 | `startOver.fallback.logs` | 0–1000 | logs a place needs to be the fallback once the range is used up (default 4) |
+| `startOver.weights.food` | 0–100 | site score per point of food score (default 2) |
+| `startOver.fallback.food` | 0–1000 | food score a place needs to be the fallback once the range is used up (default 5) |
+| `startOver.minFood` | 0–1000 | food score a new place needs (big animals, small animals, grass plants for seeds, crops, berry bushes, open water that does not freeze, a village; times coldFood where water freezes); 0 = no food rule (default 10) |
+| `startOver.foodWeights.big` | 0–100 | food score per cow, pig, sheep, mooshroom or goat in sight (default 3) |
+| `startOver.foodWeights.small` | 0–100 | food score per chicken or rabbit in sight (default 1.5) |
+| `startOver.foodWeights.seeds` | 0–100 | food score per grass or fern plant (seeds) (default 0.25) |
+| `startOver.foodWeights.crops` | 0–100 | food score per crop block (wheat, carrots, potatoes, beetroots) (default 0.5) |
+| `startOver.foodWeights.berries` | 0–100 | food score per sweet berry bush (default 0.5) |
+| `startOver.foodWeights.fish` | 0–100 | food score per open water source that does not freeze (fishing, a farm) (default 1) |
+| `startOver.foodWeights.village` | 0–1000 | food score for a village in sight (villagers or a bell) (default 12) |
+| `startOver.foodCaps.big` | 0–100 | big animals counted at most, for the food score (default 8) |
+| `startOver.foodCaps.small` | 0–100 | small animals counted at most, for the food score (default 6) |
+| `startOver.foodCaps.seeds` | 0–1000 | grass plants counted at most, for the food score (default 40) |
+| `startOver.foodCaps.crops` | 0–1000 | crop blocks counted at most, for the food score (default 24) |
+| `startOver.foodCaps.berries` | 0–1000 | berry bushes counted at most, for the food score (default 16) |
+| `startOver.foodCaps.fish` | 0–100 | open water sources counted at most, for the food score (default 6) |
+| `startOver.coldFood` | 0–1 | the food score is multiplied by this where water freezes (default 0.6) |
+| `startOver.maxMinutes` | 0–10080 | stop looking after this many minutes of travelling and settle at the best place seen (default 240; 0 = no time limit) |
 | `startOver.turnAfterRejects` | 0–20 | places looked at and rejected in a row (for any reason) after which it turns (0 = never; default 3) |
 | `startOver.maxTurns` | 0–7 | turns (to the best heading not tried yet, away from the avoid points and the old base) after the range runs out, an ocean, or rejects in a row, before making do (default 2) |
 | `startOver.duskSeconds` | 0–600 | stop walking this long before dark and dig in once night falls (default 30) |
 | `startOver.leaveDaylightSeconds` | 0–1200 | pack and leave only with at least this much daylight left; else wait at home for the morning (default 120) |
 | `startOver.shelterTries` | 0–20 | failed bunkers in a night before it waits for the morning where it stands (default 3) |
-| `startOver.shelterStep` | 0–128 | blocks it walks on along the heading after a failed bunker (default 12) |
+| `startOver.shelterStep` | 0–128 | blocks it walks on along the heading after a failed [bunker](/concepts/world#phantoms-bunker) (default 12) |
 | `startOver.protectedStep` | 0–256 | blocks it walks on after a bunker refused on protected ground; those don't count as tries (default 24) |
 | `startOver.shelterMinutes` | 1–60 | longest a night bunker is kept (default 15) |
 | `startOver.settleTries` | 0–50 | failed walks to a far settle target before it settles where it stands (default 5) |
@@ -313,6 +331,29 @@ can't change their own.
 | `startOver.oldBaseRadius` | 16–4096 | places, containers, pinned chests and beds within this many blocks of the old base belong to it (default 256) |
 | `startOver.dropPlaces` | names | more place names dropped on leaving wherever they are (prefix* and *suffix; modules add their own base places) |
 | `startOver.dropKeys` | names | more storage keys dropped on leaving (modules add their own base-anchored keys) |
+| `spawnBed.urgent` | on/off | ([spawn first](./start-over#after-settling-spawn-first)) with a home and the respawn point not at it, getting a bed there and setting the point comes before gear, farm and wood work (default on) |
+| `spawnBed.score` | 0–79 | keep_spawn_bed score while the respawn point is not at home with urgent on (default 42: above gear 28, farm 30, wood 38, below starving 45 and food) |
+| `spawnBed.normalScore` | 0–79 | keep_spawn_bed score otherwise (default 24) |
+| `spawnBed.fromString` | on/off | short of wool for a bed, craft white wool from string (4 each), carried or from its chests (default on) |
+| `stash.enabled` | on/off | ([stashing precious things](./start-over#stashing-precious-things)) put precious things (stash.kinds) into a chest at home when weak or right after a start-over settles (default on) |
+| `stash.kinds` | names | pack kinds that count as precious: gem, treasure, metal, ore, dust, ammo, seeds, light, fuel, material, plant, wood, stone, block, gear, food (default gem, treasure, metal, ore, dust) |
+| `stash.keep` | names | item names never stashed (comma separated; prefix* and *suffix work) |
+| `stash.carryAbove` | 1–2304 | weak and carrying at least this many precious items: take them home to a chest (default 8) |
+| `stash.weakHealth` | 0–20 | health at or below this counts as weak (default 10) |
+| `stash.weakFood` | 0–20 | food at or below this counts as weak (default 6) |
+| `stash.night` | on/off | night counts as weak (default on) |
+| `stash.minArmour` | 0–20 | armour points below this count as weak (default 1; 0 = armour does not matter) |
+| `stash.afterStartOver` | on/off | right after a start-over settles, everything precious goes into the new chest whatever the count (default on) |
+| `stash.maxDistance` | 8–2000 | only stash when home is this close, blocks (default 160) |
+| `stash.score` | 0–79 | stash_precious score (default 44: above gear, farm, wood and the spawn bed, below starving and food) |
+| `starve.enabled` | on/off | ([starving at a poor home](./start-over#starving-at-a-poor-home)) starving at home with nothing left to try: widen the hunt, then start over somewhere else (default on) |
+| `starve.food` | 0–20 | food at or below this counts as starving for starve.* (default 2) |
+| `starve.widenMinutes` | 0–1440 | starving at home this long with nothing left to try: hunt further out, past the food floor and gear rule, with starve.extraRings (default 8) |
+| `starve.extraRings` | rings | search rings added to the [keep_fed](/guide/behaviors) rings while widened (default 800, 1000) |
+| `starve.relocate` | on/off | start over somewhere else after starve.relocateMinutes (needs the start_over behaviour; not while crops grow on its farm) (default on) |
+| `starve.relocateMinutes` | 1–1440 | starving at home this long with nothing left to try: start over (default 30) |
+| `starve.relocateCooldownHours` | 0–720 | at most one starvation start-over in this many hours (default 24) |
+| `starve.homeRadius` | 8–512 | within this many blocks of home counts as at home for the starving clock (default 64) |
 | `respawn.enabled` | on/off | respawn by itself when dead, also when it logs in dead (default on) |
 | `respawn.retrySeconds` | 1–120 | ask to respawn again this often while still dead (default 5) |
 | `respawn.maxTries` | 1–50 | reconnect after this many asks without coming back (default 6) |

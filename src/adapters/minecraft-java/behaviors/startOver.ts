@@ -8,7 +8,7 @@ import { z, needsSurvival, fmtPos, sleep } from '../../../core/index.ts'
 import { defineBehavior } from '../../../brains/behaviors/types.ts'
 import {
   startOverStep, chooseHeading, angleCompass, packValue, pointAt, canLeave, goFires, redirected, dimensionOk, START_OVER_DEFAULTS,
-  applyLook, applyLeg, applyTurn, applyLeave, applyDay, applyShelterFail, settleNext, stashPicks,
+  applyLook, applyLeg, applyTurn, applyLeave, applyDay, applyShelterFail, settleNext, stashPicks, packKind,
   type StartOverState, type StepFacts, type SiteFacts
 } from '../../../skills/startOverPlan.ts'
 import {
@@ -20,6 +20,7 @@ import { fmtTally } from '../../../skills/containers.ts'
 import { getHome, setHome, getPlaces, inWater, legOverWater, clearHomeAway, homeAway } from '../../../skills/navigation.ts'
 import { itemName } from '../../../core/index.ts'
 import { ownerTarget } from './util.ts'
+import { stashSettings, preciousCarried } from '../../../skills/stashPlan.ts'
 
 /** Above chores, farm, tools and lighting (30 and under) and keep_fed's meals while it isn't hungry; below hunger, recover_drops (72) and immediate danger. */
 export const START_OVER_SCORE = 58
@@ -93,7 +94,7 @@ export const startOverBehavior = defineBehavior({
         if (!night) { const d = applyDay(st); if (d !== st) { st = d; save(st) } }
         const facts: StepFacts = {
           pos: here, isNight: night, daylightMs: light, avoided: avoidedAt(bot, s, here), avoid: avoidPoints(bot, s),
-          wet: h => legOverWater(bot, h, s.legLength), swimming: inWater(bot), ...(bot.game?.dimension ? { dim: String(bot.game.dimension) } : {})
+          wet: h => legOverWater(bot, h, s.legLength), swimming: inWater(bot), now: Date.now(), ...(bot.game?.dimension ? { dim: String(bot.game.dimension) } : {})
         }
         if (looked && Math.hypot(looked.x - here.x, looked.z - here.z) < 16) facts.site = looked.facts
         const step = startOverStep(st, facts, s)
@@ -113,7 +114,7 @@ export const startOverBehavior = defineBehavior({
             noteStartOver(agent, bot, 'pack', r.message, { took })
             const heading = st.heading ?? chooseHeading(st.origin, avoidPoints(bot, s), s.maxDistance, st.direction ?? s.direction)
             const dropped = abandonOldBase(agent, st.origin)
-            st = applyLeave(st, heading, took)
+            st = applyLeave(st, heading, took, Date.now())
             save(st)
             noteStartOver(agent, bot, 'leave', `left the old base ${fmtPos(st.origin)} (old_base is ${fmtPos(oldBase(agent) ?? st.origin)}), heading ${angleCompass(heading)}; dropped ${dropped.length} base keys`, { heading })
             tell(bot, `starting over: packed ${fmtTally(took)}, heading ${angleCompass(heading)} to find a better place (${s.minDistance}+ blocks)`)
@@ -195,7 +196,16 @@ export const startOverBehavior = defineBehavior({
             if (bot.inventory.items().some(i => /_bed$/.test(itemName(i))) && agent.getAction('place_bed')) {
               const b = await ctx.act('place_bed', { range: 6 })
               notes.push(b.message)
+              // the respawn point moves with it right away: a death on the first night ends here, not at world spawn
+              const at = b.data as { x?: number, y?: number, z?: number } | undefined
+              if (b.ok && agent.getAction('set_spawn') && at?.x !== undefined && at.y !== undefined && at.z !== undefined) {
+                const sp = await ctx.act('set_spawn', { x: at.x, y: at.y, z: at.z })
+                notes.push(sp.message)
+              }
             }
+            // nothing precious carried (by settings.stash.kinds): nothing left for stash_precious to do
+            const precious = preciousCarried(Object.fromEntries(bot.inventory.items().map(i => [itemName(i), i.count])), m => packKind(m, n => foodPoints(bot, n)), stashSettings((agent.settings as { stash?: unknown } | undefined)?.stash))
+            let stashed = !Object.keys(precious).length
             if (agent.getAction('place_chest')) {
               const c = await ctx.act('place_chest', { range: 6 })
               notes.push(c.message)
@@ -203,12 +213,15 @@ export const startOverBehavior = defineBehavior({
               for (const i of bot.inventory.items()) carried[itemName(i)] = (carried[itemName(i)] ?? 0) + i.count
               const stash = stashPicks(carried, m => foodPoints(bot, m), s.stash)
               if (c.ok && Object.keys(stash).length && agent.getAction('deposit')) {
-                const d = await ctx.act('deposit', { items: stash })
+                const at = c.data as { x?: number, y?: number, z?: number } | undefined
+                const d = await ctx.act('deposit', { items: stash, ...(at?.x !== undefined ? { x: at.x, y: at.y, z: at.z } : {}) })
                 notes.push(d.message)
+                stashed = d.ok
               }
             }
             const home = getHome(agent)
-            st = { ...st, phase: 'settled', doneAt: Date.now(), note: notes.join('; ') }
+            // stash_precious finishes the job when the chest or the deposit didn't work (settings.stash.afterStartOver)
+            st = { ...st, phase: 'settled', doneAt: Date.now(), note: notes.join('; '), stashed }
             save(st)
             noteStartOver(agent, bot, 'settle', `settled at ${home ? fmtPos(home) : fmtPos(here)} (${step.why}): ${notes.join('; ')}`, { home })
             tell(bot, `started over at ${home ? fmtPos(home) : fmtPos(here)}, ${Math.round(Math.hypot(here.x - st.origin.x, here.z - st.origin.z))} blocks from the old base: ${step.why}`)

@@ -16,7 +16,8 @@ import {
 } from '../core/index.ts'
 import {
   startOverSettings, packPlan, siteVerdict, abandonedState, angleCompass, inAvoided, dimensionOk, START_OVER_DEFAULTS,
-  type StartOverSettings, type StartOverState, type SiteFacts, type AvoidPoint, type Pos
+  BIG_FOOD_ANIMALS, SMALL_FOOD_ANIMALS, foodText,
+  type StartOverSettings, type StartOverState, type SiteFacts, type SiteFood, type AvoidPoint, type Pos
 } from './startOverPlan.ts'
 import { chestView, chestTotals, takeItemsFromOwnChests, fmtTally } from './containers.ts'
 import { foodPoints } from './trip.ts'
@@ -102,7 +103,7 @@ function blockIds (bot: Bot, names: readonly string[]): number[] {
   return names.map(n => bot.registry.blocksByName[n]?.id).filter((x): x is number => x !== undefined)
 }
 
-export type LookSettings = Pick<StartOverSettings, 'lookRadius' | 'waterRadius' | 'animalRadius' | 'treeDepth' | 'iceAsWater' | 'caps' | 'minGrass' | 'minLogs' | 'minWater'>
+export type LookSettings = Pick<StartOverSettings, 'lookRadius' | 'waterRadius' | 'animalRadius' | 'treeDepth' | 'iceAsWater' | 'caps' | 'minGrass' | 'minLogs' | 'minWater'> & Partial<Pick<StartOverSettings, 'foodCaps'>>
 
 /** What the place around the bot looks like for settling (SiteFacts), within the look radii of the settings. */
 export function lookAround (agent: Agent, bot: Bot, s: LookSettings): SiteFacts {
@@ -123,7 +124,8 @@ export function lookAround (agent: Agent, bot: Bot, s: LookSettings): SiteFacts 
   // logs under the surface are a mineshaft or a cave, not trees
   const logs = bot.findBlocks({ matching: blockIds(bot, LOGS), maxDistance: radius, count: Math.max(s.caps.logs, s.minLogs) * 2 }).filter(p => surface(p, s.treeDepth)).length
   const waterCount = Math.max(s.caps.water, s.minWater)
-  let water = surfaceWater(bot, here, s.waterRadius, waterCount * 3).filter(w => !freezes(bot, w)).length
+  const openWater = surfaceWater(bot, here, s.waterRadius, waterCount * 3).filter(w => !freezes(bot, w)).length
+  let water = openWater
   // iceAsWater: frozen water counts too, as for a farm site on a frozen shore (the cold-farm code breaks the ice and keeps a farm's water open)
   if (s.iceAsWater) {
     const ice = blockIds(bot, Object.keys(bot.registry.blocksByName).filter(n => ICE.test(n)))
@@ -134,12 +136,40 @@ export function lookAround (agent: Agent, bot: Bot, s: LookSettings): SiteFacts 
   // its own work (torches, covers, its farms and base) isn't somebody's build, as for a farm site (food.ts cellKind)
   const own = ownWork(agent)
   const buildBlocks = bot.findBlocks({ matching: blockIds(bot, buildNames), maxDistance: radius + 16, count: 64 }).filter(p => surface(p, 3) && !own?.({ x: p.x, y: p.y, z: p.z })).length
-  return { biome, cold, grass, logs, water, animals, buildBlocks, protected: offLimits(agent, bot, here, 0) }
+  return { biome, cold, grass, logs, water, animals, buildBlocks, protected: offLimits(agent, bot, here, 0), food: lookFood(bot, s, openWater) }
+}
+
+/** What there is to eat around the bot (SiteFood): animals by kind within animalRadius, grass plants, crops, berry bushes within lookRadius, open water, villagers or a bell. */
+export function lookFood (bot: Bot, s: LookSettings, openWater: number): SiteFood {
+  const me = bot.entity.position
+  const caps = s.foodCaps ?? START_OVER_DEFAULTS.foodCaps
+  const kinds = new Set<string>([...BIG_FOOD_ANIMALS, ...SMALL_FOOD_ANIMALS])
+  const animals: Record<string, number> = {}
+  let villagers = 0
+  for (const e of Object.values(bot.entities ?? {})) {
+    if (!e?.position || e.position.distanceTo(me) > s.animalRadius) continue
+    const n = e.name ?? ''
+    if (kinds.has(n)) animals[n] = (animals[n] ?? 0) + 1
+    if (n === 'villager') villagers++
+  }
+  const count = (names: readonly string[], cap: number) => {
+    const ids = blockIds(bot, names)
+    return ids.length && cap > 0 ? bot.findBlocks({ matching: ids, maxDistance: s.lookRadius, count: cap }).length : 0
+  }
+  const bells = count(['bell'], 1)
+  return {
+    animals,
+    seeds: count(GRASS, caps.seeds),
+    crops: count(['wheat', 'carrots', 'potatoes', 'beetroots'], caps.crops),
+    berries: count(['sweet_berry_bush'], caps.berries),
+    fish: openWater,
+    village: villagers + bells
+  }
 }
 
 /** Short text of the facts for logs. */
 export function factsText (f: SiteFacts): string {
-  return `${f.biome?.replace(/_/g, ' ') ?? 'unknown biome'}${f.cold ? ' (cold)' : ''}: grass ${f.grass}, logs ${f.logs}, water ${f.water}, animals ${f.animals}, build blocks ${f.buildBlocks}${f.protected ? ', protected' : ''}`
+  return `${f.biome?.replace(/_/g, ' ') ?? 'unknown biome'}${f.cold ? ' (cold)' : ''}: grass ${f.grass}, logs ${f.logs}, water ${f.water}, animals ${f.animals}, build blocks ${f.buildBlocks}${f.protected ? ', protected' : ''}${f.food ? `; food: ${foodText(f.food)}` : ''}`
 }
 
 // ------------------------------------------------------------------ actions

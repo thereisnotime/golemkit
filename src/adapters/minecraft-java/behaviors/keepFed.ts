@@ -36,6 +36,9 @@ import { dist, hostilesNear } from './util.ts'
 import { helpDesk } from '../../../brains/npc/help.ts'
 import { tripRun } from './trip.ts'
 import { canGetRod, fishWaterDistance } from '../../../skills/foodSources.ts'
+import { starveSettings, noteStarve, starveStep, widenedRings, type StarveState, type StarveStep } from '../../../skills/starvePlan.ts'
+import { beginStartOver, startOverConfig, startingOver, noteStartOver } from '../../../skills/startOver.ts'
+import { runtimeFor } from '../../../brains/behaviors/actions.ts'
 
 /** Raw food -> what cooking makes of it. */
 export const COOKED: Record<string, string> = {
@@ -212,7 +215,7 @@ const stepOptions = (o: O) => ({
 const isNightTime = (bot: Bot) => { const t = bot.time?.timeOfDay ?? 0; return (bot as { thunderState?: number }).thunderState! > 0 || (t >= 12_542 && t <= 23_459) }
 
 /** What keep_fed remembers between runs (agent.storage, so a restart doesn't rescan empty rings). */
-interface LadderMemory { searches: SearchRecord[], paused: Partial<Record<FoodStep, number>>, lastReportAt: number, chores?: Partial<Record<FoodChore, number>>, trips?: Record<string, number> }
+interface LadderMemory { searches: SearchRecord[], paused: Partial<Record<FoodStep, number>>, lastReportAt: number, chores?: Partial<Record<FoodChore, number>>, trips?: Record<string, number>, starve?: StarveState }
 const MEMORY_KEY = 'foodLadder'
 const memories = new WeakMap<Agent, LadderMemory>()
 function memory (agent: Agent): LadderMemory {
@@ -220,7 +223,7 @@ function memory (agent: Agent): LadderMemory {
   if (!m) {
     const st = (agent as { storage?: Agent['storage'] }).storage
     const saved = st?.get<Partial<LadderMemory>>(MEMORY_KEY, {}) ?? {}
-    m = { searches: saved.searches ?? [], paused: saved.paused ?? {}, lastReportAt: saved.lastReportAt ?? 0, chores: saved.chores ?? {}, trips: saved.trips ?? {} }
+    m = { searches: saved.searches ?? [], paused: saved.paused ?? {}, lastReportAt: saved.lastReportAt ?? 0, chores: saved.chores ?? {}, trips: saved.trips ?? {}, starve: saved.starve ?? {} }
     memories.set(agent, m)
   }
   return m
@@ -716,6 +719,20 @@ function foodStock (bot: Bot): string {
 /** Search outcomes that say nothing about the ring (cut short by night or danger) are not remembered as empty. */
 const CUT_SHORT = /night fell|mobs|health is low|it is night|turned back|not ready for a trip|out of air|did not get to scout/
 
+/** Within starve.homeRadius of home, in its dimension. */
+function atHome (agent: Agent, bot: Bot, radius: number): boolean {
+  let home: ReturnType<typeof getHome>
+  try { home = getHome(agent) } catch { return false }
+  if (!home || !sameDimension(bot, home)) return false
+  const p = bot.entity.position
+  return Math.hypot(home.x - p.x, home.z - p.z) <= radius
+}
+
+/** The start_over behaviour is armed, so a start-over will be carried out. */
+function canStartOver (agent: Agent): boolean {
+  try { return !!agent.getAction('start_over_leg') && !!runtimeFor(agent)?.store.isArmed('start_over') } catch { return false }
+}
+
 export const keepFed = defineBehavior({
   name: 'keep_fed',
   capabilities: ['eat'],
@@ -813,6 +830,25 @@ export const keepFed = defineBehavior({
           // a chore that didn't work is paused on its own; it is not a keep_fed failure
           return { ok: true, message: `${c.chore}: ${r.message}` }
         }
+        // starving at a poor home (settings.starve): widen the hunt, or start over somewhere else
+        const sv = starveSettings((agent.settings as { starve?: unknown } | undefined)?.starve)
+        let starve: StarveStep = { do: 'none', why: '' }
+        if (sv.enabled && m.starve?.since !== undefined) {
+          const w0 = senseFood(agent, ctx.bot, o)
+          starve = starveStep(m.starve, { now: Date.now(), growing: !!w0.hasFarm && (w0.farmGrowing ?? 0) > 0, startingOver: startingOver(agent), canRelocate: canStartOver(agent) }, sv)
+          if (starve.do === 'relocate') {
+            const so0 = startOverConfig(agent)
+            if (beginStartOver(agent, ctx.bot, 'starving', undefined, so0.run || undefined)) {
+              m.starve = { relocatedAt: Date.now() }
+              saveMemory(agent, m)
+              noteStartOver(agent, ctx.bot, 'starving', `${starve.why}: starting over somewhere with food`)
+              helpDesk(agent).ask({ behavior: 'keep_fed', reason: 'starving, starting over', key: 'starving start over', goal: 'find a home with food', help: 'food', text: `${starve.why}, so I'm starting over somewhere with food (packing the best things first).`, fallbackSay: true }, Date.now())
+              return { ok: false, message: `${starve.why}: starting over` }
+            }
+          }
+          if (starve.do !== 'none') ctx.log.debug(`keep_fed: ${starve.why}`)
+        }
+        const ladderOpts = starve.do === 'widen' ? { ...so, rings: widenedRings(so.rings ?? DEFAULT_RINGS, sv.extraRings), scoutFoodFloor: -1, scoutGear: 0, starvingRange: undefined } : so
         const tried = new Set<FoodStep>()
         const done: string[] = []
         // what the far-reaching steps said, for a truthful report ("searched 120 blocks east, no animals; started a farm at ...")
@@ -821,7 +857,7 @@ export const keepFed = defineBehavior({
         for (let i = 0; i < 14; i++) {
           if (ctx.bot.food >= o.until) break
           const world = senseFood(agent, ctx.bot, o)
-          const d = planFood(world, so, tried)
+          const d = planFood(world, ladderOpts, tried)
           last = d
           if (!d.step) break
           ctx.log.debug(`keep_fed ladder: rung=${d.rung} step=${d.step} (${d.reason})`, { rung: d.rung, step: d.step, food: ctx.bot.food, ...(d.radius ? { radius: d.radius } : {}) })
@@ -852,7 +888,7 @@ export const keepFed = defineBehavior({
             const pause = failPause(d.step, r.message, { grassLeft: (r.data as { grassLeft?: boolean } | undefined)?.grassLeft })
             if (pause) { m.paused = { ...m.paused, [d.step]: Date.now() + pause }; saveMemory(agent, m) }
             // an empty ring: try the next one in the same run (the ladder widens), unless it was cut short
-            if (d.step === 'scout' && !CUT_SHORT.test(r.message) && nextRing(m.searches, so.rings, Date.now(), so.ringMemoryMs)) tried.delete('scout')
+            if (d.step === 'scout' && !CUT_SHORT.test(r.message) && nextRing(m.searches, ladderOpts.rings ?? DEFAULT_RINGS, Date.now(), so.ringMemoryMs)) tried.delete('scout')
             // turned back from a trip (food or daylight short, back home now): no other trip this run
             if ((r.data as { turnedBack?: string } | undefined)?.turnedBack) break
           }
@@ -861,10 +897,15 @@ export const keepFed = defineBehavior({
         const note = notes.length ? `; ${notes.join('; ')}` : ''
         if (food >= o.until || (done.includes('eat') && !isHungry(food, ctx.bot.health, o))) {
           retryAt = 0
+          m.starve = noteStarve(m.starve ?? {}, { now: Date.now(), food, atHome: false, ladderEmpty: false }, sv)
+          saveMemory(agent, m)
           return { ok: true, message: `fed, food ${food}/20 (${done.join(', ')})${note}` }
         }
         // still hungry: wait as long as the rung says (a wider ring soon, a growing farm a few minutes, nothing at all longer)
         const next = planFood(senseFood(agent, ctx.bot, o), so)
+        // the starving clock reads the ladder with its usual options: what widening adds doesn't stop it
+        m.starve = noteStarve(m.starve ?? {}, { now: Date.now(), food, atHome: atHome(agent, ctx.bot, sv.homeRadius), ladderEmpty: !next.step || next.step === 'report' }, sv)
+        saveMemory(agent, m)
         const wait = next.step ? 20_000 : next.retryMs
         retryAt = Date.now() + wait
         stockAtFail = foodStock(ctx.bot)

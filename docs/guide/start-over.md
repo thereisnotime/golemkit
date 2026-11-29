@@ -17,7 +17,7 @@ pax start over                 (the LLM calls start_over)
 !start_over cancel=true        stop; home becomes where it stands
 ```
 
-Or from the profile, once:
+Or from the [profile](/guide/profiles), once:
 
 ```yaml
 settings:
@@ -39,7 +39,7 @@ travelling redirects it: the new `direction`, fresh turns and range, the same or
 ## Steps
 
 The `start_over` behaviour runs these steps. Each one is a log line `start_over: ...` and a
-`start_over` journal event. The state (`packing`, `travelling` with its heading and leg count,
+`start_over` [journal](/guide/journal) event. The state (`packing`, `travelling` with its heading and leg count,
 `settling`, `settled`, `failed`) lives in storage, so after a restart or a death it carries on where
 it was.
 
@@ -90,25 +90,34 @@ it was.
    (30) before dark it stops, and at night it digs in (`bunker`, until morning). If that fails
    on protected ground (world spawn after a death), it walks `protectedStep` (24) blocks on and tries again; other
    failures move it `shelterStep` (12) blocks on, and after `shelterTries` (3) of those it waits for the morning where it is. Meals and
-   danger still go first: keep_fed, stay_safe and recover_drops all outrank it.
+   danger still go first: [keep_fed](/guide/behaviors), stay_safe and recover_drops all outrank it.
 4. **Look.** Once it is `minDistance` (500) blocks from the old base and outside the avoid points,
    it looks around after every leg (`siteVerdict`). It wants:
    - `minGrass` grass blocks open to the sky within `lookRadius` (32);
    - `minLogs` tree logs within `lookRadius`, no deeper than `treeDepth` under the surface;
    - `minWater` water sources that don't freeze within `waterRadius` (64; with `iceAsWater`
      surface ice counts);
-   - `minAnimals` passive animals within `animalRadius` (64).
+   - `minAnimals` passive animals within `animalRadius` (64);
+   - a food score of `minFood` (10). Big animals (cow, pig, sheep, mooshroom, goat: 3 each),
+     small ones (chicken, rabbit: 1.5), grass and fern plants for seeds (0.25), crop blocks (0.5),
+     sweet berry bushes (0.5), open water that doesn't freeze, for fishing and a farm (1), and a
+     village in sight (villagers or a bell: 12), each up to its cap (`foodWeights`, `foodCaps`). Where
+     water freezes the score is multiplied by `coldFood` (0.6). A snowy grove with two rabbits, no
+     grass plants and frozen water scores 1.8 and is turned down even with `badBiomes: []`; a plains
+     spot with three cows, twenty grass plants and a pond scores about 17.
 
    The place must not be in a bad biome (`badBiomes`, by default snowy and frozen ones; with
-   `badCold` also anywhere water freezes), a protected area, or next to somebody's build (more
+   `badCold` also anywhere water freezes), a [protected area](/concepts/world#protected-areas), or next to somebody's build (more
    than `maxBuildBlocks` blocks of planks, glass, doors, farmland...). The first place that passes
    is the one. Places that fail still get a score (`weights`, `caps`) for "the best seen so far".
    After `turnAfterRejects` (3) rejected places in a row, for whatever reason, the main heading
    turns.
 5. **Range.** After a turn, the range counts the blocks actually walked, so short legs in the
    mountains don't use it up. At `maxDistance` (1500) without a good place, it settles at the best place it looked
-   at, if that place had at least `fallback.grass` grass and `fallback.logs` logs and wasn't in a
-   bad biome, protected or built on.
+   at, if that place had at least `fallback.grass` grass, `fallback.logs` logs and a food score of
+   `fallback.food` (5) and wasn't in a bad biome, protected or built on. The food score also counts
+   towards the site score (`weights.food`), so the best place seen is the one with food. After
+   `maxMinutes` (240) of travelling it settles at the best place seen so far.
    Otherwise it turns and tries that way for the same length, up to `maxTurns` times.
 
    Every turn (the range, an ocean, rejects in a row) picks among the compass headings the run
@@ -117,14 +126,52 @@ it was.
    After that it settles at the best place it looked at even if it failed the rules. If it can't walk
    there, it tries again up to `settleTries` (5) times before settling where it stands, and only if it never
    looked anywhere does it make home where it stands.
-6. **Settle.** Home goes there, the bed goes down (`place_bed`), a chest goes down (`place_chest`,
-   crafted from planks if needed), and the `stash` kinds (gems, metal, ores, redstone and lapis) go into the chest. Tools, food, seeds, logs
+6. **Settle.** Home goes there, the bed goes down (`place_bed`) and it clicks it at once
+   (`set_spawn`), so a death on the first night ends at the new home. A chest goes down (`place_chest`,
+   crafted from any planks if needed), and the `stash` kinds (gems, metal, ores, redstone and lapis) go into the chest. Tools, food, seeds, logs
    and torches stay on it for the work ahead. It tells the owner where and why. From then on its
    usual behaviours work around the new home as on a new world:
    - keep_spawn_bed sleeps in the bed at night, which sets the spawn point;
    - farm_setup and keep_fed start a farm;
    - wood, tools and mining work around the new home;
    - base projects plan a fresh base at the new home.
+
+## After settling: spawn first
+
+Pax settled in a snowy grove without a bed. Every death sent it back to the world spawn, 270
+blocks away, at night and empty-handed, and it died again on the way. While it has a home and its
+respawn point is not a bed there, keep_spawn_bed scores `spawnBed.score` (42): above gear (28), the
+farm (30) and wood (38), below starving (45), food and safety. With `spawnBed.urgent` off it keeps
+its old 24. Getting the bed goes as before (its own bed, one from its chests, crafted from 3 wool;
+wool from its chests, shearing, hunting sheep, sheep searches by day), and short of wool it crafts
+white wool from string, 4 each, carried or taken from its chests (`spawnBed.fromString`). The
+respawn point is tracked from server messages and from where it comes back after a death.
+
+## Stashing precious things
+
+The stash_precious behaviour (armed by default on the companion [variant](/concepts/variants-profiles)) puts precious things
+(`stash.kinds`: gems, treasure, metal, ores, dust) into its own chest at home, putting down a new
+chest when none has room:
+
+- right after a start-over settles, whatever the count, when the settle couldn't stash them itself
+  (`stash.afterStartOver`);
+- whenever it is weak and carries `stash.carryAbove` (8) or more. Weak is health at or below
+  `stash.weakHealth` (10), food at or below `stash.weakFood` (6), night (`stash.night`), or fewer
+  armour points than `stash.minArmour` (1).
+
+It only goes when home is within `stash.maxDistance` (160) and never while a start-over is under
+way. `stash.keep` lists items it keeps on it. It scores `stash.score` (44).
+
+## Starving at a poor home
+
+keep_fed doesn't start long searches at food 6 or less, so at a home with nothing to eat nearby
+it used to sit there starving. Once food has been at or below `starve.food` (2) at home (within
+`starve.homeRadius`, 64) for `starve.widenMinutes` (8) with nothing left on the food ladder, it
+widens the hunt: the food floor and gear rule for far rings are lifted, so is the starving range,
+and `starve.extraRings` (800, 1000) are added to its rings. After `starve.relocateMinutes` (30) it
+starts over (`start_over`, run by the start_over behaviour), packing the best things first, unless
+crops are growing on its farm. One starvation start-over per `starve.relocateCooldownHours` (24);
+`starve.relocate: false` keeps it to widening.
 
 ## Settings
 
@@ -155,9 +202,14 @@ each key live only in those toggle schemas, and the planner reads its settings t
 | `badCold` | on | a place where water freezes counts as a bad biome |
 | `iceAsWater` | off | surface ice counts as water |
 | `lookRadius` / `waterRadius` / `animalRadius` / `treeDepth` | 32 / 64 / 64 / 12 | how far it looks; logs deeper than `treeDepth` under the surface aren't trees |
-| `weights` | grass 0.25, logs 1, water 3, animals 4, badBiome 100, build 10 | the site score |
+| `weights` | grass 0.25, logs 1, water 3, animals 4, badBiome 100, build 10, food 2 | the site score |
 | `caps` | grass 200, logs 60, water 10, animals 10 | counts above these don't add to the score |
-| `fallback` | grass 8, logs 4 | what the fallback place needs once the range is used up |
+| `minFood` | 10 | food score a good place needs (0 = no food rule) |
+| `foodWeights` | big 3, small 1.5, seeds 0.25, crops 0.5, berries 0.5, fish 1, village 12 | the food score |
+| `foodCaps` | big 8, small 6, seeds 40, crops 24, berries 16, fish 6 | counts above these don't add to the food score |
+| `coldFood` | 0.6 | the food score is multiplied by this where water freezes |
+| `maxMinutes` | 240 | minutes of travelling before it settles at the best place seen (0 = no limit) |
+| `fallback` | grass 8, logs 4, food 5 | what the fallback place needs once the range is used up |
 | `turnAfterRejects` | 3 | rejected looks in a row (any reason) before turning |
 | `maxTurns` | 2 | turns before making do |
 | `duskSeconds` / `leaveDaylightSeconds` | 30 / 120 | stop walking before dark; daylight needed to pack and leave |

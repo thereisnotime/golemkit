@@ -83,11 +83,21 @@ export interface StartOverSettings {
   /** Logs deeper than this under the surface aren't trees. */
   treeDepth: number
   /** Site score weights. */
-  weights: { grass: number, logs: number, water: number, animals: number, badBiome: number, build: number }
+  weights: { grass: number, logs: number, water: number, animals: number, badBiome: number, build: number, food: number }
   /** Counts above these don't add to the score. */
   caps: { grass: number, logs: number, water: number, animals: number }
+  /** Food score (foodScore) a new place needs; 0 = no food rule. */
+  minFood: number
+  /** Food score per thing seen: big animals (cow, pig, sheep, mooshroom, goat), small ones (chicken, rabbit), grass plants (seeds), crops, berry bushes, open water that doesn't freeze (fish, a farm), and a village (villagers or a bell). */
+  foodWeights: { big: number, small: number, seeds: number, crops: number, berries: number, fish: number, village: number }
+  /** Counts above these don't add to the food score. */
+  foodCaps: { big: number, small: number, seeds: number, crops: number, berries: number, fish: number }
+  /** The food score is multiplied by this where water freezes (farms freeze, animals are scarce). */
+  coldFood: number
+  /** Stop looking after this many minutes of travelling and settle at the best place seen (0 = no time limit). */
+  maxMinutes: number
   /** What the fallback place (once the range is used up) needs. */
-  fallback: { grass: number, logs: number }
+  fallback: { grass: number, logs: number, food: number }
   /** Rejected looks in a row after which it turns (0: never). */
   turnAfterRejects: number
   /** Turns before it makes do. */
@@ -145,9 +155,14 @@ export const START_OVER_DEFAULTS: StartOverSettings = {
   waterRadius: 64,
   animalRadius: 64,
   treeDepth: 12,
-  weights: { grass: 0.25, logs: 1, water: 3, animals: 4, badBiome: 100, build: 10 },
+  weights: { grass: 0.25, logs: 1, water: 3, animals: 4, badBiome: 100, build: 10, food: 2 },
   caps: { grass: 200, logs: 60, water: 10, animals: 10 },
-  fallback: { grass: 8, logs: 4 },
+  minFood: 10,
+  foodWeights: { big: 3, small: 1.5, seeds: 0.25, crops: 0.5, berries: 0.5, fish: 1, village: 12 },
+  foodCaps: { big: 8, small: 6, seeds: 40, crops: 24, berries: 16, fish: 6 },
+  coldFood: 0.6,
+  maxMinutes: 240,
+  fallback: { grass: 8, logs: 4, food: 5 },
   turnAfterRejects: 3,
   maxTurns: 2,
   duskSeconds: 30,
@@ -451,11 +466,57 @@ export interface SiteFacts {
   buildBlocks: number
   /** In a protected area (spawn protection, a claim). */
   protected: boolean
+  /** Food around the place, for foodScore (unknown: no food rule). */
+  food?: SiteFood
+}
+
+/** What there is to eat around a place. */
+export interface SiteFood {
+  /** Passive food animals in sight by kind (cow, pig, sheep, chicken, rabbit, ...). */
+  animals: Record<string, number>
+  /** Grass and fern plants (wheat seeds when broken). */
+  seeds: number
+  /** Crop blocks (wheat, carrots, potatoes, beetroots), any growth stage. */
+  crops: number
+  /** Sweet berry bushes. */
+  berries: number
+  /** Open water sources that don't freeze (fishing, a farm's water). */
+  fish: number
+  /** Villagers in sight or village bells. */
+  village: number
+}
+
+/** Animals that count as big food (several meat per kill, breedable on wheat or carrots). */
+export const BIG_FOOD_ANIMALS = ['cow', 'pig', 'sheep', 'mooshroom', 'goat'] as const
+/** Animals that count as small food. */
+export const SMALL_FOOD_ANIMALS = ['chicken', 'rabbit'] as const
+
+type FoodRules = Pick<StartOverSettings, 'foodWeights' | 'foodCaps' | 'coldFood'>
+
+/**
+ * How well a place feeds a bot: big animals, small animals, grass plants for seeds, crops, berry
+ * bushes, open water that doesn't freeze, each up to its cap times its weight, plus a village; all
+ * of it times coldFood where water freezes. Pure.
+ */
+export function foodScore (food: SiteFood, cold: boolean, s: FoodRules): number {
+  const w = s.foodWeights
+  const c = s.foodCaps
+  const sum = (names: readonly string[]) => names.reduce((n, k) => n + (food.animals[k] ?? 0), 0)
+  const raw = Math.min(sum(BIG_FOOD_ANIMALS), c.big) * w.big + Math.min(sum(SMALL_FOOD_ANIMALS), c.small) * w.small +
+    Math.min(food.seeds, c.seeds) * w.seeds + Math.min(food.crops, c.crops) * w.crops + Math.min(food.berries, c.berries) * w.berries +
+    Math.min(food.fish, c.fish) * w.fish + (food.village > 0 ? w.village : 0)
+  return Math.round(raw * (cold ? s.coldFood : 1) * 10) / 10
+}
+
+/** Short text of the food around a place. */
+export function foodText (food: SiteFood): string {
+  const animals = Object.entries(food.animals).filter(([, n]) => n > 0).map(([k, n]) => `${n} ${k}`).join(' ')
+  return `${animals || 'no animals'}, ${food.seeds} grass plants, ${food.crops} crops, ${food.berries} berry bushes, ${food.fish} open water${food.village ? ', a village' : ''}`
 }
 
 export interface SiteVerdict { ok: boolean, score: number, why: string }
 
-type SiteRules = Pick<StartOverSettings, 'minGrass' | 'minLogs' | 'minWater' | 'minAnimals' | 'maxBuildBlocks' | 'badBiomes' | 'badCold' | 'weights' | 'caps'>
+type SiteRules = Pick<StartOverSettings, 'minGrass' | 'minLogs' | 'minWater' | 'minAnimals' | 'maxBuildBlocks' | 'badBiomes' | 'badCold' | 'weights' | 'caps'> & Partial<FoodRules & Pick<StartOverSettings, 'minFood'>>
 
 /** The biome is one the settings rule out: a name on badBiomes (prefix*, *suffix), or cold with badCold. Pure. */
 export function badBiome (f: Pick<SiteFacts, 'biome' | 'cold'>, s: Pick<StartOverSettings, 'badBiomes' | 'badCold'>): boolean {
@@ -466,13 +527,15 @@ export function badBiome (f: Pick<SiteFacts, 'biome' | 'cold'>, s: Pick<StartOve
 
 /** Whether a place is good enough to start over at, with a score for "the best seen so far". Pure. */
 export function siteVerdict (f: SiteFacts, s: SiteRules): SiteVerdict {
-  const have = `grass ${f.grass}, logs ${f.logs}, water ${f.water}, animals ${f.animals}${f.biome ? `, ${f.biome.replace(/_/g, ' ')}` : ''}`
+  const have = `grass ${f.grass}, logs ${f.logs}, water ${f.water}, animals ${f.animals}${f.food ? `, food score ${foodScore(f.food, f.cold, { foodWeights: s.foodWeights ?? START_OVER_DEFAULTS.foodWeights, foodCaps: s.foodCaps ?? START_OVER_DEFAULTS.foodCaps, coldFood: s.coldFood ?? START_OVER_DEFAULTS.coldFood })}` : ''}${f.biome ? `, ${f.biome.replace(/_/g, ' ')}` : ''}`
   const bad = badBiome(f, s)
+  const fs = f.food ? foodScore(f.food, f.cold, { foodWeights: s.foodWeights ?? START_OVER_DEFAULTS.foodWeights, foodCaps: s.foodCaps ?? START_OVER_DEFAULTS.foodCaps, coldFood: s.coldFood ?? START_OVER_DEFAULTS.coldFood }) : null
+  const minFood = s.minFood ?? 0
   const w = s.weights
   const c = s.caps
   // a usable score even for places that fail; protected ground never wins
   const score = Math.min(f.grass, c.grass) * w.grass + Math.min(f.logs, c.logs) * w.logs + Math.min(f.water, c.water) * w.water + Math.min(f.animals, c.animals) * w.animals -
-    (bad ? w.badBiome : 0) - (f.protected ? PROTECTED_PENALTY : 0) - Math.max(0, f.buildBlocks - s.maxBuildBlocks) * w.build
+    (bad ? w.badBiome : 0) - (f.protected ? PROTECTED_PENALTY : 0) - Math.max(0, f.buildBlocks - s.maxBuildBlocks) * w.build + (fs ?? 0) * (w.food ?? 0)
   const no: string[] = []
   if (f.protected) no.push('protected area')
   if (bad) no.push(f.cold && s.badCold ? 'cold (water freezes)' : 'bad biome')
@@ -481,15 +544,17 @@ export function siteVerdict (f: SiteFacts, s: SiteRules): SiteVerdict {
   if (f.logs < s.minLogs) no.push(`few trees (${f.logs} logs)`)
   if (f.water < s.minWater) no.push('no water')
   if (f.animals < s.minAnimals) no.push(`few animals (${f.animals})`)
+  if (fs !== null && minFood > 0 && fs < minFood) no.push(`little food (score ${fs} of ${minFood}: ${foodText(f.food!)})`)
   return no.length ? { ok: false, score, why: `${no.join(', ')}; ${have}` } : { ok: true, score, why: have }
 }
 
 /** Taken off the score of a protected place: it never wins over one that isn't. */
 const PROTECTED_PENALTY = 1000
 
-/** Good enough as a fallback once the range is used up: not protected, built on or in a bad biome, fallback.grass and fallback.logs. Pure. */
-export function fallbackOk (f: SiteFacts, s: Pick<StartOverSettings, 'maxBuildBlocks' | 'badBiomes' | 'badCold' | 'fallback'>): boolean {
-  return !f.protected && !badBiome(f, s) && f.buildBlocks <= s.maxBuildBlocks && f.grass >= s.fallback.grass && f.logs >= s.fallback.logs
+/** Good enough as a fallback once the range is used up: not protected, built on or in a bad biome, fallback.grass, fallback.logs and (when the food is known) a food score of fallback.food. Pure. */
+export function fallbackOk (f: SiteFacts, s: Pick<StartOverSettings, 'maxBuildBlocks' | 'badBiomes' | 'badCold' | 'fallback'> & Partial<FoodRules>): boolean {
+  const food = !f.food || foodScore(f.food, f.cold, { foodWeights: s.foodWeights ?? START_OVER_DEFAULTS.foodWeights, foodCaps: s.foodCaps ?? START_OVER_DEFAULTS.foodCaps, coldFood: s.coldFood ?? START_OVER_DEFAULTS.coldFood }) >= (s.fallback.food ?? 0)
+  return !f.protected && !badBiome(f, s) && f.buildBlocks <= s.maxBuildBlocks && f.grass >= s.fallback.grass && f.logs >= s.fallback.logs && food
 }
 
 // ------------------------------------------------------------------ the state machine
@@ -535,6 +600,10 @@ export interface StartOverState {
   packed?: Record<string, number>
   /** Bunkers that failed tonight (reset by day). */
   shelterFails?: number
+  /** When it left the old base (epoch ms), for maxMinutes. */
+  leftAt?: number
+  /** Settled and the precious things it carried are in the new chest (settings.stash). */
+  stashed?: boolean
   /** When it settled, or failed, and why. */
   doneAt?: number
   note?: string
@@ -557,6 +626,8 @@ export interface StepFacts {
   swimming?: boolean
   /** The dimension it is in, when known. */
   dim?: string
+  /** Clock (epoch ms) for maxMinutes; without it there is no time limit. */
+  now?: number
 }
 
 export type StartOverStep =
@@ -593,6 +664,10 @@ export function startOverStep (st: StartOverState | null | undefined, f: StepFac
   if (f.isNight) return (st.shelterFails ?? 0) >= s.shelterTries ? { do: 'wait', why: 'no shelter tonight, waiting for the morning' } : { do: 'shelter' }
   if (f.daylightMs < s.duskSeconds * 1000) return { do: 'wait', why: 'dusk: digging in once it is dark' }
   const dist = Math.hypot(f.pos.x - st.origin.x, f.pos.z - st.origin.z)
+  // out of time: the best place seen (a fallback first) beats walking on; with none seen yet it walks on
+  if (s.maxMinutes > 0 && f.now !== undefined && st.leftAt !== undefined && f.now - st.leftAt >= s.maxMinutes * 60_000 && st.best) {
+    return { do: 'settle', at: st.best, why: `looked for ${s.maxMinutes} minutes, the best place seen: ${st.best.why}` }
+  }
   if (dist >= s.minDistance && !f.avoided) {
     if (s.turnAfterRejects > 0 && (st.rejects ?? 0) >= s.turnAfterRejects && (st.turns ?? 0) < s.maxTurns) {
       const h = turnHeading(st, f.pos, f.avoid ?? [], s)
@@ -684,8 +759,8 @@ export function applyTurn (st: StartOverState, heading: number): StartOverState 
 }
 
 /** Leaving the old base: travelling on `heading` with everything counted from zero. Pure. */
-export function applyLeave (st: StartOverState, heading: number, packed: Record<string, number>): StartOverState {
-  return { ...st, phase: 'travelling', heading, tried: [normHeading(heading)], packed, legs: 0, fails: 0, turns: 0, legsSinceTurn: 0, walkedSinceTurn: 0, farthest: 0, rejects: 0, best: undefined, settleFails: 0 }
+export function applyLeave (st: StartOverState, heading: number, packed: Record<string, number>, now?: number): StartOverState {
+  return { ...st, ...(now !== undefined ? { leftAt: now } : {}), phase: 'travelling', heading, tried: [normHeading(heading)], packed, legs: 0, fails: 0, turns: 0, legsSinceTurn: 0, walkedSinceTurn: 0, farthest: 0, rejects: 0, best: undefined, settleFails: 0 }
 }
 
 /** By day the night's failed bunkers are forgotten (the same state when there are none). Pure. */

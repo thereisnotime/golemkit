@@ -1483,7 +1483,7 @@ Get out of a pit, shaft or cave straight up to open sky: dig the block above if 
 
 | param | type | required | default | description |
 |---|---|---|---|---|
-| `maxBlocks` | integer (1..64) |  | `32` | give up after rising this many blocks |
+| `maxBlocks` | integer (1..256) |  | `96` | give up after rising this many blocks |
 
 ### `bunker`
 
