@@ -191,9 +191,9 @@ Food self-sufficiency, used by [`keep_fed`](/guide/behaviors#keep-fed) and [`far
 What it finds is remembered in `agent.storage` (`foodSpots`, `farms`), as named places
 (`food:animals`, `food:village_farm`, `food:water`, `farm:<n>`) and in the [journal](/guide/journal)
 (`food_spot`, `farm_started`). The planning is pure and unit-tested: `foodPlan.ts` (scout
-rings, farm sites, plot layout, which food spots are worth a trip), `farmPlan.ts` (what to plant,
-re-till and grow) and `reachPlan.ts` (when `hunt` may bridge, pillar or dig). The order
-`keep_fed` climbs through these is the [food ladder](/guide/behaviors#food-keep-fed-the-food-ladder-and-farm-setup).
+rings, farm sites, plot layout, which food spots are fresh), `farmPlan.ts` (what to plant,
+re-till and grow) and `reachPlan.ts` (when `hunt` may bridge, pillar or dig). Which of these
+`keep_fed` uses for a meal is the requirements planner's call ([food](/guide/behaviors#food-keep-fed-and-farm-setup)).
 
 | action | |
 |---|---|

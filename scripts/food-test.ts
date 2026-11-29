@@ -9,7 +9,7 @@
 // The bot is FOOD_BOT (default FoodTest), owned by FOOD_TESTER (default FoodTester), who joins
 // and stands by. The bot can't be made hungry without ops, so keep_fed is armed with below=20:
 // it starts as soon as the walk out has cost a point of food. Data lives in data/food-test.
-// The ladder's decisions are debug lines ("keep_fed ladder: rung=..."): run with MC_LOG_LEVEL=debug
+// The planner's steps are debug lines ("requirement step", "keep_fed food: ..."): run with MC_LOG_LEVEL=debug
 // MC_LOG_DIR=logs to get them in logs/FoodTest.log.
 import { Agent, defineVariant, serverFromEnv, PRIORITY, fmtPos, type ActionResult } from '../src/core/index.ts'
 import { standardSkills, extendedSkills, navigation } from '../src/skills/index.ts'
@@ -93,8 +93,8 @@ async function run (): Promise<void> {
   await step(bot, 'set_home')
   log(`start: ${state(bot)}`)
   await step(bot, 'behavior_arm', { name: 'stay_safe', options: { homeAtNight: true } })
-  // the food ladder: search 48 -> 120 -> 250, then keep_fed's own farm fallback (FOOD_FARM_SETUP=true arms farm_setup too)
-  await step(bot, 'behavior_arm', { name: 'keep_fed', options: { below: 20, healBelow: 20, until: 20, radius: 48, scout: true, rings: (process.env.FOOD_RINGS ?? '48,120,250').split(',').map(Number) } })
+  // the requirements planner's food goal: chests, crops, animals, a search out to FOOD_RADIUS, a farm (FOOD_FARM_SETUP=true arms farm_setup too)
+  await step(bot, 'behavior_arm', { name: 'keep_fed', options: { below: 20, healBelow: 20, until: 20, scout: true, searchRadius: Number(process.env.FOOD_RADIUS ?? 250) } })
   if (process.env.FOOD_FARM_SETUP === 'true') await step(bot, 'behavior_arm', { name: 'farm_setup', options: { size: 9 } })
   const until = Date.now() + Number(mins) * 60_000
   let farmAt = 0

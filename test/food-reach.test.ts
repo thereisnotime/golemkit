@@ -1,13 +1,12 @@
 // Food handling fixes: seed gathering stop rules, the reach effort for animals out of reach on
-// foot, the far search rings and trips to known food places. Pure parts only, no server.
+// foot, and keep_fed's food places as the requirements planner sees them. Pure parts only, no server.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
-  planFood, seedStopReason, seedLimits, seedBreakBudget, chorePause, rankFoodPlaces, placeSource,
-  CHORE_PAUSE_MS, SEEDS_RETRY_MS, DEFAULT_RINGS, type FoodWorld, type FoodStepOptions, type SearchRecord, type FoodPlace
+  seedStopReason, seedLimits, seedBreakBudget, chorePause, CHORE_PAUSE_MS, SEEDS_RETRY_MS
 } from '../src/skills/foodPlan.ts'
 import { reachEffort, digIntoLiquid, type ReachSituation } from '../src/skills/reachPlan.ts'
-import { ringsFor, knownFoodPlaces } from '../src/adapters/minecraft-java/behaviors/keepFed.ts'
+import { configuredFoodPlaces } from '../src/adapters/minecraft-java/behaviors/keepFed.ts'
 
 const NOW = 1_000_000_000
 const MIN = 60_000
@@ -91,103 +90,20 @@ test('reach: no digging straight down into water or lava', () => {
   assert.equal(digIntoLiquid([undefined, 'air']), false)
 })
 
-// ------------------------------------------------------------------ far rings and trips
-
-const opts: FoodStepOptions = {
-  chests: true, harvest: true, hunt: true, cook: true, eatRaw: true, scout: true, startFarm: true, radius: 64,
-  rings: [...DEFAULT_RINGS], ringMemoryMs: 20 * MIN, minSeeds: 8, keepAtLeast: 2
-}
-const bare: FoodWorld = {
-  hasReadyFood: false, raw: [], safeRaw: false, canCook: false, canBake: false, foodChest: false, ripeCrops: 0, animals: 0,
-  herd: 0, food: 8, health: 20, canScout: true, canStartFarm: false, hasFarm: false, seeds: 0, grass: false, searches: [], now: NOW
-}
-const empty = (radius: number, minsAgo = 1): SearchRecord => ({ radius, at: NOW - minsAgo * MIN, found: false })
-const village = { name: 'village', distance: 3500 }
-
-test('rings: 400 and 600 come after 250, each only after the one before came up empty', () => {
-  assert.deepEqual(ringsFor({ rings: [...DEFAULT_RINGS] }), [48, 120, 250, 400, 600])
-  assert.equal(planFood({ ...bare, searches: [empty(120)] }, opts).radius, 250)
-  assert.equal(planFood({ ...bare, searches: [empty(250)] }, opts).radius, 400)
-  assert.equal(planFood({ ...bare, searches: [empty(250), empty(400)] }, opts).radius, 600)
-  const all = planFood({ ...bare, searches: [empty(600)] }, opts)
-  assert.equal(all.step, 'report')
-  assert.match(all.reason, /every ring out to 600/)
-})
-
-test('rings: the far ones are searched by day only, even with scoutAtNight', () => {
-  const night = { ...bare, night: true, searches: [empty(250)] }
-  const bold = { ...opts, scoutAtNight: true }
-  const d = planFood(night, bold)
-  assert.notEqual(d.step, 'scout')
-  assert.match(d.reason, /night: the 400 ring is searched by day only/)
-  // the near rings still go at night with scoutAtNight
-  assert.equal(planFood({ ...bare, night: true, searches: [empty(48)] }, bold).radius, 120)
-  // and the wait is the night wait
-  const idle = planFood({ ...night, food: 12 }, bold)
-  assert.equal(idle.step, null)
-  assert.equal(idle.retryMs, 2 * MIN)
-})
-
-test('trips: a known food place comes before the far rings, not before the near ones', () => {
-  assert.equal(planFood({ ...bare, knownPlace: village }, opts).step, 'scout', 'the 48 ring first')
-  assert.equal(planFood({ ...bare, knownPlace: village, searches: [empty(120)] }, opts).radius, 250, 'then 250')
-  const d = planFood({ ...bare, knownPlace: village, searches: [empty(250)] }, opts)
-  assert.equal(d.step, 'trip')
-  assert.equal(d.rung, 'trip')
-  assert.match(d.reason, /before searching 400 blocks out: known food place village 3500 blocks away/)
-  // tried this run (or paused): the 400 ring next
-  assert.equal(planFood({ ...bare, knownPlace: village, searches: [empty(250)] }, opts, new Set(['trip'])).radius, 400)
-  // every ring empty: the trip is still worth it
-  assert.equal(planFood({ ...bare, knownPlace: village, searches: [empty(600)] }, opts).step, 'trip')
-  // not at night, not in danger, not when trips are off
-  assert.notEqual(planFood({ ...bare, knownPlace: village, night: true, searches: [empty(600)] }, opts).step, 'trip')
-  assert.notEqual(planFood({ ...bare, knownPlace: village, danger: true, searches: [empty(600)] }, opts).step, 'trip')
-  assert.notEqual(planFood({ ...bare, knownPlace: village, searches: [empty(600)] }, { ...opts, trips: false }).step, 'trip')
-  // known sources in range still come first
-  assert.equal(planFood({ ...bare, knownPlace: village, searches: [empty(250)], ripeCrops: 3 }, opts).step, 'harvest')
-})
-
-test('known places: trusted and near first, paused, far, other-dimension and dangerous ones left out', () => {
-  const places: FoodPlace[] = [
-    { name: 'found:wheat', x: 300, z: 0, source: 'crops' },
-    { name: 'village', x: 400, z: 0, source: 'config', crops: ['wheat'] },
-    { name: 'food:animals', x: 200, z: 0, source: 'animals' },
-    { name: 'farm:2', x: 0, z: 5000, source: 'farm' },
-    { name: 'nether', x: 100, z: 0, dim: 'the_nether', source: 'config' },
-    { name: 'farm:1', x: 20, z: 0, source: 'farm' },
-    { name: 'found:village', x: 0, z: -600, source: 'village' },
-    { name: 'food:village_farm', x: 410, z: 10, source: 'crops' }
-  ]
-  const ranked = rankFoodPlaces(places, { x: 0, z: 0 }, { dim: 'overworld', now: NOW })
-  // config 400/1.5 = 267, crops 300/1.2 = 250, animals 200/0.6 = 333, village 600/1 = 600
-  assert.deepEqual(ranked.map(p => p.name), ['found:wheat', 'village', 'food:animals', 'found:village'])
-  assert.equal(ranked.find(p => p.name === 'village')?.distance, 400)
-  const paused = rankFoodPlaces(places, { x: 0, z: 0 }, { dim: 'overworld', now: NOW, paused: { 'found:wheat': NOW + MIN } })
-  assert.equal(paused[0]!.name, 'village')
-  const safe = rankFoodPlaces(places, { x: 0, z: 0 }, { dim: 'overworld', now: NOW, inDanger: p => p.x > 250 })
-  assert.deepEqual(safe.map(p => p.name), ['food:animals', 'found:village'])
-  const far = rankFoodPlaces(places, { x: 0, z: 0 }, { now: NOW, maxDistance: 10_000 })
-  assert.ok(far.some(p => p.name === 'farm:2'))
-})
-
-test('known places: which names count, and the profile list resolves place names', () => {
-  assert.equal(placeSource('found:wheat'), 'crops')
-  assert.equal(placeSource('found:carrot'), 'crops')
-  assert.equal(placeSource('found:village'), 'village')
-  assert.equal(placeSource('food:village_farm'), 'crops')
-  assert.equal(placeSource('food:animals'), 'animals')
-  assert.equal(placeSource('farm:1'), 'farm')
-  assert.equal(placeSource('food:water'), null)
-  assert.equal(placeSource('found:diamond_ore'), null)
-  const store: Record<string, unknown> = {
-    places: { 'farm:1': { x: 561, y: 62, z: -20, dimension: 'overworld' }, 'found:village': { x: 900, y: 70, z: 900 }, fortress: { x: 560, y: 68, z: -43 } },
-    farms: [{ name: 'farm:1', x: 561, y: 62, z: -20, dim: 'overworld', size: 9, crop: 'wheat', created: 0 }]
-  }
-  const agent = { storage: { get: (k: string, d: unknown) => store[k] ?? d, set: () => {} } } as any
-  const list = knownFoodPlaces(agent, { foodPlaces: [{ name: 'village', x: -2770, z: 1090, crops: ['wheat', 'carrots', 'potatoes'] }, { name: 'own farm', place: 'farm:1' }, { place: 'nowhere' }] })
-  assert.deepEqual(list.map(p => `${p.name}:${p.source}`), ['village:config', 'own farm:config', 'farm:1:farm', 'farm:1:farm', 'found:village:village'])
-  assert.equal(list[1]!.x, 561)
-  // from home near the fortress the village is the trip
-  const ranked = rankFoodPlaces(list, { x: 560, z: -46 }, { dim: 'overworld', now: NOW })
-  assert.deepEqual(ranked.map(p => p.name), ['found:village', 'village'])
+test('food places: the profile list as crops and animals the planner can walk to, place names resolved, other dimensions left out', () => {
+  const agent: any = { storage: { get: (k: string, fb: unknown) => k === 'places' ? { 'farm:1': { x: 40, y: 63, z: 0 } } : fb, set: () => {} } }
+  const list = configuredFoodPlaces(agent, { foodPlaces: [
+    { name: 'village', x: -2770, z: 1090, crops: ['wheat', 'carrots', 'potatoes'] },
+    { name: 'own farm', place: 'farm:1' },
+    { name: 'pen', x: 10, z: 10, animals: ['cow'] },
+    { name: 'nether farm', x: 5, z: 5, dim: 'the_nether' },
+    { place: 'nowhere' }
+  ] }, { x: 0, z: 0 }, 'overworld')
+  const by = (label: string) => list.filter(p => p.label === label).map(p => `${p.kind}:${p.name}`)
+  assert.deepEqual(by('village'), ['crops:wheat', 'crops:carrot', 'crops:potato'])
+  assert.equal(Math.round(list.find(p => p.label === 'village')!.dist), 2977)
+  assert.deepEqual(by('own farm'), ['crops:wheat', 'crops:carrot', 'crops:potato'], 'no crops listed: a village farm')
+  assert.deepEqual(list.find(p => p.label === 'own farm')!.at, { x: 40, y: 63, z: 0 })
+  assert.deepEqual(by('pen'), ['mob:cow'])
+  assert.deepEqual(by('nether farm'), [])
 })

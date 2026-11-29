@@ -12,8 +12,8 @@ them per [profile](/guide/profiles), from chat, from an LLM tool call, from `hoo
 
 The motivating case: an LLM bot sat at 6/20 health with no food and died twice, because
 nothing made it go and get food, and nothing ran between its turns. With `keep_fed` armed
-it hunts, cooks and eats by itself, searches wider and wider when there is nothing near, and
-with no food source around it starts a farm ([details](#food-keep-fed-the-food-ladder-and-farm-setup)).
+it hunts, cooks and eats by itself (whatever the requirements planner finds cheapest, from its
+chests to a search further out), and between meals it starts and tends a farm ([details](#food-keep-fed-and-farm-setup)).
 
 ## Actions, brains and behaviours
 
@@ -681,155 +681,68 @@ the "No entity was found" of the mob clean-up.
 `!pvp revenge`, `!spare_player`, `!pvp off`; all passed, each mode change whispered to the owner.
 
 
-## Food: keep_fed, the food ladder and farm_setup
+## Food: keep_fed and farm_setup
 
-`keep_fed` climbs a ladder when the bot is hungry: what it carries, then sources it knows,
-then searches that widen ring by ring, then a trip to a known farm or village far away, then
-the far rings, then a farm of its own. Between meals it looks after
-that farm (replant, re-till, grow it) and breeds animals near home, so the farm is there long
-before the searches run dry. The choice is the pure
-`planFood(world, options, tried)` in `src/skills/foodPlan.ts`, which returns the rung, the
-step and the reason; a step that fails goes into `tried` and the next one is picked. Every
-decision is logged at debug level, so the climb is visible in the bot's log:
+`keep_fed` has no food ladder of its own any more: getting food is the [requirements
+planner](./requirements)'s `food` goal, the same one `meet_needs` and trips use. When the bot is
+hungry (food below `below`, or hurt and food below 18) it:
+
+1. **eats what it carries** (ready food first);
+2. with only raw meat or potatoes, **cooks** them: the planner gets cooked versions of what it
+   carries (a furnace from cobblestone, fuel from coal, planks or logs) and it eats those; when
+   that is impossible it eats safe raw food (never raw chicken, `eatRaw`);
+3. with nothing to eat, **gets food the cheapest way the planner finds** for what eating up to
+   `until` takes plus `foodPoints` (8) more: its chests, bread from wheat, ripe crops at its own
+   farm (in sight, or out of sight 20 minutes after it last tended it), at a village farm in
+   sight, at a remembered `food:village_farm` spot or at a place from the profile's `foodPlaces`
+   (harvested and replanted), animals in sight or at a remembered `food:animals` spot (hunted,
+   sparing 2 of each kind), fishing (a rod made from string and sticks when it has none), ripe
+   berries and kelp (picked by `forage`), a search for animals out of sight out to
+   `searchRadius` (250) by day, a farm from grass seeds. Places further than 64 blocks are
+   walked to by day only; walks of 64 blocks or more (a search, a far food place) go as a
+   [trip](#trips), prepared and turned back when food or daylight run short;
+4. nothing at all and food at or below `eatRottenAt` (6): **rotten flesh** (Pax died on 28 Nov
+   2026 with 18 rotten flesh in its bag);
+5. still hungry with nothing to plan at food 6 or less: **tells the owner** through the help desk
+   what the planner says is missing (`I'm starving (food 3/20) and can't get food here: 8 food
+   points: no cow in sight, and I don't go looking at night; ...`), at most hourly.
+
+A step that fails puts its source on the planner's avoid list for `requirements.avoidMinutes`
+(10), so the next plan takes another (another cow, another place); an animal spot that turned out
+empty is marked empty in the spot memory. After a try that left it hungry it waits 20 s when a
+plan is there for later, 3 minutes when nothing can be planned; a change in the food-related
+inventory cuts the wait short. Between tries a starving bot (food 6 or less) holds the body
+(score 45: above `chop_wood_loop`), walks home by day when it is more than 16 blocks out, and
+otherwise waits there, so chores and stay_safe don't take turns while it starves. The log has one
+line per try:
 
 ```
-keep_fed ladder: rung=search step=scout (nothing within 48 blocks, widening to 120)
-keep_fed ladder: rung=farm step=seeds (no proper food source (every ring out to 250 came up empty in the last 180 min); 2 seeds, breaking grass for more)
-keep_fed ladder: still hungry, next try in 180s (nothing to do, 14 crops growing)
+requirement step goal=food step="go to the animal spot at 812 -40 and kill 3 cow for 3 beef"
+keep_fed food: go to the animal spot ... failed: no cow there; next for food: find and kill 3 pig for 3 porkchop
+keep_fed: still hungry, next try in 20s (next: food: find and kill 3 pig for 3 porkchop)
 keep_fed chore: tend_farm (5 cells to plant, re-till or grow (3x3 of 9x9))
 ```
 
-```mermaid
-flowchart TB
-  H(["hungry: food below `below`,<br/>or hurt and food below 18"]) --> R1
-  R1{"1 · in the bag?<br/>food · raw meat + fuel ·<br/>3 wheat"}
-  R1 -- yes --> EAT["eat · cook · bake"]
-  R1 -- no --> R2{"2 · known source?<br/>chest · ripe crops ·<br/>own farm · food spot ·<br/>animals beyond breeders"}
-  R2 -- yes --> KNOWN["withdraw · harvest ·<br/>go there · hunt"]
-  R2 -- no --> R2B{"food ≥ 14 and<br/>farm work or<br/>seeds for a farm?"}
-  R2B -- yes --> GROW["tend_farm: replant ·<br/>re-till · grow a ring ·<br/>or start_farm"]
-  R2B -- no --> R3{"3 · a ring not<br/>searched empty<br/>in the last 3 h?<br/>(by day, no danger)"}
-  R3 -- "48 → 120 → 250" --> SC["find_food on that ring<br/>4 · on the way: seeds from<br/>grass, note animals + water"]
-  SC -- "found animals<br/>or crops" --> R2
-  SC -- "empty: remember<br/>the ring" --> R3
-  R3 -- "next ring is 400+<br/>and a known food<br/>place (by day)" --> TRIP["3b · trip: walk to the farm<br/>or village, harvest + replant,<br/>hunt, seeds, bake, eat,<br/>come back home"]
-  TRIP -- "empty: place left<br/>alone 45 min" --> R3
-  R3 -- "400 → 600<br/>(by day only)" --> SC
-  R3 -- "all empty, night,<br/>or danger" --> R5{"5 · farm fallback"}
-  R5 --> FARM["tend_farm · gather seeds ·<br/>start_farm near home ·<br/>breed · forage berries,<br/>kelp (apples if critical)"]
-  FARM --> W(["wait by rung:<br/>20 s next ring · 45 s mobs ·<br/>3 min crops growing ·<br/>2 min at night · 5 min idle"])
-  R5 -- "nothing to do<br/>and food ≤ 6" --> REP(["6 · tell the owner once<br/>(every 10 min at most),<br/>stay safe"])
-  EAT -.-> H
-  KNOWN -.-> H
-  GROW -.-> H
-  TRIP -.-> H
-  FED(["fed: between meals<br/>tend · grow · seeds ·<br/>start_farm · breed near home"]) -.-> GROW
+**Starving at a poor home** is part of the planner too ([start over](./start-over#starving-at-a-poor-home)):
+the snapshot carries how long the bot has been starving at home with no food plan (food at or
+below `starve.food`), and after `starve.widenMinutes` (8) its food searches go out to
+`starve.wideRadius` (1000) and at night too; after `starve.relocateMinutes` (30) with still no
+food plan it starts over somewhere else (when the start_over behaviour is armed, no crops are
+growing on its farm, and none in the last `starve.relocateCooldownHours`).
 
-  classDef trig fill:#f1f5f9,stroke:#475569,color:#0f172a
-  classDef ask fill:#fef3c7,stroke:#d97706,color:#78350f
-  classDef near fill:#dcfce7,stroke:#16a34a,color:#14532d
-  classDef far fill:#e0f2fe,stroke:#0284c7,color:#0c4a6e
-  classDef grow fill:#ede9fe,stroke:#7c3aed,color:#4c1d95
-  classDef stop fill:#fee2e2,stroke:#dc2626,color:#7f1d1d
-  class H,W,FED trig
-  class R1,R2,R2B,R3,R5 ask
-  class EAT,KNOWN near
-  class SC,TRIP far
-  class FARM,GROW grow
-  class REP stop
-```
+What the old ladder did that the planner doesn't: search rings remembered for hours (the avoid
+list and the spot memory cover a failed search for 10 minutes), a gear rule for far searches
+(the trip check and the safety planner keep a badly equipped bot near home), walking to a
+configured pantry it never looked into (container memory keeps what it saw across restarts),
+apples from leaves when desperate.
 
-- **1 · inventory:** eat ready food, cook raw meat or potatoes when it has fuel and a furnace
-  (nearby, carried or craftable from 8 cobblestone), bake bread from 3 wheat, and eat safe raw
-  meat when cooking isn't possible (never raw chicken). Starving (food at or below `eatRottenAt`,
-  default 6) with nothing better carried, it eats rotten flesh: 4 food points and a short hunger
-  effect buy time to get real food (Pax died on 28 Nov 2026 with 18 rotten flesh in its bag,
-  saying it had nothing to eat).
-- **2 · known sources:** a chest it has looked into, ripe crops in `radius` (its own farm or a
-  village's), wheat in its chests (taken to bake bread when it and what it carries make 3), its
-  own farm further out when ripe or due a visit, a remembered `food:animals` /
-  `food:village_farm` spot, animals in range, then fishing (`fish`, on by default): open water
-  within `fishRange` (default 48) of home, or lake ice to break a hole in, when it has a rod or
-  can get one (from its chests, or crafted from 2 string and 3 sticks it carries or takes from
-  its chests). Fishing runs by day, or at night when starving, never with hostiles near. A known spot further than `radius` only wins
-  over hunting when there is nothing to hunt where the bot stands, and a spot in a remembered
-  danger zone doesn't count. Village carrots and potatoes are harvested like wheat and each
-  cell gets its own crop back.
-- **2b · parallel farming** (`growFarm`, on by default): when food is not urgent (at least
-  `farmAbove`, default 14, which happens while it eats back up to `until`) and nothing in
-  rung 2 applies, it tends its farm when there is work it can do, or starts one when it has
-  `minSeeds`, before setting off on a long search. Hungrier than that, food comes first.
-- **3 · search:** `find_food` on the smallest ring in `rings` (default 48, 120, 250, 400, 600
-  blocks around home) that no recent empty search covered. Rings wider than `farRingsFrom`
-  (default 250) are far ones: they are only searched by day (even with `scoutAtNight`), and
-  only after a trip to a known food place (3b), when there is one. An empty 120 search also covers the 48 ring, a
-  wider search skips the rings a smaller one walked (`minRadius`), and an empty ring is
-  remembered for `ringMemoryMinutes` (default 180: every scout costs food, and a snowy forest with no animals stays that way for hours) in `agent.storage` key `foodLadder`, so a
-  restart doesn't rescan it. A search cut short by night or mobs is not remembered as empty. A trip step the trip check refuses before leaving (`not ready for a trip: health 1/20`) rests 3 minutes instead of being asked again every 20 seconds.
-  Within one run it moves on to the next ring right away.
-  **Gear and hunger:** rings wider than `riskyRingsFrom` (default 48) are trips far from home.
-  With a gear score (the [ranged safety](#ranged-safety) score: armour, shield, weapon, bow,
-  health) under `scoutGear` (default 40; stone tools and no armour score about 25, iron armour and
-  a sword about 50, a shield adds 20) it takes them only once food is at or below `scoutHungerAt`
-  (default 8) or it is starving. Until then it bakes, tends or starts its farm, forages and waits
-  for crops (the next try is 3 minutes later), and the log says why (`food 12/20 is not urgent and
-  gear 25 is under 40: not scouting 120 blocks out yet`). `scoutGear: 0` turns the rule off.
-  At or below `scoutFoodFloor` (default 6) no such ring is started at all, whatever the gear: on
-  23 Nov 2026 Pax went from food 12 to 0 in six minutes of scouting, then was shot at 1 health,
-  and on the next run (food 0, a 250 ring) drowned. `find_food` walks instead of sprinting
-  (sprinting burns food about ten times faster) and paths around water where it can; when it
-  still runs out of air it gets air (up, through ice or to an opening, see [air](/concepts/world#air)) before heading for dry land. Berry bushes (and kelp, with a
-  furnace) count as food up to 64 blocks out.
-  **Starving** (food at or below `starvingRangeAt`, default 8): the closest sure food comes first. Its farm, remembered spots and
-  known food places further than `starvingRange` (default 96) from it are skipped, so it fishes,
-  hunts and empties its chests instead of setting off on a long trip (Pax at food 6 set off for a
-  village 3500 blocks away). A search that ran out of air or never got going is not remembered as
-  an empty ring either.
-  **Starving at night** (food 6 or less): its own farm, a food chest, a remembered spot within
-  twice `riskyRingsFrom` (96 blocks) and the near ring are worth the dark; wider rings are not
-  started at all at that food level (the floor above). Between ladder runs a starving bot holds the body (score 45: above `chop_wood_loop`), walks home by day when
-  it is more than 16 blocks out, and otherwise waits there, so chores and stay_safe don't take
-  turns while it starves.
-- **3b · trip to a known food place** (`trips`, on by default): before the far rings, and when
-  every ring came up empty, it walks to the best known food place by day, any distance (it
-  travels on the surface, so 3000+ blocks is fine, up to `tripRange`, default 4000). Known
-  places are the profile's `foodPlaces` list (coordinates, or a remembered place name such as
-  `farm:1`, with optional `crops`), its own farms, and remembered places: `found:wheat` /
-  `found:carrot` / `found:potato` / `found:village`, `food:village_farm`, `food:animals`.
-  The pure `rankFoodPlaces` orders them by distance divided by a trust weight (the profile's
-  places and its own farms 1.5, crop fields 1.2, villages 1, animals 0.6), and leaves out
-  places in another dimension, in a remembered danger zone, closer than 48 blocks or `radius`,
-  whichever is more (rung 2 sees those), or visited lately. Places within 48 blocks of each other
-  count as one. There it harvests ripe crops and replants (the whole field for a
-  listed place or its own farm, otherwise only crops by a village), hunts animals beyond the
-  breeders, breaks a little grass when short of seeds, bakes bread, eats, and walks back home.
-  A place is then left alone for 20 minutes (45 when it had nothing or couldn't be reached).
-  ```
-  keep_fed ladder: rung=trip step=trip (before searching 400 blocks out: known food place village 3518 blocks away)
-  ```
-- **4 · while searching:** it stops walking as soon as animals or a village farm come into
-  view (keep_fed then goes there and hunts), notes water for a farm, and when the farm fallback
-  is on and it carries fewer than `minSeeds` seeds, breaks grass right next to its path for
-  wheat seeds (no detours, 20 s per stop). When it finds an animal it then can't walk to (in a
-  cave, across a gap, up a ledge), `hunt` tries harder once, see "Reaching animals" below. A waypoint over water or lava is moved to dry ground
-  closer in or a little round the ring; only when everything near it is wet is it skipped.
-- **5 · farm fallback** (`startFarm`, on by default), once every ring came up empty, or the
-  search is off or too dangerous: tend its farm (`tend_farm`), get more seeds by breaking
-  grass (`gather_seeds`), start a farm near home once it has `minSeeds` (`start_farm`), breed
-  animals it has food for (`breed`), and forage as a stopgap (`forage`): ripe sweet berries,
-  kelp cut from the shore when it can smelt it (a furnace near, carried or craftable, and
-  fuel; rung 1 then cooks it into dried kelp), and only when critical, oak and dark oak leaves
-  broken for apples (about 1 in 200 leaves) plus apples lying around. When the wheat is ripe,
-  rung 2 harvests it and rung 1 bakes the bread. Fishing is not done: there is no fishing
-  action yet.
 - **Seeds from its chests first:** `gather_seeds` (`fromChests`, default on) and `tend_farm`
   (`fromChests`, when the farm is short of seeds) first take wheat seeds (or the farm's own
   seed) out of its own and configured chests near home, up to what the farm needs plus
   `seedReserve`; only the rest comes from grass. Chests known to hold seeds go first, then ones
-  it never looked into. The chores (`farmChore`) and the ladder's farm seeds step count seeds
-  seen in those chests like grass in reach, so a farm with 1 seed and 35 in the pantry gets
-  them even with no grass around (`keep_fed chores` logs `seeds 1 (+35 in my chests)`). The
-  seeds picked up on a food trip far from home come from grass only.
+  it never looked into. The chores (`farmChore`) count seeds seen in those chests like grass in
+  reach, so a farm with 1 seed and 35 in the pantry gets them even with no grass around
+  (`keep_fed chores` logs `seeds 1 (+35 in my chests)`).
 - **Seed gathering:** `gather_seeds` keeps breaking grass until it has the seeds it wants, its
   time is up (`seedMinutes`, default 4), the grass it may break within `seedRange` of where it
   started runs out, or a break budget (about 24 blocks per seed wanted, 48 to 400) is used. It
@@ -869,54 +782,39 @@ flowchart TB
   food), and breed animals near home (within 64 blocks of it) when it has their food: wheat
   for cows and sheep, seeds for chickens (keeping `minSeeds`), carrots, potatoes or beetroot
   for pigs. Breeding
-  keeps the herd up so hunting with `keepBreeders` doesn't wipe it out. Each chore then
-  rests a few minutes (longer after a failure).
-- **Danger:** far trips stop on the same signals `stay_safe` acts on: shooters calling for
+  keeps the herd up so hunting doesn't wipe it out. Each chore then rests a few minutes
+  (longer after a failure).
+- **Danger:** the chores stop on the same signals `stay_safe` acts on: shooters calling for
   cover (the safety planner would take cover), 3 or more hostiles within 6 blocks, mobs near while
-  at 8 health or less, or standing in a remembered danger zone. `find_food` drops waypoints
+  at 8 health or less, or standing in a remembered danger zone. Remembered food spots in a zone
+  don't count, and hostiles about make every walk cost more in the planner. `find_food` drops waypoints
   in a danger zone or whose way out from home passes through one. The zones are the ones the
   [ranged reflex](#ranged-safety) remembers, read from the agent's core danger memory
   (`src/core/danger.ts`) through `src/skills/food-danger.ts`, whichever skills are loaded.
   `hunt`'s reach check reads them the same way.
-- **6 · report:** at food 6 or less, or once every ring came up empty, with nothing left to try
-  (and no farm just started or growing) it whispers its owner how far it looked and what would
-  help (`I'm starving (food 3/20) and nothing to eat within 250 blocks of home (...). Staying
-  safe near home; food, seeds for my farm, or a pair of animals to breed would help.`), at most
-  once an hour, and does nothing risky; `stay_safe` keeps it out of trouble.
-- **Waits:** after a run that leaves it hungry, the wait depends on what is left: 20 s when
-  another ring or step is open, 45 s while in danger, 3 minutes while its crops grow,
-  2 minutes at night (or in a storm) or when critical, 5 minutes when nothing at all is possible. A change in the food-related inventory
-  (meat, wheat, seeds, fuel) cuts the wait short. Steps that failed are paused on their own
-  (a farm it couldn't reach for 10 minutes, start_farm for 15).
-- **Breeders:** with `keepBreeders` (default on) `keepAtLeast` (default 2) adults of each kind
-  are spared, by hunting and when counting what a search found; they are only hunted when
-  starving (health or food 6 or less). Only adults are hunted.
 - **Never from other players:** crops count only on the bot's own farms (`farm:<n>`) or on a
-  village farm (villagers within 24 blocks); `anyCrops: true` lifts that (e.g. for its owner's
-  field). Animals go through the hunt filter (no pets, named, tamed, leashed or baby animals,
+  village farm (villagers within 24 blocks) or the profile's `foodPlaces`. Animals go through the hunt filter (no pets, named, tamed, leashed or baby animals,
   never villagers, never in protected areas, nothing inside fences except on its own farm).
-- **Night and reflexes:** far trips (searching, known spots, its farm out of range, starting a
-  farm, seed walks) only happen by day unless `scoutAtNight`; planting and picking in range is
-  fine at night. `stay_safe` takes the bot home or digs it in, by what the safety planner scores cheaper. Eating
-  what it carries stays with the reflexes, which always outrank behaviours.
+- **Night and reflexes:** searches and places further than 64 blocks only by day (unless starving
+  long enough, above); planting and picking in range is fine at night. `stay_safe` takes the bot
+  home or digs it in, by what the safety planner scores cheaper. Eating what it carries stays with
+  the reflexes, which always outrank behaviours.
 - **Memory of spots:** sightings are stored with a timestamp (`agent.storage` key `foodSpots`)
   and as places `food:animals`, `food:village_farm` and `food:water`, plus a `food_spot`
   [journal](/guide/journal) event. Animal spots go stale after 6 hours, an empty visit pauses a
   spot for 30 minutes, and two empty visits in a row forget it.
-- **Reports** say what happened: `still hungry (food 6/20): did seeds, no more food to get;
-  scouted 120 blocks east and north-east of home, no animals or village crops; stopped: covered
-  every direction out to 120 blocks; picked up 3 seeds; started a 9x9 wheat farm at 812 63 -40
-  (farm:1): tilled 64, planted 9`.
+- **Reports** say what happened: `still hungry (food 6/20): did got food, trying again soon;
+  find and kill 3 cow for 3 beef failed: scouted 250 blocks ...`.
 
 ```
-!behavior_configure keep_fed rings=40,100,200 ringMemoryMinutes=30
-!behavior_configure keep_fed startFarm=false keepBreeders=false
+!behavior_configure keep_fed searchRadius=120 foodPoints=12
+!behavior_configure keep_fed startFarm=false animals=cow,sheep
 ```
 
-`scripts/food-test.ts` checks the ladder on a live server. The bot is `FOOD_BOT` (FoodTest),
+`scripts/food-test.ts` checks keep_fed on a live server. The bot is `FOOD_BOT` (FoodTest),
 owned by `FOOD_TESTER` (FoodTester); it can't be made hungry without ops, so `run` arms keep_fed
-with `below: 20`, and rings from `FOOD_RINGS` (default 48,120,250). Run with `MC_LOG_LEVEL=debug`
-and `MC_LOG_DIR=logs` to get the ladder lines in `logs/FoodTest.log`.
+with `below: 20` and `searchRadius` from `FOOD_RADIUS` (default 250). Run with `MC_LOG_LEVEL=debug`
+and `MC_LOG_DIR=logs` to get the planner's steps in `logs/FoodTest.log`.
 
 ```sh
 node scripts/food-test.ts run 760 45 30     # walk there, empty the inventory, set home, arm stay_safe + keep_fed, watch 30 min
@@ -985,8 +883,8 @@ is there.
 
 ## Trips
 
-A trip is a walk away from home that a behaviour starts: `keep_fed` scouting rings and food
-trips (known food places, food spots, its farm), `farm_setup` walking to a far farm,
+A trip is a walk away from home that a behaviour starts: `keep_fed`'s searches and walks to far
+food places, `farm_setup` walking to a far farm,
 `chop_wood_loop`'s `chop_tree` rings past 64 blocks and
 `keep_tools_upgraded`'s `upgrade_tools` going for ore. Walks shorter than `trips.minDistance`
 (64 blocks) are not trips. Actions an owner orders are left alone unless `trips.ownerOrders` is on.
@@ -1597,55 +1495,37 @@ Keeps its distance from dangerous mobs (creepers, wardens by default) instead of
 
 ### `keep_fed`
 
-*survival · priority behavior (35) · needs `eat` · uses `withdraw`, `harvest`, `hunt`, `smelt`, `craft`, `eat`, `fish`, `goto`, `goto_place`, `list_container`, `find_food`, `start_farm`, `tend_farm`, `plant`, `gather_seeds`, `forage`, `breed` when present*
+*survival · priority behavior (35) · needs `eat` · uses `eat`, `smelt`, `craft`, `withdraw`, `harvest`, `hunt`, `fish`, `forage`, `goto`, `find_food`, `start_farm`, `tend_farm`, `plant`, `gather_seeds`, `breed`, `start_over` when present*
 
-Looks after food on its own, climbing a ladder when hungry (or hurt and too hungry to heal): eat, cook or bake what it carries; take food from known chests, its own or a village farm, remembered spots, animals in range (sparing breeders); search close, then wider, then wide (picking up seeds on the way); before the far rings (by day only) walk to a known farm or village, harvest, bake, eat and come back; with no proper source start a farm near home, plant it and use it, foraging berries, kelp (dried in a furnace) and, when desperate, apples meanwhile; when starving and nothing works, tell the owner and stay safe. Between meals it starts, replants, re-tills and grows its farm and breeds animals near home. Arm it so you never starve between turns.
+Looks after food on its own when hungry (or hurt and too hungry to heal): eats what it carries (cooking raw food first when it can); with nothing to eat it gets food the cheapest way the requirements planner finds: its chests, baking, ripe crops at its farm, a village or a known food place, remembered animal spots, hunting (sparing breeders), fishing, berries and kelp, searching further out, a farm; starving at home a while it searches wider and at night, and in the end starts over somewhere with food. When starving with nothing to get it tells the owner and stays safe. Between meals it starts, replants, re-tills and grows its farm and breeds animals near home. Arm it so you never starve between turns.
 
 | option | type | default | description |
 |---|---|---|---|
 | `below` | number (1..20) | `14` | look for food when the food bar is below this (reflexes eat at 15 when food is carried) |
 | `healBelow` | number (0..20) | `14` | also look for food when health is below this and food is too low to heal (<18) |
 | `until` | number (1..20) | `18` | keep eating until the food bar reaches this |
-| `chests` | boolean | `true` | withdraw food from chests the bot has looked into |
-| `chestPlace` | string |  | a remembered place with a food chest to check first |
-| `harvest` | boolean | `true` | harvest ripe crops on its own farms and village farms |
-| `anyCrops` | boolean | `false` | also harvest crops that are not its own or a village's (e.g. its owner's field); off = never touch other players' farms |
-| `hunt` | boolean | `true` | hunt passive animals (adults only; never pets, named, tamed or leashed animals) |
-| `keepBreeders` | boolean | `true` | spare keepAtLeast adults of each kind for breeding (only hunted when starving); off = hunt them all |
-| `keepAtLeast` | integer (0..32) | `2` | breeders to spare per kind when keepBreeders is on |
+| `chests` | boolean | `true` | take food from its own chests |
+| `harvest` | boolean | `true` | harvest ripe crops on its own farms, village farms and the food places below |
+| `hunt` | boolean | `true` | hunt passive animals (adults only, sparing 2 of each kind; never pets, named, tamed or leashed animals) |
 | `animals` | list of cow, pig, sheep, chicken, rabbit, mooshroom | `["cow","pig","sheep","chicken","rabbit","mooshroom"]` | animals it may hunt |
-| `cook` | boolean | `true` | cook raw meat/potatoes when a furnace and fuel are available or craftable |
+| `cook` | boolean | `true` | cook raw meat and potatoes when a furnace and fuel are around or can be made |
 | `eatRaw` | boolean | `true` | eat raw meat when cooking is not possible (never raw chicken) |
-| `radius` | number (4..64) | `32` | how far to look for crops and animals |
-| `places` | boolean | `true` | go back to remembered food spots (food:animals, food:village_farm) |
-| `scout` | boolean | `true` | when nothing is in range, search further out (find_food), one ring wider each time a ring comes up empty |
-| `rings` | list | `[48,120,250,400,600]` | search rings around home, smallest first: close, wider, wide, then far ones (by day only, after known food places) |
-| `farRingsFrom` | number (32..1024) | `250` | rings wider than this are far: searched by day only, and only after a trip to a known food place |
-| `scoutGear` | number (0..100) | `40` | gear score (armour, shield, weapon, bow, health; stone tools and no armour score about 25) from which searching rings wider than riskyRingsFrom is fine at any food level; 0 = no gear rule |
-| `scoutFoodFloor` | number (0..20) | `6` | at or below this food no ring wider than riskyRingsFrom is started, whatever the gear: the walk would eat the rest |
-| `scoutHungerAt` | number (0..20) | `8` | with gear under scoutGear, rings wider than riskyRingsFrom are searched only when food is at or below this; until then it uses its farm, bakes, waits for crops |
-| `riskyRingsFrom` | number (16..1024) | `48` | rings wider than this count as risky trips for the gear rule |
-| `ringMemoryMinutes` | number (1..1440) | `180` | remember an empty ring this long before searching it again (every scout costs food) |
-| `scoutRadius` | number (32..1024) |  | old single search radius; when set it caps the rings |
-| `scoutAtNight` | boolean | `false` | also make far trips (searching, known spots, its farm) at night |
-| `startFarm` | boolean | `true` | farm fallback: with no proper food source (all rings empty), gather seeds, start a farm near home, plant and use it |
-| `minSeeds` | integer (1..64) | `8` | seeds to have before starting a farm (picked up while searching, or by breaking grass) |
-| `growFarm` | boolean | `true` | between meals (and when food is not urgent) start, tend and grow its farm alongside the other sources: replant, re-till, add cells, breed near home |
+| `fish` | boolean | `true` | fish at open water when it has a fishing rod or can make one |
+| `scout` | boolean | `true` | search out of sight for animals (find_food) when nothing is closer |
+| `searchRadius` | number (32..1024) | `250` | how far a search for animals goes, blocks (starving at home a while: settings starve.wideRadius) |
+| `foodPoints` | number (1..40) | `8` | food points to get beyond what eating up to `until` takes, so the next meal is carried |
+| `foodPlaces` | list | `[]` | known farms, villages and pens to go to for food; walked to by day as a trip |
+| `startFarm` | boolean | `true` | start a farm near home between meals once it has the seeds (gathered from grass or its chests) |
+| `minSeeds` | integer (1..64) | `8` | seeds to have before starting a farm |
+| `growFarm` | boolean | `true` | between meals (and when food is not urgent) start, tend and grow its farm: replant, re-till, add cells |
 | `farmSize` | integer (3..9) | `9` | side of the square its farm grows towards around the water block |
 | `seedReserve` | integer (0..32) | `4` | seeds kept for replanting: the farm only grows with seeds beyond these |
-| `farmAbove` | number (1..20) | `14` | food at or above this is not urgent: farm work may come before a long search |
+| `farmAbove` | number (1..20) | `14` | food at or above this is not urgent: farm chores may run |
 | `seedRange` | number (8..128) | `96` | how far to look for grass to break for seeds (it works outwards patch by patch) |
 | `seedMinutes` | number (1..10) | `4` | how long one seed-gathering run may break grass before it stops |
-| `trips` | boolean | `true` | go to known food places far away (foodPlaces, its farms, found:/food: places): walk there by day, harvest and replant, bake, eat, come back |
-| `tripRange` | number (64..10000) | `4000` | known food places further away than this are not worth a trip |
-| `foodPlaces` | list | `[]` | known farms and villages to go to for food (preferred over the far search rings) |
 | `breed` | boolean | `true` | breed animals near home between meals when it has their food (wheat: cows, sheep; seeds: chickens; carrots: pigs) |
-| `fish` | boolean | `true` | fish at open water near home when it has a fishing rod or can make one (2 string, 3 sticks; from its chests too) |
-| `fishRange` | number (8..96) | `48` | how far from home it looks for open water to fish |
-| `eatRottenAt` | number (0..20) | `6` | food at or below this with nothing better carried: eat rotten flesh (0 = never) |
-| `starvingRangeAt` | number (0..20) | `8` | food at or below this: only food within starvingRange counts (its farm, spots, known places further out are skipped) |
-| `starvingRange` | number (16..10000) | `96` | food at or below starvingRangeAt: its farm, remembered spots and known food places further than this are skipped for the closest sure food (fish, hunt, chests) |
-| `report` | boolean | `true` | when food is critical (6 or less) or every ring came up empty and nothing works, whisper the owner how far it looked and what would help (at most once an hour) |
+| `eatRottenAt` | number (0..20) | `6` | food at or below this with nothing better to get: eat rotten flesh (0 = never) |
+| `report` | boolean | `true` | when food is critical (6 or less) and nothing can be planned, tell the owner why and what would help (through the help desk, at most hourly) |
 
 ### `recover_drops`
 

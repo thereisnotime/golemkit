@@ -210,7 +210,7 @@ test('leaving the old base: anchored state dropped, world knowledge kept', async
     sites: { 'farm|farm:1': { kind: 'farm', pos: { x: 561, y: 62, z: -20 } }, 'mine|m': { kind: 'mine', pos: { x: 3000, y: 10, z: 0 } }, 'chest|a': { kind: 'chest', pos: { x: 559, y: 69, z: -47 } } },
     'containers.memory': { 'srv|overworld': { '559 69 -47': { block: 'chest' }, '3000 64 0': { block: 'barrel' } } },
     foodSpots: [{ kind: 'animals', x: 586, z: -64 }, { kind: 'animals', x: 1500, z: 900 }],
-    foodLadder: { searches: [{ radius: 48 }], paused: { farm: 1 } }
+    'requirements.starve': { since: 5, relocatedAt: 1 }
   }
   const r = abandonedState(k => store[k], { x: 560, y: 67, z: -43, dim: 'overworld' }, 256, { keys: ['projects.spots', 'farms'], places: ['farm:*', 'fortress'] })
   assert.ok(r.del.includes('home') && r.del.includes('projects.spots') && r.del.includes('farms'))
@@ -219,7 +219,7 @@ test('leaving the old base: anchored state dropped, world knowledge kept', async
   assert.deepEqual(Object.keys(r.set.sites as object), ['mine|m'])
   assert.deepEqual(Object.keys((r.set['containers.memory'] as Record<string, object>)['srv|overworld']!), ['3000 64 0'])
   assert.equal((r.set.foodSpots as unknown[]).length, 1)
-  assert.deepEqual(r.set.foodLadder, { searches: [], paused: { farm: 1 } })
+  assert.deepEqual(r.set['requirements.starve'], { relocatedAt: 1 })
 })
 
 test('chests pinned at the old base no longer count', async () => {

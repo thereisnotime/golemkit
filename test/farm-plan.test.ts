@@ -1,11 +1,11 @@
-// Farm upkeep and growth (planFarmWork), between-meals chores (farmChore), parallel farming in
-// the ladder and the shared danger signals. Pure, no server.
+// Farm upkeep and growth (planFarmWork), between-meals chores (farmChore) and the shared danger
+// signals. Pure, no server.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { planFarmWork, farmWorkCount, type FarmCell, type FarmGrid } from '../src/skills/farmPlan.ts'
 import {
-  planFood, farmChore, foodDanger, crossesDanger, CHORE_PAUSE_MS,
-  type FoodWorld, type FoodStepOptions, type ChoreWorld, type ChoreOptions
+  farmChore, foodDanger, crossesDanger, CHORE_PAUSE_MS,
+  type ChoreWorld, type ChoreOptions
 } from '../src/skills/foodPlan.ts'
 import { useDangerZones, inDangerZone, wayThroughDanger } from '../src/skills/food-danger.ts'
 
@@ -120,52 +120,6 @@ test('farmChore: never when hungry, at night or in danger; paused after it ran',
   assert.equal(farmChore(paused, choreOpts)?.chore, 'seeds')
   assert.equal(farmChore({ ...paused, now: NOW + 5 * MIN }, choreOpts)?.chore, 'tend_farm')
   assert.equal(farmChore({ ...fed, farmWork: 0, grass: false }, { ...choreOpts, breed: false }), null)
-})
-
-// ------------------------------------------------------------------ parallel farming in the ladder
-
-const opts: FoodStepOptions = {
-  chests: true, harvest: true, hunt: true, cook: true, eatRaw: true, scout: true, startFarm: true, radius: 32,
-  rings: [48, 120, 250], ringMemoryMs: 20 * MIN, minSeeds: 8, keepAtLeast: 2
-}
-const bare: FoodWorld = {
-  hasReadyFood: false, raw: [], safeRaw: false, canCook: false, canBake: false, foodChest: false, ripeCrops: 0, animals: 0,
-  herd: 0, food: 15, health: 12, canScout: true, canStartFarm: true, hasFarm: false, seeds: 0, grass: false, searches: [], now: NOW
-}
-
-test('ladder: seeds in its chests count like grass for the farm seeds step', () => {
-  const farm = { ...bare, food: 10, searches: [{ radius: 250, at: NOW - MIN, found: false }], hasFarm: true, farmEmpty: 30, seeds: 1, farmWork: 0 }
-  assert.notEqual(planFood(farm, opts).step, 'seeds', 'no grass and no chest seeds')
-  assert.equal(planFood({ ...farm, chestSeeds: 35 }, opts).step, 'seeds')
-})
-
-test('ladder: not urgent, the farm comes before a long search; hungry, food comes first', () => {
-  const farmed = { ...bare, hasFarm: true, farmWork: 6, seeds: 6 }
-  const d = planFood(farmed, opts)
-  assert.equal(d.step, 'plant')
-  assert.match(d.reason, /not urgent/)
-  assert.equal(planFood({ ...farmed, food: 10 }, opts).step, 'scout', 'hungry: search first')
-  assert.equal(planFood({ ...farmed, animals: 3 }, opts).step, 'hunt', 'animals in range still come first')
-  assert.equal(planFood({ ...farmed, hasReadyFood: true }, opts).step, 'eat')
-  assert.equal(planFood({ ...bare, seeds: 10 }, opts).step, 'start_farm', 'enough seeds: start one alongside')
-  assert.equal(planFood({ ...bare, seeds: 10 }, { ...opts, growFarm: false }).step, 'scout')
-  assert.equal(planFood({ ...farmed, danger: true }, opts).step, 'plant', 'with mobs near the search is off and the farm fallback tends it')
-  assert.equal(planFood({ ...farmed, night: true, farmWork: 6 }, opts).step, 'plant', 'planting in range is fine at night')
-})
-
-test('ladder: farm work counts from planFarmWork; seeds are gathered when the farm is short', () => {
-  const exhausted = { ...bare, food: 10, searches: [{ radius: 250, at: NOW - MIN, found: false }], hasFarm: true }
-  assert.equal(planFood({ ...exhausted, farmWork: 0, farmEmpty: 4, seeds: 3 }, opts).step !== 'plant', true, 'no doable work: no plant step')
-  assert.equal(planFood({ ...exhausted, farmWork: 0, farmSeedsWanted: 12, grass: true }, opts).step, 'seeds')
-})
-
-test('ladder: kelp and berries forage as stopgaps, apples only when critical', () => {
-  const exhausted = { ...bare, food: 10, searches: [{ radius: 250, at: NOW - MIN, found: false }], canStartFarm: false, lastReportAt: NOW }
-  assert.equal(planFood({ ...exhausted, forage: 2 }, opts).step, 'forage')
-  assert.equal(planFood({ ...exhausted, apples: 5 }, opts).step, null, 'not critical: leaves are not worth it')
-  const d = planFood({ ...exhausted, food: 4, apples: 5 }, opts)
-  assert.equal(d.step, 'forage')
-  assert.equal(d.apples, true)
 })
 
 // ------------------------------------------------------------------ danger

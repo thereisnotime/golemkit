@@ -27,14 +27,20 @@ requirement graph:
   | craft | the ingredients, a crafting table for 3x3 | `craft` |
   | smelt | input, a furnace, fuel (coal or charcoal 8 smelts, planks or logs 1.5) | `smelt` (walks to its furnace by home first in upgrades) |
   | mine a block | the block's harvest tool (stone pickaxe for iron ore), digging on | `chop_tree` (logs), `collect`, `gather_seeds` (grass), `dig_mine` (ore out of sight) |
-  | kill a mob | hunting on; hostile mobs only when one is about and `attack` exists | `hunt`, `attack` |
+  | kill a mob | hunting on; hostile mobs only when one is about and `attack` exists; a mob not in sight from a known place (walked to first) | `hunt`, `attack` (`goto` first) |
   | shear | shears | `shear` |
   | fish | a fishing rod, open water | `fish` |
+  | ripe crops at a known place | its farm, a village farm, a remembered spot or a `foodPlaces` entry (walked to first) | `goto`, `harvest` |
   | farm | seeds, a hoe, water (slow: 25 minutes) | `tend_farm`, else `start_farm` |
+  | berries, kelp | a ripe bush or kelp in sight | `forage` |
+  | start over (food only) | starving at home long enough with nothing else to plan, start_over armed | `start_over` |
   | trade | the trade in the snapshot | not wired yet |
 
 - **Costs** from a world snapshot (`requireWorld` in `src/skills/requirements.ts`): blocks and mobs
-  within `requirements.radius` (48) and whether they can be reached (a tree in the unreachable-tree
+  within `requirements.radius` (48), known places with animals or ripe crops (its farms,
+  remembered food spots, a village farm in sight, and places a caller adds such as keep_fed's
+  `foodPlaces`; further than 64 blocks by day only), how long it has been starving at home,
+  and whether they can be reached (a tree in the unreachable-tree
   memory, ore with no open face or deeper than safe mining allows, protected areas), chests, a
   table or furnace nearby, water, night, hostiles about (walking costs more). Something not in
   sight can be searched for at a cost (trees, stone, grass, sand, farm animals; ore only by
@@ -62,7 +68,7 @@ meanwhile (a tree it couldn't reach, a cow that ran off, wood someone gave it) c
 | goal | needs | band |
 |---|---|---|
 | `weapon` | any sword or axe | survival |
-| `food` | `requirements.foodPoints` (20) food points carried | survival |
+| `food` | `requirements.foodPoints` (20) food points carried (keep_fed asks for what a meal takes) | survival |
 | `bed` | any bed (skipped while the respawn point is a bed at home) | survival |
 | `pickaxe` | any pickaxe | survival |
 | `shelter` | `requirements.shelterBlocks` (16) cobblestone, dirt or planks | survival |
@@ -90,6 +96,11 @@ doesn't block the ones after it; its reason shows in the debug log and in `obtai
   diamonds only from ore in sight or diamonds held.
 - **`craft`**: short of an ingredient it can make from what it carries (planks from logs, sticks
   from those) it makes the chain the planner works out (`craftChain`).
+- **`keep_fed`** (behaviour): with nothing to eat, the food goal for what eating up to `until`
+  takes; raw food carried, cooked versions of it. Starving at home (`settings.starve`) the food
+  goal searches out to `starve.wideRadius` and at night after `starve.widenMinutes`, and becomes
+  a start-over after `starve.relocateMinutes` when nothing else can be planned
+  ([food](./behaviors#food-keep-fed-and-farm-setup), [start over](./start-over#starving-at-a-poor-home)).
 - **`obtain`** (action): `obtain iron_pickaxe`, `obtain bed`, `obtain food plan_only=true`, for
   players and LLMs.
 
@@ -104,6 +115,7 @@ doesn't block the ones after it; its reason shows in the debug log and in `obtai
 | `upgradeTakes`, `chestWants`, `chestTopUp`, `gearWant` (what to take from its chests for upgrades) | the planner's chest method |
 | `getWood` (chests, then a tree in 32, then 64) and `collectOre` | the planner's chest and mine methods, `chop_tree`, `dig_mine` |
 | `craftShortfall` (planks from logs in the craft action) | `craftChain` |
+| keep_fed's food ladder (`planFood`: rungs, search rings, the gear rule, trips to known food places, the starving range) and `starvePlan` (widen, relocate) | the food goal with known places and the starving rules |
 
 ## Settings
 

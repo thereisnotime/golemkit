@@ -1,7 +1,9 @@
 // The requirements driver (Minecraft side of requirePlan.ts): a world snapshot for the planner,
 // one executor that runs a planned step through the existing actions (withdraw, craft, smelt,
-// chop_tree, collect, dig_mine, gather_seeds, hunt, attack, shear, fish, tend_farm/start_farm,
-// find_food, find_target), and the loop that plans, runs a step and plans again. Behaviours and
+// chop_tree, collect, dig_mine, gather_seeds, forage, hunt, attack, shear, fish, harvest,
+// tend_farm/start_farm, find_food, find_target, goto, start_over), and the loop that plans, runs a
+// step and plans again. The starving clock (settings.starve) lives here too: the snapshot says how
+// long the bot has been starving at home, and the planner widens the search or starts over. Behaviours and
 // actions that used to refuse ("no weapon", "no wool") hand their missing items here instead.
 //
 // The loop runs both from behaviours (steps through ctx.act, so the action lock decides) and from
@@ -10,9 +12,13 @@ import type { Bot } from 'mineflayer'
 import { defineAction, z, ok, fail, checkAborted, type ActionContext, type ActionResult, type Agent } from '../core/index.ts'
 import { toggleSettings } from '../core/toggles.ts'
 import {
-  knowledgeFor, nextRequirement, goalNamed, describeStep, DEFAULT_GOALS, searchKey,
-  type Knowledge, type ReqWorld, type ReqStep, type ReqPlan, type Sighting, type RegistryLike, type NextRequirement, type Goal, type PlanOptions
+  knowledgeFor, nextRequirement, goalNamed, describeStep, DEFAULT_GOALS, searchKey, starveClock, STARVE_RULES,
+  type Knowledge, type ReqWorld, type ReqStep, type ReqPlan, type ReqPlace, type Sighting, type RegistryLike, type NextRequirement, type Goal, type PlanOptions, type StarveClock
 } from './requirePlan.ts'
+import { getFarms, getFoodSpots, farmStatus, villageCrops, forgetEmptySpot } from './food.ts'
+import { rankSpots } from './foodPlan.ts'
+import { inDangerZone } from './food-danger.ts'
+import { getHome, sameDimension } from './navigation.ts'
 import { heldCounts } from './gear.ts'
 import { chestView } from './containers.ts'
 import { isUnreachableTree, treeReachSettings, type UnreachableTree } from './treePlan.ts'
@@ -65,6 +71,115 @@ export function requirementSettings (raw: unknown): RequirementSettings {
 export const requirementConfig = (agent: Agent): RequirementSettings =>
   requirementSettings((agent.settings as { requirements?: unknown } | undefined)?.requirements)
 
+/** settings.starve. Type, range and description of every key live in the starve.* toggles. */
+export interface StarveSettings {
+  enabled: boolean
+  /** Food at or below this counts as starving for the clock. */
+  food: number
+  /** Starving at home this long with no food plan: search out to wideRadius, at night too. */
+  widenMinutes: number
+  wideRadius: number
+  /** Start over somewhere else after relocateMinutes. */
+  relocate: boolean
+  relocateMinutes: number
+  /** At most one starvation start-over in this many hours. */
+  relocateCooldownHours: number
+  /** Within this many blocks of home counts as at home. */
+  homeRadius: number
+}
+
+export const STARVE_DEFAULTS: StarveSettings = {
+  enabled: true,
+  food: 2,
+  widenMinutes: STARVE_RULES.widenAfter,
+  wideRadius: STARVE_RULES.wideRadius,
+  relocate: true,
+  relocateMinutes: STARVE_RULES.relocateAfter,
+  relocateCooldownHours: 24,
+  homeRadius: 64
+}
+
+export function starveSettings (raw: unknown): StarveSettings {
+  return toggleSettings('starve', raw, STARVE_DEFAULTS)
+}
+const starveConfig = (agent: Agent) => starveSettings((agent.settings as { starve?: unknown } | undefined)?.starve)
+
+const STARVE_KEY = 'requirements.starve'
+const clockOf = (agent: Agent): StarveClock => agent.storage?.get<StarveClock>(STARVE_KEY, {}) ?? {}
+
+function atHome (agent: Agent, bot: Bot, radius: number): boolean {
+  const home = getHome(agent)
+  if (!home || !sameDimension(bot, home)) return false
+  return Math.hypot(home.x - bot.entity.position.x, home.z - bot.entity.position.z) <= radius
+}
+
+/**
+ * Moves the starving clock after a try at getting food: it runs while food is at or below
+ * starve.food at home and no food plan came up (`planned`), and stops otherwise.
+ */
+export function noteStarving (agent: Agent, bot: Bot, planned: boolean, now = Date.now()): void {
+  const s = starveConfig(agent)
+  const st = starveClock(clockOf(agent), { now, starving: s.enabled && bot.food <= s.food, atHome: atHome(agent, bot, s.homeRadius), planned })
+  try { agent.storage?.set(STARVE_KEY, st) } catch {}
+}
+
+/** Notes a starvation start-over (its cooldown) and stops the clock. */
+export function noteRelocated (agent: Agent, now = Date.now()): void {
+  try { agent.storage?.set(STARVE_KEY, { relocatedAt: now }) } catch {}
+}
+
+/** How long it has been starving at home, and whether a start-over may be the answer (`relocate`: one can be carried out). */
+function starvingNow (agent: Agent, bot: Bot, relocate: boolean, now: number): ReqWorld['starving'] {
+  const s = starveConfig(agent)
+  const st = clockOf(agent)
+  if (!s.enabled || st.since === undefined) return undefined
+  const cooled = st.relocatedAt === undefined || now - st.relocatedAt >= s.relocateCooldownHours * 3_600_000
+  let growing = false
+  try { growing = getFarms(agent).some(f => (farmStatus(bot, f)?.growing ?? 0) > 0) } catch {}
+  return { minutes: (now - st.since) / 60_000, canRelocate: s.relocate && relocate && cooled && !growing }
+}
+
+/** The planner's starving rules from settings.starve. */
+export function starveRules (agent: Agent): PlanOptions['starve'] {
+  const s = starveConfig(agent)
+  return { widenAfter: s.widenMinutes, relocateAfter: s.relocateMinutes, wideRadius: s.wideRadius }
+}
+
+// ------------------------------------------------------------------ known places
+
+const CROP_ITEM: Record<string, string> = { wheat: 'wheat', carrots: 'carrot', potatoes: 'potato', beetroots: 'beetroot', carrot: 'carrot', potato: 'potato', beetroot: 'beetroot' }
+const VILLAGE_CROPS = ['wheat', 'carrot', 'potato', 'beetroot']
+/** A farm out of sight counts as ripe once it was last tended this long ago. */
+const FARM_DUE_MS = 20 * 60_000
+
+/** Places with animals or ripe crops it knows of: its farms, remembered food spots, village farms in sight. Outside danger zones. */
+export function rememberedFoodPlaces (agent: Agent, bot: Bot, radius: number, now = Date.now()): ReqPlace[] {
+  const me = bot.entity.position
+  const dim = bot.game?.dimension
+  const out: ReqPlace[] = []
+  const add = (kind: ReqPlace['kind'], name: string, at: { x: number, y: number, z: number }, label?: string) => {
+    if (inDangerZone(agent, at)) return
+    out.push({ kind, name, at: { x: at.x, y: at.y, z: at.z }, dist: Math.hypot(at.x - me.x, at.z - me.z), ...(label ? { label } : {}) })
+  }
+  for (const f of getFarms(agent)) {
+    if (f.dim && dim && f.dim !== dim) continue
+    const crop = CROP_ITEM[f.crop] ?? 'wheat'
+    const st = farmStatus(bot, f)
+    // in sight: ripe crops there; out of sight: due after a while
+    if (st ? st.ripe > 0 : now - (f.tended ?? f.created) >= FARM_DUE_MS) add('crops', crop, { x: f.x, y: f.y + 1, z: f.z }, f.name)
+  }
+  for (const sp of rankSpots(getFoodSpots(agent), ['animals', 'village_farm'], now, me, dim)) {
+    const label = `the ${sp.kind === 'animals' ? 'animal spot' : 'village farm'} at ${Math.round(sp.x)} ${Math.round(sp.z)}`
+    if (sp.kind === 'animals') for (const a of sp.animals ?? []) add('mob', a, sp, label)
+    else for (const c of VILLAGE_CROPS) add('crops', c, sp, label)
+  }
+  try {
+    const crops = villageCrops(bot, me, radius)
+    if (crops.length) for (const c of VILLAGE_CROPS) add('crops', c, crops[0]!, 'the village farm')
+  } catch {}
+  return out
+}
+
 /** The planner's knowledge for this bot's game version (built once per registry). */
 export const knowledge = (bot: Bot): Knowledge => knowledgeFor(bot.registry as unknown as RegistryLike)
 
@@ -81,10 +196,10 @@ function avoidList (agent: Agent, now = Date.now()): string[] {
 export function stepSource (s: ReqStep): string | null {
   switch (s.do) {
     case 'mine': return `block:${s.block}`
-    case 'hunt': return `mob:${s.mob}`
-    case 'shear': return `shear:${s.mob}`
+    case 'hunt': return s.place ? `place:${s.place}` : `mob:${s.mob}`
+    case 'shear': return s.place ? `place:${s.place}` : `shear:${s.mob}`
     case 'fish': return 'fish'
-    case 'farm': return 'farm'
+    case 'farm': return s.place ? `place:${s.place}` : 'farm'
     default: return null
   }
 }
@@ -104,6 +219,14 @@ export interface WorldOptions {
   safe?: boolean
   /** Dig for ore out of sight (dig_mine). Default true when ready. */
   prospect?: boolean
+  /** More known places (keep_fed's foodPlaces), on top of its farms and remembered food spots. */
+  places?: readonly ReqPlace[]
+  /** A start-over can be carried out (the start_over behaviour is armed, none under way): starving long enough, the planner may start over. */
+  relocate?: boolean
+  /** Methods switched off on top of the missing actions (keep_fed's hunt: false, ...). */
+  can?: ReqWorld['can']
+  /** Sources never to use (`mob:pig`), on top of the ones that failed lately. */
+  avoid?: readonly string[]
 }
 
 /** What the planner needs to know about the world around the bot, now. */
@@ -137,7 +260,7 @@ export function requireWorld (bot: Bot, agent: Agent, s = requirementConfig(agen
     scan(logs, 48, (_n, p) => !isUnreachableTree(badTrees, p, now, reach.ttlMs))
     scan(['stone', 'deepslate', 'dirt', 'grass_block'], 8)
     scan(ORE_NAMES, 48, (_n, p) => exposed(p) && (!mining || depthOk(bot, mining, p)))
-    scan(['short_grass', 'tall_grass', 'sand', 'gravel', 'clay', 'cobweb'], 16)
+    scan(['short_grass', 'tall_grass', 'sand', 'gravel', 'clay', 'cobweb', 'sweet_berry_bush', 'kelp', 'kelp_plant'], 16, (n, p) => n !== 'sweet_berry_bush' || Number((bot.blockAt(p) as any)?.getProperties?.().age ?? 0) >= 2)
   } catch {}
   const mobs: Record<string, Sighting> = {}
   let hostiles = 0
@@ -180,9 +303,12 @@ export function requireWorld (bot: Bot, agent: Agent, s = requirementConfig(agen
       withdraw: has('withdraw'),
       search: has('chop_tree') || has('find_target'),
       prospect: wo.prospect !== false && has('dig_mine') && (!mining || miningGate(mining).ready),
-      trade: false
+      trade: false,
+      ...wo.can
     },
-    avoid: avoidList(agent, now)
+    avoid: [...avoidList(agent, now), ...(wo.avoid ?? [])],
+    places: [...(() => { try { return rememberedFoodPlaces(agent, bot, s.radius, now) } catch { return [] } })(), ...(wo.places ?? [])],
+    starving: starvingNow(agent, bot, !!wo.relocate, now)
   }
 }
 
@@ -202,6 +328,15 @@ export function inlineRunner (ctx: ActionContext): ActRunner {
 
 const huntable = (mob: string) => (HUNTABLE as readonly string[]).includes(mob)
 
+/** A search for animals: find_food out to the step's radius (160 by default), at night when the step says so. */
+const findAnimals = (run: ActRunner, step: { mob: string, radius?: number, night?: true }) => {
+  const radius = step.radius ?? 160
+  return run('find_food', { animals: [step.mob], from: 'here', radius, maxMinutes: Math.min(30, Math.max(5, Math.round(radius / 25))), ...(step.night ? { atNight: true } : {}) })
+}
+
+/** Walks to a known place first. */
+const goTo = (run: ActRunner, at: { x: number, y: number, z: number } | undefined) => at ? run('goto', { x: at.x, y: at.y, z: at.z }) : Promise.resolve(ok('here'))
+
 /** Runs one planned step through the existing actions. */
 export async function runReqStep (run: ActRunner, step: ReqStep): Promise<ActionResult> {
   switch (step.do) {
@@ -215,6 +350,9 @@ export async function runReqStep (run: ActRunner, step: ReqStep): Promise<Action
       const key = searchKey(step.block)
       if (key === 'logs') return run('chop_tree', { radius: 32, ...(step.search ? { rings: [32, 64, 128, 250] } : { rings: [32, 64] }) })
       if (key === 'short_grass' || key === 'tall_grass') return run('gather_seeds', { count: step.count, radius: 48 })
+      // berries are picked (the bush stays), kelp cut at the shore
+      if (key === 'sweet_berry_bush') return run('forage', { radius: 64, kinds: ['berries'] })
+      if (key === 'kelp' || key === 'kelp_plant') return run('forage', { radius: 32, kinds: ['kelp'] })
       if (key.startsWith('ore:') && step.search) return run('dig_mine', { ore: key.slice(4), count: step.count })
       if (step.search && key !== 'stone' && key !== 'dirt') {
         const found = await run('find_target', { target: step.block, go: true, max_minutes: 5 })
@@ -225,27 +363,32 @@ export async function runReqStep (run: ActRunner, step: ReqStep): Promise<Action
     case 'hunt': {
       if (step.hostile) return run('attack', { ...(step.id !== undefined ? { entityId: step.id } : {}), radius: 24 })
       if (!huntable(step.mob)) return fail(`I don't hunt ${step.mob}`)
-      if (step.search) {
-        const found = await run('find_food', { animals: [step.mob], from: 'here', radius: 160, maxMinutes: 5 })
-        if (!found.ok) return found
-      }
+      const there = step.search ? await findAnimals(run, step) : await goTo(run, step.at)
+      if (!there.ok) return there
       // a herd to breed from stays
       return run('hunt', { animal: step.mob, count: Math.min(8, step.kills), radius: 48, keepAtLeast: 2 })
     }
-    case 'shear':
-      if (step.search) {
-        const found = await run('find_food', { animals: [step.mob], from: 'here', radius: 160, maxMinutes: 5 })
-        if (!found.ok) return found
-      }
+    case 'shear': {
+      const there = step.search ? await findAnimals(run, step) : await goTo(run, step.at)
+      if (!there.ok) return there
       return run('shear', { count: Math.min(16, step.sheep), radius: 48 })
+    }
     case 'fish':
       return run('fish', { count: Math.min(32, step.count) })
     case 'farm': {
+      if (step.at) {
+        // ripe crops at a known place: walk there, harvest and replant
+        const there = await goTo(run, step.at)
+        if (!there.ok) return there
+        return run('harvest', { radius: 32, max: 96, x: step.at.x, y: step.at.y, z: step.at.z })
+      }
       const tend = await run('tend_farm', {})
       return tend.ok ? tend : run('start_farm', {})
     }
     case 'trade':
       return fail('trading is not wired up yet')
+    case 'relocate':
+      return run('start_over', {})
   }
 }
 
@@ -268,7 +411,7 @@ export interface MeetOptions {
 export function planNext (bot: Bot, agent: Agent, goals: GoalList, s = requirementConfig(agent), o: Pick<MeetOptions, 'world' | 'plan'> = {}): NextRequirement {
   const w = requireWorld(bot, agent, s, o.world)
   const list = typeof goals === 'function' ? goals(w) : goals
-  return nextRequirement(list, w, knowledge(bot), { searchAtNight: s.searchAtNight, foodPoints: s.foodPoints, shelterBlocks: s.shelterBlocks, ...o.plan })
+  return nextRequirement(list, w, knowledge(bot), { searchAtNight: s.searchAtNight, foodPoints: s.foodPoints, shelterBlocks: s.shelterBlocks, starve: starveRules(agent), ...o.plan })
 }
 
 const goalNames = (goals: GoalList) => typeof goals === 'function' ? 'my goals' : goals.map(g => typeof g === 'string' ? g : g.name).join(', ')
@@ -299,9 +442,11 @@ export async function meetRequirements (bot: Bot, agent: Agent, run: ActRunner, 
     if (stop) { stopped = stop; break }
     o.log?.debug('requirement step', { goal: next.goal, step: describeStep(step), plan: next.plan.text })
     const r = await runReqStep(run, step)
-    if (r.ok) { done.push(r.message); continue }
+    if (r.ok) { if (step.do === 'relocate') noteRelocated(agent); done.push(r.message); continue }
     failed.push(`${describeStep(step)} failed: ${r.message}`)
     need = (r.data as { need?: string } | undefined)?.need ?? need
+    // a remembered animal spot with nothing there: forget it
+    if (step.do === 'hunt' && step.at && step.place?.startsWith('the animal spot')) { try { forgetEmptySpot(agent, 'animals', step.at as never) } catch {} }
     const src = stepSource(step)
     if (src) avoid(agent, src, s.avoidMinutes)
     if (!src || failed.length >= 3) break

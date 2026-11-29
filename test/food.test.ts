@@ -3,8 +3,8 @@ import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
 import { ok, fail, createLogger, type ActionResult } from '../src/core/index.ts'
 import {
-  nextFoodStep, nextFarmTask, keepFed, defaultBehaviorRegistry,
-  type FoodWorld, type FoodStepOptions, type FarmState, type FarmTaskOptions
+  nextFarmTask, keepFed, defaultBehaviorRegistry,
+  type FarmState, type FarmTaskOptions
 } from './behaviors-helpers.ts'
 import {
   scoutWaypoints, scoutStopReason, nextWaypoint, sectorsText, compass, DEFAULT_SCOUT_LIMITS,
@@ -17,57 +17,6 @@ import { herdSurplus } from '../src/skills/combat.ts'
 
 const require = createRequire(import.meta.url)
 const mcData = require('minecraft-data')('1.21.1')
-
-// ------------------------------------------------------------------ nextFoodStep
-
-const allOn: FoodStepOptions = { chests: true, harvest: true, hunt: true, cook: true, eatRaw: true, scout: true, startFarm: true, radius: 32 }
-const empty: FoodWorld = { hasReadyFood: false, raw: [], safeRaw: false, canCook: false, canBake: false, foodChest: false, ripeCrops: 0, animals: 0 }
-
-test('food order: eat, cook, bread, farm, known spot, hunt, scout, start a farm', () => {
-  const w: FoodWorld = { ...empty, farmDistance: 90, spotDistance: 20, animals: 2, herd: 4, canScout: true, canStartFarm: true }
-  assert.equal(nextFoodStep({ ...w, hasReadyFood: true }, allOn), 'eat')
-  assert.equal(nextFoodStep({ ...w, raw: ['beef'], canCook: true }, allOn), 'cook')
-  assert.equal(nextFoodStep({ ...w, canBake: true }, allOn), 'bread')
-  assert.equal(nextFoodStep(w, allOn), 'farm', 'own farm before anything out in the world')
-  assert.equal(nextFoodStep(w, allOn, new Set(['farm'])), 'spot', 'a known spot in range comes before hunting')
-  assert.equal(nextFoodStep(w, allOn, new Set(['farm', 'spot'])), 'hunt')
-  assert.equal(nextFoodStep(w, allOn, new Set(['farm', 'spot', 'hunt'])), 'scout')
-  assert.equal(nextFoodStep(w, allOn, new Set(['farm', 'spot', 'hunt', 'scout'])), 'start_farm')
-  assert.equal(nextFoodStep(w, allOn, new Set(['farm', 'spot', 'hunt', 'scout', 'start_farm'])), null)
-})
-
-test('a far known spot only wins when there is nothing to hunt here', () => {
-  const w: FoodWorld = { ...empty, spotDistance: 150, animals: 2 }
-  assert.equal(nextFoodStep(w, allOn), 'hunt')
-  assert.equal(nextFoodStep({ ...w, animals: 0 }, allOn), 'spot')
-  assert.equal(nextFoodStep({ ...w, spotDistance: 8 }, allOn), 'hunt', 'already standing at the spot: hunt')
-})
-
-test('keepAtLeast: the herd is spared unless starving', () => {
-  const w: FoodWorld = { ...empty, animals: 0, herd: 2, canScout: true }
-  assert.equal(nextFoodStep(w, allOn), 'scout', 'two cows left and keepAtLeast 2: look elsewhere')
-  assert.equal(nextFoodStep({ ...w, starving: true }, allOn), 'hunt', 'starving: eat the herd')
-  assert.deepEqual(herdSurplus({ cow: 5, pig: 2, sheep: 1 }, 2), { cow: 3, pig: 0, sheep: 0 })
-  assert.deepEqual(herdSurplus({ cow: 1 }, 0), { cow: 1 })
-})
-
-test('no far trips at night unless scoutAtNight; nearby work still happens', () => {
-  const w: FoodWorld = { ...empty, night: true, farmDistance: 90, spotDistance: 120, canScout: true, canStartFarm: true }
-  assert.equal(nextFoodStep(w, allOn), null, 'at night stay_safe gets the bot home instead')
-  assert.equal(nextFoodStep({ ...w, farmDistance: 10 }, allOn), 'farm', 'a farm in range is fine at night')
-  assert.equal(nextFoodStep(w, { ...allOn, scoutAtNight: true }), 'farm')
-  assert.equal(nextFoodStep({ ...w, animals: 1 }, allOn), 'hunt', 'hunting in range is fine at night')
-})
-
-test('options switch steps off; old callers without the new fields behave as before', () => {
-  const w: FoodWorld = { ...empty, canScout: true, canStartFarm: true }
-  assert.equal(nextFoodStep(w, { ...allOn, scout: false }), 'start_farm')
-  assert.equal(nextFoodStep(w, { ...allOn, scout: false, startFarm: false }), null)
-  assert.equal(nextFoodStep({ ...w, hasFarm: true }, { ...allOn, scout: false }), null, 'only one farm')
-  const legacy = { chests: true, harvest: true, hunt: true, cook: true, eatRaw: true }
-  assert.equal(nextFoodStep(w, legacy), null, 'scouting and farming are opt-in for direct callers')
-  assert.equal(nextFoodStep({ ...empty, animals: 2 }, legacy), 'hunt')
-})
 
 // ------------------------------------------------------------------ scouting
 
@@ -259,85 +208,13 @@ test('farm_setup: set up once, then tend, bake and breed; never at night or hung
 test('farm_setup and the new keep_fed options validate and coerce from chat', () => {
   const reg = defaultBehaviorRegistry()
   assert.ok(reg.get('farm_setup'))
-  assert.deepEqual(reg.coerce('keep_fed', 'scout=true scoutRadius=200'), { scout: true, scoutRadius: 200 })
-  const v = reg.validate('keep_fed', { scoutRadius: 300, keepAtLeast: 3, scoutAtNight: false })
+  assert.deepEqual(reg.coerce('keep_fed', 'scout=true searchRadius=200'), { scout: true, searchRadius: 200 })
+  const v = reg.validate('keep_fed', { searchRadius: 300, hunt: false, foodPoints: 10 })
   assert.ok(v.ok)
-  assert.ok(!reg.validate('keep_fed', { scoutRadius: 5000 }).ok)
+  assert.ok(!reg.validate('keep_fed', { searchRadius: 5000 }).ok)
+  assert.ok(!reg.validate('keep_fed', { rings: [48, 120] }).ok, 'the old ladder options are gone')
   const f = reg.validate('farm_setup', {})
   assert.ok(f.ok && (f.options as any).size === 9)
-})
-
-// ------------------------------------------------------------------ keep_fed run with scouting
-
-test('keep_fed: nothing in range, searches close, wider, wide, then far, finds nothing, starts a farm and says so', async () => {
-  const inv = [{ name: 'wheat_seeds', count: 5, type: mcData.itemsByName.wheat_seeds.id }]
-  const pos: any = { x: 0, y: 64, z: 0, distanceTo: () => 0, offset: () => pos, floored: () => pos, clone: () => ({ set: () => pos }) }
-  const bot: any = {
-    food: 8, health: 12, entity: { position: pos }, registry: mcData, time: { timeOfDay: 2000 }, game: { dimension: 'minecraft:overworld' },
-    inventory: { items: () => inv, emptySlotCount: () => 30 }, entities: {}, findBlock: () => null, findBlocks: () => []
-  }
-  const actions = ['eat', 'hunt', 'smelt', 'craft', 'harvest', 'goto', 'find_food', 'start_farm']
-  const calls: string[] = []
-  const params: any[] = []
-  const farms: any[] = []
-  const agent: any = {
-    canDig: true,
-    getAction: (n: string) => actions.includes(n) ? { name: n } : undefined,
-    protectedAreas: { isProtected: () => false },
-    storage: { get: (k: string, fb: unknown) => k === 'farms' ? farms : fb, set: () => {} }
-  }
-  const act = async (name: string, p: any = {}): Promise<ActionResult> => {
-    calls.push(name)
-    params.push(p)
-    if (name === 'find_food') return fail('scouted 180 blocks east and north-east of home, no animals or village crops; stopped: walked 24 legs')
-    if (name === 'start_farm') { farms.push({ name: 'farm:1', x: 5, y: 63, z: 5, size: 9, created: Date.now() }); return ok('started a 9x9 wheat farm at 5 63 5 (farm:1): tilled 80, planted 5') }
-    return fail('unexpected')
-  }
-  const o = defaultBehaviorRegistry().validate('keep_fed', {})
-  const b = keepFed.create!((o as any).options, { agent })
-  const r: any = await b.run({ agent, bot, bb: { needs: { hunger: 0.6 } }, log: createLogger('t'), now: 0, current: null, signal: new AbortController().signal, act, wait: async () => {} } as any)
-  assert.deepEqual(calls, ['find_food', 'find_food', 'find_food', 'find_food', 'find_food', 'start_farm'])
-  assert.deepEqual(params.slice(0, 5).map(p => [p.radius, p.minRadius, p.seeds]), [[48, 0, 3], [120, 48, 3], [250, 120, 3], [400, 250, 3], [600, 400, 3]],
-    'each ring only after the smaller one came up empty; picks up the 3 seeds it lacks on the way')
-  assert.equal(r.ok, false)
-  assert.match(r.message, /still hungry \(food 8\/20\)/)
-  assert.match(r.message, /scouted 180 blocks east/)
-  assert.match(r.message, /started a 9x9 wheat farm at 5 63 5/)
-})
-
-test('keep_fed: after the 250 ring it walks to a known village (foodPlaces) before the far rings', async () => {
-  const inv = [{ name: 'wheat_seeds', count: 5, type: mcData.itemsByName.wheat_seeds.id }]
-  const pos: any = { x: 0, y: 64, z: 0, distanceTo: () => 0, offset: () => pos, floored: () => pos, clone: () => ({ set: () => pos }) }
-  const bot: any = {
-    food: 10, health: 12, entity: { position: pos }, registry: mcData, time: { timeOfDay: 2000 }, game: { dimension: 'minecraft:overworld' },
-    inventory: { items: () => inv, emptySlotCount: () => 30 }, entities: {}, findBlock: () => null, findBlocks: () => []
-  }
-  const actions = ['eat', 'hunt', 'smelt', 'craft', 'harvest', 'goto', 'find_food', 'start_farm']
-  const calls: string[] = []
-  const params: any[] = []
-  const agent: any = {
-    canDig: true,
-    getAction: (n: string) => actions.includes(n) ? { name: n } : undefined,
-    protectedAreas: { isProtected: () => false },
-    storage: { get: (_k: string, fb: unknown) => fb, set: () => {} },
-    say: () => {}
-  }
-  const act = async (name: string, p: any = {}): Promise<ActionResult> => {
-    calls.push(name)
-    params.push(p)
-    if (name === 'find_food') return fail('scouted, no animals or village crops; stopped: walked 24 legs')
-    if (name === 'goto') return ok(`arrived at ${p.x} 70 ${p.z}`)
-    if (name === 'harvest') return ok('harvested 20 crops, replanted 20')
-    return fail('unexpected')
-  }
-  const o = defaultBehaviorRegistry().validate('keep_fed', { startFarm: false, foodPlaces: [{ name: 'village', x: -2770, z: 1090, crops: ['wheat', 'carrots'] }] })
-  assert.ok(o.ok)
-  const b = keepFed.create!((o as any).options, { agent })
-  const r: any = await b.run({ agent, bot, bb: { needs: { hunger: 0.6 } }, log: createLogger('t'), now: 0, current: null, signal: new AbortController().signal, act, wait: async () => {} } as any)
-  assert.deepEqual(calls.slice(0, 5), ['find_food', 'find_food', 'find_food', 'goto', 'harvest'])
-  assert.deepEqual(params[3], { x: -2770, z: 1090 }, 'no y: travel to the surface there')
-  assert.deepEqual(params.filter((_p, i) => calls[i] === 'find_food').map(p => p.radius), [48, 120, 250, 400, 600], 'the far rings still come after the trip')
-  assert.match(r.message, /trip to village \(2977 blocks away, wheat, carrots\): harvested 20 crops/)
 })
 
 test('scouting at low health: allowed when nothing is around, stopped with mobs near', async () => {
@@ -345,4 +222,42 @@ test('scouting at low health: allowed when nothing is around, stopped with mobs 
   const base = { night: false, health: 1, hostilesNear: 0, consecutiveFailures: 0, legs: 0, walked: 0, elapsedMs: 0 }
   assert.equal(scoutStopReason(base as any), null, 'starving and alone: go find food')
   assert.match(scoutStopReason({ ...base, hostilesNear: 1 } as any)!, /health is low/)
+})
+
+test('keep_fed: nothing in sight or carried, a known village (foodPlaces): walks there, harvests and eats', async () => {
+  const inv: { name: string, count: number, type: number }[] = []
+  const add = (name: string, count: number) => { const e = inv.find(i => i.name === name); if (e) e.count += count; else inv.push({ name, count, type: mcData.itemsByName[name].id }) }
+  const pos: any = { x: 0, y: 64, z: 0, distanceTo: () => 0, offset: () => pos, floored: () => pos, clone: () => ({ set: () => pos }) }
+  const bot: any = {
+    food: 8, health: 12, entity: { position: pos }, registry: mcData, time: { timeOfDay: 2000 }, game: { dimension: 'overworld' },
+    inventory: { items: () => inv, emptySlotCount: () => 30, slots: [] }, entities: {}, findBlock: () => null, findBlocks: () => [], blockAt: () => null
+  }
+  const actions = ['eat', 'craft', 'harvest', 'goto']
+  const calls: string[] = []
+  const params: any[] = []
+  const store = new Map<string, unknown>()
+  const agent: any = {
+    canDig: true, settings: {}, log: createLogger('t'),
+    getAction: (n: string) => actions.includes(n) ? { name: n } : undefined,
+    protectedAreas: { isProtected: () => false },
+    storage: { get: (k: string, fb: unknown) => store.has(k) ? store.get(k) : fb, set: (k: string, v: unknown) => { store.set(k, v) } },
+    say: () => {}
+  }
+  const act = async (name: string, p: any = {}): Promise<ActionResult> => {
+    calls.push(name)
+    params.push(p)
+    if (name === 'goto') return ok(`arrived at ${p.x} 70 ${p.z}`)
+    if (name === 'harvest') { add('wheat', 12); add('carrot', 12); return ok('harvested 24 crops, replanted 24') }
+    if (name === 'craft' && p.item === 'bread') { const w = inv.find(i => i.name === 'wheat')!; w.count -= p.count * 3; add('bread', p.count); return ok(`crafted ${p.count} bread`) }
+    if (name === 'eat') { const b = inv.find(i => (i.name === 'bread' || i.name === 'carrot') && i.count > 0); if (!b) return fail('nothing to eat'); b.count--; bot.food = Math.min(20, bot.food + 3); return ok(`ate ${b.name}`) }
+    return fail('unexpected')
+  }
+  const o = defaultBehaviorRegistry().validate('keep_fed', { startFarm: false, foodPlaces: [{ name: 'village', x: -2770, z: 1090, crops: ['wheat', 'carrots'] }] })
+  assert.ok(o.ok)
+  const b = keepFed.create!((o as any).options, { agent })
+  const r: any = await b.run({ agent, bot, bb: { needs: { hunger: 0.6 } }, log: createLogger('t'), now: 0, current: null, signal: new AbortController().signal, act, wait: async () => {} } as any)
+  assert.deepEqual(calls.slice(0, 3), ['goto', 'harvest', 'eat'], JSON.stringify(calls))
+  assert.equal(params[0].x, -2770)
+  assert.ok(calls.includes('eat'))
+  assert.ok(r.ok, r.message)
 })

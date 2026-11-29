@@ -425,12 +425,12 @@ can't change their own.
 | `stash.afterStartOver` | on/off | right after a start-over settles, everything precious goes into the new chest whatever the count (default on) |
 | `stash.maxDistance` | 8–2000 | only stash when home is this close, blocks (default 160) |
 | `stash.score` | 0–79 | stash_precious score (default 44: above gear, farm, wood and the spawn bed, below starving and food) |
-| `starve.enabled` | on/off | ([starving at a poor home](./start-over#starving-at-a-poor-home)) starving at home with nothing left to try: widen the hunt, then start over somewhere else (default on) |
+| `starve.enabled` | on/off | ([starving at a poor home](./start-over#starving-at-a-poor-home)) starving at home with no food to plan for: the requirements planner widens the search, then starts over somewhere else (default on) |
 | `starve.food` | 0–20 | food at or below this counts as starving for starve.* (default 2) |
-| `starve.widenMinutes` | 0–1440 | starving at home this long with nothing left to try: hunt further out, past the food floor and gear rule, with starve.extraRings (default 8) |
-| `starve.extraRings` | rings | search rings added to the [keep_fed](/guide/behaviors) rings while widened (default 800, 1000) |
+| `starve.widenMinutes` | 0–1440 | starving at home this long with nothing left to try: search for food out to starve.wideRadius, also at night (default 8) |
+| `starve.wideRadius` | 64–1024 | how far a widened food search goes, blocks (default 1000) |
 | `starve.relocate` | on/off | start over somewhere else after starve.relocateMinutes (needs the start_over behaviour; not while crops grow on its farm) (default on) |
-| `starve.relocateMinutes` | 1–1440 | starving at home this long with nothing left to try: start over (default 30) |
+| `starve.relocateMinutes` | 1–1440 | starving at home this long with no food to plan for: start over (default 30) |
 | `starve.relocateCooldownHours` | 0–720 | at most one starvation start-over in this many hours (default 24) |
 | `starve.homeRadius` | 8–512 | within this many blocks of home counts as at home for the starving clock (default 64) |
 | `respawn.enabled` | on/off | respawn by itself when dead, also when it logs in dead (default on) |

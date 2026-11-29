@@ -7,8 +7,8 @@
 // one answer: a requirement graph built from the game's recipes (tag ingredients such as "any
 // planks" as alternatives, mixedRecipe.ts) plus the ways to get an item in the world (mine a block
 // with a tool tier, kill a mob, shear, fish, farm, smelt with fuel, take it from its own chests,
-// trade), each costed from a world snapshot (what is in sight and reachable, chests, time of day,
-// danger). Given a goal it expands what is missing recursively (cycles cut, alternatives ranked by
+// trade), each costed from a world snapshot (what is in sight and reachable, places it remembers
+// with animals or ripe crops, chests, time of day, danger, how long it has been starving). Given a goal it expands what is missing recursively (cycles cut, alternatives ranked by
 // cost) into ordered steps and says why each is there, or says clearly what can't be had.
 //
 // Pure: no mineflayer. The knowledge comes from a registry object (bot.registry or minecraft-data
@@ -306,6 +306,32 @@ export interface ReqWorld {
   trades?: readonly { give: { item: string, count: number }, get: { item: string, count: number }, dist: number }[]
   /** Sources that failed lately and are skipped: `block:oak_log`, `mob:cow`, `fish`, `farm`. */
   avoid?: readonly string[]
+  /** Places away from here where animals or ripe crops are known (remembered food spots, its farms, configured food places). */
+  places?: readonly ReqPlace[]
+  /** Starving at home with no food to plan for this many minutes; whether starting over somewhere else can be carried out. */
+  starving?: { minutes: number, canRelocate: boolean }
+}
+
+/** A known place with a mob (cow, sheep...) or ripe crops (wheat, carrot, potato, beetroot: the item), and how far. */
+export interface ReqPlace { kind: 'mob' | 'crops', name: string, dist: number, at: Pos, label?: string }
+
+/**
+ * Starving at a poor home: after `widenAfter` minutes food searches go out to `wideRadius` and at
+ * night too; after `relocateAfter` minutes with no food plan at all it starts over somewhere else.
+ */
+export interface StarveRules { widenAfter: number, relocateAfter: number, wideRadius: number }
+export const STARVE_RULES: StarveRules = { widenAfter: 8, relocateAfter: 30, wideRadius: 1000 }
+
+/** How long it has been starving at home with nothing to plan (keep_fed keeps it). */
+export interface StarveClock { since?: number, relocatedAt?: number }
+
+/**
+ * The starving clock: runs while it is starving (`starving`: food low enough) at home with no food
+ * plan, stops as soon as it isn't (it ate, left home, or a plan came up). relocatedAt is kept. Pure.
+ */
+export function starveClock (st: StarveClock, f: { now: number, starving: boolean, atHome: boolean, planned: boolean }): StarveClock {
+  if (f.starving && f.atHome && !f.planned) return st.since !== undefined ? st : { ...st, since: f.now }
+  return st.since === undefined ? st : { ...(st.relocatedAt !== undefined ? { relocatedAt: st.relocatedAt } : {}) }
 }
 
 /** Seconds to find something not in sight, by search key; a key not listed can't be searched for. */
@@ -351,7 +377,13 @@ export interface PlanOptions {
   searchCost?: Readonly<Record<string, number>>
   /** Seconds a farm takes to grow. Default 1500. */
   farmSeconds?: number
+  /** How far a search for animals goes, blocks. Default 160. */
+  searchRadius?: number
+  /** Starving at home (world.starving): widen the food search, then start over. Default STARVE_RULES. */
+  starve?: StarveRules
 }
+
+const SEARCH_RADIUS = 160
 
 // ------------------------------------------------------------------ steps
 
@@ -360,11 +392,12 @@ export type ReqStep =
   | { do: 'craft', item: string, count: number, why: string }
   | { do: 'smelt', item: string, input: string, count: number, fuel: string, why: string }
   | { do: 'mine', block: string, item: string, count: number, blocks: number, search?: true, at?: Pos, why: string }
-  | { do: 'hunt', mob: string, item: string, count: number, kills: number, search?: true, id?: number, hostile?: true, why: string }
-  | { do: 'shear', mob: string, item: string, count: number, sheep: number, search?: true, why: string }
+  | { do: 'hunt', mob: string, item: string, count: number, kills: number, search?: true, radius?: number, night?: true, id?: number, at?: Pos, place?: string, hostile?: true, why: string }
+  | { do: 'shear', mob: string, item: string, count: number, sheep: number, search?: true, radius?: number, night?: true, at?: Pos, place?: string, why: string }
   | { do: 'fish', item: string, count: number, why: string }
-  | { do: 'farm', crop: string, seed: string, item: string, count: number, why: string }
+  | { do: 'farm', crop: string, seed: string, item: string, count: number, at?: Pos, place?: string, why: string }
   | { do: 'trade', give: string, giveCount: number, item: string, count: number, why: string }
+  | { do: 'relocate', why: string }
 
 export interface ReqPlan {
   goal: string
@@ -389,11 +422,12 @@ export function describeStep (s: ReqStep): string {
     case 'craft': return `craft ${s.count} ${n_(s.item)}`
     case 'smelt': return `smelt ${s.count} ${n_(s.input)} into ${n_(s.item)} (${n_(s.fuel)} as fuel)`
     case 'mine': return `${s.search ? 'find and ' : ''}${/_(log|stem)$/.test(s.block) ? 'chop' : 'mine'} ${s.blocks} ${n_(s.block)}${s.block !== s.item ? ` for ${s.count} ${n_(s.item)}` : ''}`
-    case 'hunt': return `${s.search ? 'find and ' : ''}kill ${s.kills} ${n_(s.mob)} for ${s.count} ${n_(s.item)}`
-    case 'shear': return `${s.search ? 'find and ' : ''}shear ${s.sheep} ${n_(s.mob)} for ${s.count} ${n_(s.item)}`
+    case 'hunt': return `${s.search ? 'find and ' : s.place ? `go to ${s.place} and ` : ''}kill ${s.kills} ${n_(s.mob)} for ${s.count} ${n_(s.item)}`
+    case 'shear': return `${s.search ? 'find and ' : s.place ? `go to ${s.place} and ` : ''}shear ${s.sheep} ${n_(s.mob)} for ${s.count} ${n_(s.item)}`
     case 'fish': return `fish for ${s.count} ${n_(s.item)}`
-    case 'farm': return `farm ${s.count} ${n_(s.crop)} from ${n_(s.seed)}`
+    case 'farm': return s.place ? `harvest ${s.count} ${n_(s.crop)} at ${s.place}` : `farm ${s.count} ${n_(s.crop)} from ${n_(s.seed)}`
     case 'trade': return `trade ${s.giveCount} ${n_(s.give)} for ${s.count} ${n_(s.item)}`
+    case 'relocate': return 'start over somewhere with food'
   }
 }
 
@@ -570,9 +604,18 @@ function viaRecipe (c: Ctx, st: St, r: Recipe, n: number, stack: readonly string
   return s.cost > limit ? OVER : s
 }
 
-/** Where to find a block or mob: in sight and reachable, else a search when that is allowed. */
-function locate (c: Ctx, name: string, sight: Sighting | undefined, what: string): { search: boolean, cost: number, sight?: Sighting } | Fail {
+/** A known place with `name` (mob or crops), nearest first; places further than the snapshot's radius are trips, by day only. */
+function knownPlace (c: Ctx, kind: ReqPlace['kind'], name: string): ReqPlace | null {
+  const far = (p: ReqPlace) => c.w.night && !c.o.searchAtNight && p.dist > 64
+  const avoided = (p: ReqPlace) => (c.w.avoid ?? []).includes(`place:${placeLabel(p)}`)
+  return (c.w.places ?? []).filter(p => p.kind === kind && p.name === name && !far(p) && !avoided(p)).sort((a, b) => a.dist - b.dist)[0] ?? null
+}
+
+/** Where to find a block or mob: in sight and reachable, else a place it knows, else a search when that is allowed. */
+function locate (c: Ctx, name: string, sight: Sighting | undefined, what: string): { search: boolean, cost: number, sight?: Sighting, place?: ReqPlace } | Fail {
   if (sight && sight.reachable !== false) return { search: false, cost: walk(c, sight.dist), sight }
+  const place = knownPlace(c, 'mob', name)
+  if (place) return { search: false, cost: STEP + walk(c, place.dist), place }
   const key = searchKey(name)
   const cost = searchCost(c, key)
   const none = sight ? `the ${n_(name)} I saw is out of reach` : `no ${n_(name)} in sight`
@@ -626,7 +669,7 @@ function viaSource (c: Ctx, st: St, src: Source, item: string, n: number, stack:
       const kills = Math.ceil(n / src.yield)
       s.cost += STEP + at.cost + KILL * kills * (hostile ? 3 : 1)
       s.inv[item] = (s.inv[item] ?? 0) + n
-      s.steps.push({ do: 'hunt', mob: src.mob, item, count: n, kills, ...(at.search ? { search: true as const } : {}), ...(at.sight?.id !== undefined ? { id: at.sight.id } : {}), ...(hostile ? { hostile: true as const } : {}), why })
+      s.steps.push({ do: 'hunt', mob: src.mob, item, count: n, kills, ...(at.search ? searchFields(c) : {}), ...(at.sight?.id !== undefined ? { id: at.sight.id } : {}), ...placeFields(at.place), ...(hostile ? { hostile: true as const } : {}), why })
       return s.cost > limit ? OVER : s
     }
     case 'shear': {
@@ -639,7 +682,7 @@ function viaSource (c: Ctx, st: St, src: Source, item: string, n: number, stack:
       const sheep = Math.ceil(n / src.yield)
       s.cost += STEP + at.cost + SHEAR * sheep
       s.inv[item] = (s.inv[item] ?? 0) + n
-      s.steps.push({ do: 'shear', mob: src.mob, item, count: n, sheep, ...(at.search ? { search: true as const } : {}), why })
+      s.steps.push({ do: 'shear', mob: src.mob, item, count: n, sheep, ...(at.search ? searchFields(c) : {}), ...placeFields(at.place), why })
       return s.cost > limit ? OVER : s
     }
     case 'fish': {
@@ -655,6 +698,14 @@ function viaSource (c: Ctx, st: St, src: Source, item: string, n: number, stack:
       return s.cost > limit ? OVER : s
     }
     case 'farm': {
+      // ripe crops it knows of (its farm, a village, a configured food place): harvest them, no growing to wait for
+      const ripe = can(c, 'dig') ? knownPlace(c, 'crops', src.crop) : null
+      if (ripe) {
+        s.cost += STEP + walk(c, ripe.dist) + 3 * n
+        s.inv[item] = (s.inv[item] ?? 0) + n
+        s.steps.push({ do: 'farm', crop: src.crop, seed: src.seed, item, count: n, ...placeFields(ripe), why })
+        return s.cost > limit ? OVER : s
+      }
       if (!can(c, 'farm') || !can(c, 'dig')) return { fail: `${why}: farming is off` }
       if (avoided('farm')) return { fail: `${why}: the farm failed lately` }
       if (!c.w.water || c.w.water.reachable === false) return { fail: `${why}: no water for a farm` }
@@ -669,6 +720,19 @@ function viaSource (c: Ctx, st: St, src: Source, item: string, n: number, stack:
       return s.cost > limit ? OVER : s
     }
   }
+}
+
+/** A search step's radius and night flag when they differ from the usual (160 blocks, by day). */
+function searchFields (c: Ctx): { search: true, radius?: number, night?: true } {
+  const r = c.o.searchRadius ?? SEARCH_RADIUS
+  return { search: true, ...(r !== SEARCH_RADIUS ? { radius: r } : {}), ...(c.w.night && c.o.searchAtNight ? { night: true as const } : {}) }
+}
+
+/** A place's name in steps and the avoid list (`place:<label>`). */
+export const placeLabel = (p: ReqPlace) => p.label ?? `the ${n_(p.name)} at ${Math.round(p.at.x)} ${Math.round(p.at.z)}`
+
+function placeFields (p: ReqPlace | undefined | null): { at?: Pos, place?: string } {
+  return p ? { at: p.at, place: placeLabel(p) } : {}
 }
 
 /** Fuel for `n` smelts: coal or charcoal (8 each), else planks or logs (1.5 each), the cheapest. */
@@ -729,7 +793,7 @@ export function planRequirements (goal: Goal, w: ReqWorld, kb: Knowledge, o: Pla
     const left = needLeft(need, st.inv, kb)
     if (left <= 0) continue
     let r: R
-    if ('food' in need) r = planFood(c, st, left, goal.name)
+    if ('food' in need) r = planFoodStarving(c, st, left, goal.name)
     else {
       const alts = 'item' in need ? [need.item] : need.anyOf
       const what = 'label' in need && need.label ? need.label : label(alts)
@@ -744,6 +808,24 @@ export function planRequirements (goal: Goal, w: ReqWorld, kb: Knowledge, o: Pla
   }
   const steps = mergeSteps(st.steps)
   return { goal: goal.name, done: false, ok: true, steps, cost: Math.round(st.cost), missing: [], text: `${goal.name}: ${steps.map(describeStep).join(', then ')}` }
+}
+
+/**
+ * Food, with the starving rules (world.starving, options.starve): starving at home long enough, the
+ * search goes wider and at night too; longer still with no food to plan, it starts over somewhere
+ * else (when that can be carried out).
+ */
+function planFoodStarving (c: Ctx, st: St, points: number, why: string): R {
+  const m = c.w.starving?.minutes ?? 0
+  const rules = c.o.starve ?? STARVE_RULES
+  const wide = m >= rules.widenAfter
+  const cw: Ctx = wide ? { ...c, o: { ...c.o, searchAtNight: true, searchRadius: Math.max(c.o.searchRadius ?? SEARCH_RADIUS, rules.wideRadius) } } : c
+  const r = planFood(cw, st, points, why)
+  if (!isFail(r) || !c.w.starving?.canRelocate || m < rules.relocateAfter) return r
+  const out = clone(st)
+  out.cost += 600
+  out.steps.push({ do: 'relocate', why: `starving at home for ${Math.round(m)} minutes and ${r.fail}` })
+  return out
 }
 
 const STAPLES = ['cooked_beef', 'cooked_porkchop', 'bread', 'cooked_mutton', 'cooked_chicken', 'baked_potato', 'cooked_cod', 'cooked_salmon', 'beef', 'porkchop', 'mutton', 'chicken', 'apple', 'carrot', 'potato']

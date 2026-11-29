@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
 import {
-  knowledgeFrom, planRequirements, goalNamed, goalMet, nextRequirement, craftChain, describeStep, searchKey, PLANKS, LOGS, DEFAULT_GOALS,
+  knowledgeFrom, planRequirements, goalNamed, goalMet, nextRequirement, craftChain, describeStep, searchKey, starveClock, PLANKS, LOGS, DEFAULT_GOALS,
   type Knowledge, type ReqWorld, type ReqStep, type Goal, type Recipe, type Source
 } from '../src/skills/requirePlan.ts'
 
@@ -127,6 +127,57 @@ test('food via animals, via a farm from grass seeds, via fishing', () => {
   const none = plan('food', { inv: {}, can: { search: false } })
   assert.equal(none.ok, false)
   assert.match(none.missing[0]!, /food points/)
+})
+
+test('food from places it knows: a remembered animal spot, ripe crops at its farm or a village; far ones by day only', () => {
+  const at = { x: 300, y: 64, z: 0 }
+  const cows = plan('food', { inv: {}, can: { search: false }, places: [{ kind: 'mob', name: 'cow', dist: 300, at, label: 'the animal spot at 300 0' }], ...day })
+  const hunt = cows.steps.find(s => s.do === 'hunt')
+  assert.ok(cows.ok && hunt && hunt.do === 'hunt' && hunt.at === at && !hunt.search, cows.text)
+  assert.match(cows.text, /go to the animal spot at 300 0 and kill/)
+  // a spot that failed lately is skipped
+  const avoided = plan('food', { inv: {}, can: { search: false }, places: [{ kind: 'mob', name: 'cow', dist: 300, at, label: 'spot' }], avoid: ['place:spot'], ...day })
+  assert.equal(avoided.ok, false, avoided.text)
+  // ripe wheat at its farm: harvest it there and bake, no 25 minutes of growing
+  const farm = plan('food', { inv: {}, can: { search: false }, stations: { crafting_table: true }, places: [{ kind: 'crops', name: 'wheat', dist: 40, at, label: 'farm:1' }], ...day })
+  const harvest = farm.steps.find(s => s.do === 'farm')
+  assert.ok(farm.ok && harvest && harvest.do === 'farm' && harvest.place === 'farm:1', farm.text)
+  assert.ok(farm.cost < 1500, `no growing to wait for: ${farm.cost}`)
+  assert.match(farm.text, /harvest \d+ wheat at farm:1/)
+  // at night a far place is a trip it doesn't take; a near one is fine
+  const far = plan('food', { inv: {}, can: { search: false }, night: true, places: [{ kind: 'mob', name: 'cow', dist: 300, at }] })
+  assert.equal(far.ok, false, far.text)
+  const near = plan('food', { inv: {}, can: { search: false }, night: true, places: [{ kind: 'mob', name: 'cow', dist: 30, at }] })
+  assert.ok(near.ok, near.text)
+})
+
+test('starving at home: the search goes wider and at night, then it starts over when nothing can be planned', () => {
+  const kbW = { inv: {}, mobs: {}, night: true } as ReqWorld
+  // at night no searching: nothing to plan
+  assert.equal(plan('food', kbW).ok, false)
+  // starving 10 minutes: searches anyway, out to 1000 blocks
+  const wide = plan('food', { ...kbW, starving: { minutes: 10, canRelocate: false } })
+  const hunt = wide.steps.find(s => s.do === 'hunt')
+  assert.ok(wide.ok && hunt && hunt.do === 'hunt' && hunt.search && hunt.radius === 1000 && hunt.night, wide.text)
+  // nothing to plan even widened (searching off): after 30 minutes it starts over, if it can
+  const stuck: ReqWorld = { inv: {}, can: { search: false, fish: false, farm: false } }
+  assert.equal(plan('food', { ...stuck, starving: { minutes: 20, canRelocate: true } }).ok, false, 'not yet')
+  const move = plan('food', { ...stuck, starving: { minutes: 31, canRelocate: true } })
+  assert.deepEqual(move.steps.map(s => s.do), ['relocate'], move.text)
+  assert.match(move.text, /start over somewhere with food/)
+  assert.equal(plan('food', { ...stuck, starving: { minutes: 31, canRelocate: false } }).ok, false, 'no start_over to carry it out')
+  // the rules are options
+  const early = planRequirements(goal('food'), { ...stuck, starving: { minutes: 2, canRelocate: true } }, kb, { starve: { widenAfter: 1, relocateAfter: 1, wideRadius: 500 } })
+  assert.deepEqual(early.steps.map(s => s.do), ['relocate'])
+})
+
+test('starving clock: runs while starving at home with no food plan, stops otherwise, keeps the last start-over', () => {
+  const on = { now: 1000, starving: true, atHome: true, planned: false }
+  const a = starveClock({}, on)
+  assert.equal(a.since, 1000)
+  assert.equal(starveClock(a, { ...on, now: 9000 }).since, 1000, 'keeps its start')
+  for (const off of [{ starving: false }, { atHome: false }, { planned: true }]) assert.equal(starveClock({ ...a, relocatedAt: 5 }, { ...on, ...off }).since, undefined)
+  assert.equal(starveClock({ ...a, relocatedAt: 5 }, { ...on, starving: false }).relocatedAt, 5)
 })
 
 // ------------------------------------------------------------------ iron
@@ -314,4 +365,15 @@ test('generated worlds: every plan found works when played out, every refusal sa
   }
   assert.ok(planned >= 20, `planned ${planned}`)
   assert.ok(refused >= 3, `refused ${refused}`)
+})
+
+test('starve settings: every key has a toggle, defaults pass their schemas, per-key fallback', async () => {
+  const { TOGGLES, getPath } = await import('../src/core/toggles.ts')
+  const { starveSettings, STARVE_DEFAULTS } = await import('../src/skills/requirements.ts')
+  assert.deepEqual(TOGGLES.filter(t => t.key.startsWith('starve.')).map(t => t.key.slice(7)).sort(), Object.keys(STARVE_DEFAULTS).sort())
+  for (const t of TOGGLES.filter(t => t.key.startsWith('starve.'))) assert.ok(t.schema.safeParse(getPath(STARVE_DEFAULTS as never, t.key.slice(7))).success, t.key)
+  const x = starveSettings({ widenMinutes: 3, relocateMinutes: -1, wideRadius: 600 })
+  assert.equal(x.widenMinutes, 3)
+  assert.equal(x.relocateMinutes, STARVE_DEFAULTS.relocateMinutes)
+  assert.equal(x.wideRadius, 600)
 })

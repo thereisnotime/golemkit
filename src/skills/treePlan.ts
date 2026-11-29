@@ -1,5 +1,5 @@
 // Where to look for a tree next, the wood ladder (pure, unit tested; woodcutting.ts runs it).
-// Like the food ladder (foodPlan.ts): first trees it remembers, nearest first, then search rings
+// First trees it remembers, nearest first, then search rings
 // that widen (32, 64, 128, 250 by default). The inner rings are a scan of what is loaded around
 // the bot; the outer ones are a scouting trip (a spiral of waypoints) out and back. A ring that
 // came up empty is remembered for a while, so the next run starts one ring further out instead

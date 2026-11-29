@@ -60,7 +60,7 @@ hostile), the chore or search drops out and that behaviour takes over.
 | need | urgency (Minecraft) | serving behaviours | search |
 |---|---|---|---|
 | `safety` | the blackboard's danger, or low health (8 or less) | stay_safe, avoid_mobs, bodyguard, guard_owner | - |
-| `food` | the hunger need (food bar) | keep_fed, farm_setup, farm_loop | - (keep_fed has its own food ladder) |
+| `food` | the hunger need (food bar) | keep_fed, farm_setup, farm_loop | - (keep_fed asks the requirements planner for food) |
 | `gear` | no weapon or pickaxe 0.8, a pickaxe below the target tier 0.5, other tools 0.35, armour 0.3 + 0.075 per missing slot, a bucket 0.35 (0.6 while the blackboard need `bucket` is set), a shield 0.3 | keep_tools_upgraded | iron ore with an open face, else its staircase mine |
 | `supplies` | wood under half of chop_wood_loop's `keep` 0.4 (none 0.6), stored food under `inventoryMemory.lowFood` 0.5, a farm with under 4 seeds 0.3 | chop_wood_loop, deposit_when_full, check_storage, farm_setup | - |
 | `rest` | night: 0.8 away from home, 0.5 at home; dusk: half the tiredness | sleep_at_night, keep_spawn_bed, return_home | - |

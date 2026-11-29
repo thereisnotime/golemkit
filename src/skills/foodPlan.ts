@@ -438,26 +438,7 @@ export function dryWaypoint (center: XZ, w: XZ, wet: (p: XZ) => boolean | null):
   return unknown
 }
 
-// ------------------------------------------------------------------ the keep_fed ladder
-
-/**
- * One thing keep_fed can do next. The ladder (planFood) climbs from what it carries to what it
- * knows, to searching wider and wider, to growing its own food:
- *   inventory: eat, cook, bread
- *   known:     withdraw (chest), harvest (crops in range), farm (its own, ripe or due), spot, hunt
- *   search:    scout (find_food) one ring wider than the last empty one (rings beyond 250 by day only;
- *              rings beyond 48 with poor gear only when food is 8 or less: riskyRing)
- *   trip:      walk to a known farm or village far away, harvest, bake, eat, come back
- *              (before the far rings, and when every ring is empty)
- *   farm:      plant (fill its farm), seeds (break grass), start_farm, breed, forage (stopgap)
- *   critical:  report (tell the owner once, stay safe)
- */
-export type FoodStep =
-  | 'eat' | 'cook' | 'bread' | 'withdraw' | 'harvest' | 'farm' | 'spot' | 'hunt'
-  | 'scout' | 'trip' | 'seeds' | 'start_farm' | 'plant' | 'breed' | 'forage' | 'report'
-  | 'fish' | 'eat_rotten'
-
-export type FoodRung = 'inventory' | 'known' | 'search' | 'trip' | 'farm' | 'critical'
+// ------------------------------------------------------------------ search rings (chop_tree, find_food)
 
 /** One find_food run: how far it went out and whether it found food. */
 export interface SearchRecord {
@@ -467,193 +448,8 @@ export interface SearchRecord {
   found: boolean
 }
 
-/** What keep_fed knows about the bot and its surroundings when choosing the next step. */
-export interface FoodWorld {
-  /** Ready food in the inventory (not raw meat or raw potato). */
-  hasReadyFood: boolean
-  /** Raw foods in the inventory that cooking would improve. */
-  raw: string[]
-  /** Raw foods that are safe to eat uncooked. */
-  safeRaw: boolean
-  /** Can cook now: smelt action, a furnace (nearby, carried or craftable) and fuel. */
-  canCook: boolean
-  /** Wheat for at least one bread, and the craft action. */
-  canBake: boolean
-  /** A known chest with food that the bot may withdraw from. */
-  foodChest: boolean
-  /** Ripe crops in range it may take: its own farm, a village farm (or any, with anyCrops). */
-  ripeCrops: number
-  /** Animals in range it may hunt now: adults above the breeders it keeps per kind. */
-  animals: number
-  /** All huntable adults in range, breeders included (hunted only when starving). */
-  herd?: number
-  /** Health or food critically low: the breeders are no longer spared. */
-  starving?: boolean
-  /** Distance to its own farm when that has ripe crops (or is due a visit), else null. */
-  farmDistance?: number | null
-  /** Distance to the best remembered food spot (animals, village farm), else null. */
-  spotDistance?: number | null
-  /** Night: no long trips unless scoutAtNight. */
-  night?: boolean
-  /** The find_food action is there. */
-  canScout?: boolean
-  /** It has a farm of its own (farm:<n>). */
-  hasFarm?: boolean
-  /** start_farm is there, digging is allowed and it has seeds or grass to get them from. */
-  canStartFarm?: boolean
-  // ---- the ladder's extra inputs (all optional: old callers get the old order)
-  /** Food bar 0..20. */
-  food?: number
-  health?: number
-  /** Plantable seeds carried (wheat seeds, carrots, potatoes, beetroot seeds). */
-  seeds?: number
-  /** Grass close by to break for wheat seeds (and the bot may dig). */
-  grass?: boolean
-  /** Seeds it saw in its own and configured chests near home (gather_seeds takes those first). */
-  chestSeeds?: number
-  /** Empty farmland on its own farm, in range. */
-  farmEmpty?: number
-  /** Crops on its own farm that are planted but not ripe yet. */
-  farmGrowing?: number
-  /** Ripe stopgap food in range: sweet berry bushes, and kelp at the shore when it can smelt it. */
-  forage?: number
-  /** Natural oak / dark oak leaves in reach (apples, about 1 in 200): only tried when critical. */
-  apples?: number
-  /** Work its farm needs that it can do now (plant, re-till, grow, put water back), from planFarmWork. */
-  farmWork?: number
-  /** Seeds it lacks to plant, re-till and grow its farm to the target size (and keep the reserve). */
-  farmSeedsWanted?: number
-  /** A breeding pair and food for them are at hand. */
-  canBreed?: boolean
-  /** Hostiles close by: no far trips now. */
-  danger?: boolean
-  /** Its gear score against mobs (gearScore: armour, shield, weapon, bow, health; 0-100). Unknown: no gear rule. */
-  gear?: number
-  /** Recent find_food runs, newest last. */
-  searches?: readonly SearchRecord[]
-  /** Steps that failed recently, with the time until which they are left alone (epoch ms). */
-  paused?: Partial<Record<FoodStep, number>>
-  /** When it last told the owner it is starving (epoch ms). */
-  lastReportAt?: number
-  /** The best known food place worth a trip (rankFoodPlaces' first), or null. */
-  knownPlace?: { name: string, distance: number } | null
-  /** Rotten flesh carried: eaten only when food is at or below eatRottenAt and nothing better is at hand. */
-  rotten?: number
-  /** Wheat in containers it may take from (with what it carries, 3 make a bread). */
-  chestWheat?: number
-  /** Wheat carried. */
-  carriedWheat?: number
-  /** Distance to a shore spot by open water near home when it has or can get a fishing rod, else null. */
-  fishDistance?: number | null
-  /** Clock for the time-based rules (epoch ms); default Date.now(). */
-  now?: number
-}
-
-export interface FoodStepOptions {
-  chests: boolean
-  harvest: boolean
-  hunt: boolean
-  cook: boolean
-  eatRaw: boolean
-  /** Go and harvest its own farm (default true). */
-  farms?: boolean
-  /** Go back to remembered food spots (default true). */
-  places?: boolean
-  /** Scout beyond the radius (default false here; keep_fed's option defaults to true). */
-  scout?: boolean
-  scoutAtNight?: boolean
-  /** The farm fallback: start, fill and use a farm when there is no proper source (default false here). */
-  startFarm?: boolean
-  /** Beyond this distance a trip counts as far (no far trips at night). */
-  radius?: number
-  /** Search rings, smallest first (default [48, 120, 250, 400, 600]). */
-  rings?: readonly number[]
-  /** Rings wider than this are far: searched by day only, even with scoutAtNight, and a known place comes first (default 250). */
-  farRingsFrom?: number
-  /** Rings wider than this are risky trips: with gear under scoutGear only when food is at or below scoutHungerAt (default 48). */
-  riskyRingsFrom?: number
-  /** Gear score (gearScore) from which risky rings are fine whatever the food (default 40; 0 turns the gear rule off). */
-  scoutGear?: number
-  /** Food at or below this makes risky rings worth it even with poor gear (default 8). */
-  scoutHungerAt?: number
-  /** At or below this food no risky ring is started at all, whatever the gear (default 6). */
-  scoutFoodFloor?: number
-  /** Trips to known food places (default true; without a knownPlace there is nothing to go to anyway). */
-  trips?: boolean
-  /** How long an empty ring is remembered (default 3 hours, RING_MEMORY_MS). */
-  ringMemoryMs?: number
-  /** Seeds to have before starting a farm; fewer, with grass near, means gather first (default 8). */
-  minSeeds?: number
-  /** Tend, grow or start its farm alongside the other sources when food is at least farmAbove (default: with startFarm). */
-  growFarm?: boolean
-  /** Food at or above this is not urgent: farm work may come before searching (default 14). */
-  farmAbove?: number
-  /** Spare this many adults of each kind for breeding (default 0 here; keep_fed's default is 2). */
-  keepAtLeast?: number
-  /** Food at or below this is critical (default 6). */
-  critical?: number
-  /** At most one starving report per this long (default 10 minutes). */
-  reportEveryMs?: number
-  /** Fish at open water near home when it has or can make a rod (default false here; keep_fed's option defaults to true). */
-  fish?: boolean
-  /** Food at or below this with no other food at hand: eat rotten flesh (default 0 here = never; keep_fed's default is 6). */
-  eatRottenAt?: number
-  /** Food at or below `critical`: its farm, remembered spots and known places further than this are skipped for the closest sure food (default: no limit here; keep_fed's default is 96). */
-  starvingRange?: number
-  /** Food at or below this applies starvingRange (default: `critical`; keep_fed's default is 8, since a trip started at 7 turns back at the trip food floor of 6 within seconds). */
-  starvingRangeAt?: number
-}
-
-export interface FoodDecision {
-  step: FoodStep | null
-  rung: FoodRung | null
-  /** Why, for the debug log. */
-  reason: string
-  /** scout: how far out, and the inner radius already covered (rings inside it are skipped). */
-  radius?: number
-  minRadius?: number
-  /** scout: seeds to pick up on the way (breaking grass) so a farm can be started later. */
-  seeds?: number
-  /** hunt/scout: adults of each kind to spare. */
-  keepAtLeast?: number
-  /** forage: also break leaves for apples (critical only). */
-  apples?: boolean
-  /** When no step is left: how long until it is worth trying again. */
-  retryMs: number
-}
-
-export const DEFAULT_RINGS = [48, 120, 250, 400, 600] as const
-/** Rings beyond this are far ones (day only, after known places). */
-export const FAR_RINGS_FROM = 250
-/** How long an empty ring stays empty: animals don't move into a snowy spruce forest within minutes, and every scout costs food. */
+/** How long an empty search ring is remembered. */
 export const RING_MEMORY_MS = 3 * 3600_000
-/** Rings wider than this take the bot far from home: with poor gear only when hungry enough. */
-export const RISKY_RINGS_FROM = 48
-/** Gear score from which a far ring is fine at any food level (stone tools and no armour score about 25; iron armour and a sword about 50; a shield adds 20). */
-export const SCOUT_GEAR = 40
-/** Food at or below this makes a far ring worth it whatever the gear. */
-export const SCOUT_HUNGER_AT = 8
-/** At or below this food a far ring is never started: the walk out and back eats what is left, and at 0 health drains (Pax, 23 Nov 2026: food 12 to 0 in 6 minutes of scouting, then shot at 1 health and drowned). */
-export const SCOUT_FOOD_FLOOR = 6
-/** At most one "can't find food" report per this long. */
-export const REPORT_EVERY_MS = 60 * 60_000
-
-/**
- * Why a search ring is too risky for now, or null: a ring wider than riskyRingsFrom, a gear score
- * under scoutGear and food above scoutHungerAt (not urgent yet), or food at or below scoutFoodFloor
- * whatever the gear (the trip itself would starve it). Unknown gear skips the gear part. Seen live: Pax at food 12 with stone tools and no armour scouted 120 blocks out
- * and died to three skeletons, with crops growing on its farm at home.
- */
-export function riskyRing (ring: number, w: Pick<FoodWorld, 'gear' | 'food' | 'starving'>, o: Pick<FoodStepOptions, 'riskyRingsFrom' | 'scoutGear' | 'scoutHungerAt' | 'scoutFoodFloor'> = {}): string | null {
-  if (ring <= (o.riskyRingsFrom ?? RISKY_RINGS_FROM)) return null
-  const food = w.food ?? 20
-  const floor = o.scoutFoodFloor ?? SCOUT_FOOD_FLOOR
-  if (w.food !== undefined && food <= floor) return `food ${food}/20 is too low to walk ${ring} blocks out and back (the trip would eat the rest)`
-  const wanted = o.scoutGear ?? SCOUT_GEAR
-  if (w.gear === undefined || wanted <= 0 || w.starving) return null
-  if (food <= (o.scoutHungerAt ?? SCOUT_HUNGER_AT) || w.gear >= wanted) return null
-  return `food ${food}/20 is not urgent and gear ${Math.round(w.gear)} is under ${wanted}: not scouting ${ring} blocks out yet`
-}
 
 /**
  * The search ring to try next: the smallest one that no recent empty search covered (an empty
@@ -667,189 +463,9 @@ export function nextRing (searches: readonly SearchRecord[], rings: readonly num
   return ring === undefined ? null : { radius: ring, covered }
 }
 
-/**
- * find_food's atNight for a scout the ladder picked: the profile's scoutAtNight, or night and a ring
- * no wider than riskyRingsFrom (the ladder only picks that for a starving bot). Without it find_food
- * refused with "it is night" and keep_fed asked again every 20 s all night.
- */
-export function scoutAtNightFor (night: boolean, radius: number, o: { scoutAtNight?: boolean, riskyRingsFrom?: number }): boolean {
-  return !!o.scoutAtNight || (night && radius <= (o.riskyRingsFrom ?? RISKY_RINGS_FROM))
-}
-
 /** Adds a search record and drops the ones older than `keepMs` (and all but the last 12). */
 export function recordSearch (searches: readonly SearchRecord[], rec: SearchRecord, keepMs = RING_MEMORY_MS * 3): SearchRecord[] {
   return [...searches.filter(s => rec.at - s.at < keepMs), rec].slice(-12)
-}
-
-/** How long a failed step is left alone before the ladder offers it again. */
-export const STEP_PAUSE_MS: Record<FoodStep, number> = {
-  eat: 60_000,
-  cook: 2 * 60_000,
-  bread: 60_000,
-  withdraw: 10 * 60_000,
-  harvest: 2 * 60_000,
-  farm: 10 * 60_000,
-  spot: 0, // each spot carries its own empty-visit pause (a new sighting must not wait)
-  hunt: 2 * 60_000,
-  scout: 0, // the search records decide
-  trip: 0, // each place carries its own pause (TRIP_PAUSE_MS)
-  seeds: 10 * 60_000,
-  start_farm: 15 * 60_000,
-  plant: 10 * 60_000,
-  breed: 10 * 60_000,
-  forage: 5 * 60_000,
-  report: 0,
-  fish: 10 * 60_000,
-  eat_rotten: 60_000
-}
-
-/** A trip step (scout, spot, trip, farm) refused before leaving ("not ready for a trip: health 1/20") rests this long: the body won't be ready in 20 s (live: refused 26 times in 20 minutes). */
-export const NOT_READY_PAUSE_MS = 3 * 60_000
-
-/** How long a step that failed with `message` is left alone (0 = not paused). */
-export function failPause (step: FoodStep, message: string, o: { grassLeft?: boolean } = {}): number {
-  if (step === 'seeds' && o.grassLeft) return SEEDS_RETRY_MS
-  if (/not ready for a trip/.test(message)) return Math.max(STEP_PAUSE_MS[step], NOT_READY_PAUSE_MS)
-  return STEP_PAUSE_MS[step]
-}
-
-/** How long to wait before the next keep_fed run, by what is left to do. */
-const RETRY = { soon: 20_000, danger: 45_000, night: 2 * 60_000, growing: 3 * 60_000, critical: 2 * 60_000, idle: 5 * 60_000 }
-
-/**
- * The next rung and step towards being fed. `tried` holds steps that already failed this run;
- * `w.paused` holds steps that failed in a recent run. Pure: all of the world comes in through
- * `w`, so the order is unit-tested.
- */
-export function planFood (w: FoodWorld, o: FoodStepOptions, tried: ReadonlySet<FoodStep> = new Set()): FoodDecision {
-  const now = w.now ?? Date.now()
-  const ok = (s: FoodStep) => !tried.has(s) && !((w.paused?.[s] ?? 0) > now)
-  const far = (d: number) => o.radius !== undefined && d > o.radius
-  const dayOrBold = !w.night || !!o.scoutAtNight
-  const critical = (w.food ?? 20) <= (o.critical ?? 6)
-  // starving at night: its own farm, a chest or a spot close to home is worth the dark (starving is certain harm, the dark only likely)
-  const nearRing = o.riskyRingsFrom ?? RISKY_RINGS_FROM
-  // starving: the closest sure food, not a long walk that eats the rest (Pax, 28 Nov 2026: food 6, set off for a village 3500 blocks away)
-  const nearOnly = (w.food ?? 20) <= (o.starvingRangeAt ?? (o.critical ?? 6))
-  const close = (d: number) => !nearOnly || o.starvingRange === undefined || d <= o.starvingRange
-  const mayGo = (d: number) => (!far(d) || dayOrBold || (critical && d <= nearRing * 2)) && (!far(d) || !w.danger) && close(d)
-  const fishNow = !!o.fish && w.fishDistance != null && (dayOrBold || critical) && !w.danger && close(w.fishDistance)
-  const huntable = w.animals > 0 || (!!w.starving && (w.herd ?? 0) > 0)
-  const keep = w.starving ? 0 : (o.keepAtLeast ?? 0)
-  const seeds = w.seeds ?? 0
-  const minSeeds = o.minSeeds ?? 8
-  const fallback = !!o.startFarm
-  // farm work it can do now: planFarmWork's count when known, else bare farmland it has seeds for
-  const work = w.farmWork !== undefined ? w.farmWork : (seeds > 0 ? (w.farmEmpty ?? 0) : 0)
-  const forageNow = (w.forage ?? 0) > 0 || (critical && (w.apples ?? 0) > 0)
-  const d = (step: FoodStep, rung: FoodRung, reason: string, extra: Partial<FoodDecision> = {}): FoodDecision => ({ step, rung, reason, retryMs: RETRY.soon, ...extra })
-
-  // 1. what it carries
-  if (w.hasReadyFood && ok('eat')) return d('eat', 'inventory', 'ready food in the bag')
-  if (o.cook && w.raw.length && w.canCook && ok('cook')) return d('cook', 'inventory', `raw ${w.raw.join(', ')} and a furnace with fuel`)
-  if (w.canBake && ok('bread')) return d('bread', 'inventory', '3+ wheat')
-  if (o.eatRaw && w.safeRaw && ok('eat')) return d('eat', 'inventory', `can't cook, eating raw ${w.raw.join(', ')}`)
-  // starving with nothing else in the bag: rotten flesh feeds (4 points, a short hunger effect) and buys time to get real food
-  if ((w.rotten ?? 0) > 0 && (w.food ?? 20) <= (o.eatRottenAt ?? 0) && ok('eat_rotten')) return d('eat_rotten', 'inventory', `food ${w.food}/20 and nothing better carried: rotten flesh`)
-
-  // 2. sources it knows
-  if (o.chests && w.foodChest && ok('withdraw')) return d('withdraw', 'known', 'food in a known chest')
-  if (o.chests && (w.chestWheat ?? 0) > 0 && !w.canBake && (w.chestWheat ?? 0) + (w.carriedWheat ?? 0) >= 3 && ok('bread')) return d('bread', 'known', `${w.chestWheat} wheat in its chests: taking it to bake bread`)
-  if (o.harvest && w.ripeCrops > 0 && ok('harvest')) return d('harvest', 'known', `${w.ripeCrops} ripe crops in range`)
-  if (o.harvest && o.farms !== false && w.farmDistance != null && mayGo(w.farmDistance) && ok('farm')) return d('farm', 'known', `own farm ${w.farmDistance} blocks away is ripe or due a visit`)
-  // a spot counts only when we are not standing at it already (within 16 blocks the hunt/harvest steps see it)
-  if (o.places !== false && w.spotDistance != null && w.spotDistance > 16 && mayGo(w.spotDistance) && (!huntable || !far(w.spotDistance)) && ok('spot')) {
-    return d('spot', 'known', `remembered food spot ${w.spotDistance} blocks away`)
-  }
-  if (o.hunt && huntable && ok('hunt')) {
-    return d('hunt', 'known', w.animals > 0 ? `${w.animals} animals to spare in range` : `starving, hunting the breeders too (${w.herd})`, { keepAtLeast: keep })
-  }
-  if (fishNow && ok('fish')) return d('fish', 'known', `open water ${Math.round(w.fishDistance!)} blocks away and a rod: fishing`)
-
-  // 2b. not urgent: a farm is long-term food, so tend, grow or start it before a long search
-  const food = w.food ?? 0
-  if (fallback && o.growFarm !== false && food >= (o.farmAbove ?? 14) && !w.starving && dayOrBold && !w.danger) {
-    if (w.hasFarm && work > 0 && ok('plant')) return d('plant', 'farm', `food ${food}/20 is not urgent: tending its farm first (${work} cells to plant, re-till or grow)`)
-    if (!w.hasFarm && w.canStartFarm && seeds >= minSeeds && ok('start_farm')) return d('start_farm', 'farm', `food ${food}/20 is not urgent and it has ${seeds} seeds: starting a farm alongside`)
-  }
-
-  // 3. search, one ring wider than the last empty one. Rings past farRingsFrom are far: by day
-  // only (even with scoutAtNight), and a known farm or village is visited first.
-  const rings = o.rings?.length ? o.rings : DEFAULT_RINGS
-  const farFrom = o.farRingsFrom ?? FAR_RINGS_FROM
-  const ring = nextRing(w.searches ?? [], rings, now, o.ringMemoryMs ?? RING_MEMORY_MS)
-  const farRing = !!ring && ring.radius > farFrom
-  const place = o.trips !== false && w.knownPlace && !w.night && !w.danger && close(w.knownPlace.distance) && ok('trip') ? w.knownPlace : null
-  const trip = () => d('trip', 'trip', `${ring ? `before searching ${ring.radius} blocks out` : 'every ring came up empty'}: known food place ${place!.name} ${Math.round(place!.distance)} blocks away`)
-  let searchBlocked = ''
-  if (!o.scout || !w.canScout) searchBlocked = 'scouting is off'
-  else if ((!dayOrBold && !(critical && ring && ring.radius <= nearRing)) || (farRing && w.night)) searchBlocked = farRing && dayOrBold ? `night: the ${ring!.radius} ring is searched by day only` : 'night or a storm'
-  else if (w.danger) searchBlocked = 'hostiles near'
-  else if (!ring) searchBlocked = `every ring out to ${Math.max(...rings)} came up empty in the last ${Math.round((o.ringMemoryMs ?? RING_MEMORY_MS) / 60_000)} min`
-  else if (!ok('scout')) searchBlocked = 'already scouted this run'
-  const risky = !searchBlocked && ring ? riskyRing(ring.radius, w, o) : null
-  if (risky) searchBlocked = risky
-  if (!searchBlocked && ring) {
-    if (farRing && place) return trip()
-    const pick = fallback && w.seeds !== undefined && seeds < minSeeds ? minSeeds - seeds : 0
-    return d('scout', 'search', ring.covered ? `nothing within ${ring.covered} blocks, widening to ${ring.radius}` : `nothing in range, searching ${ring.radius} blocks out`,
-      { radius: ring.radius, minRadius: ring.covered, keepAtLeast: keep, ...(pick ? { seeds: pick } : {}) })
-  }
-
-  // 4. every ring empty (or the search is blocked): a known farm or village further away is real food
-  if (place && (!ring || farRing)) return trip()
-
-  // 5. no proper source: grow food (and use stopgaps while it grows). A search that just found
-  // food is a source: the next run goes back to it instead of farming.
-  const justFound = (w.searches ?? []).some(s => s.found && now - s.at < 10 * 60_000)
-  const farmWhy = `no proper food source (${searchBlocked})`
-  if (fallback && !(justFound && ring)) {
-    if (critical && forageNow && ok('forage')) return d('forage', 'farm', `food ${w.food}/20, ${(w.forage ?? 0) > 0 ? 'berries or kelp' : 'leaves for apples'} in range while nothing else works`, { apples: (w.apples ?? 0) > 0 })
-    if (w.hasFarm && work > 0 && ok('plant')) return d('plant', 'farm', `${farmWhy}; ${work} cells on its farm to plant, re-till or grow, ${seeds} seeds`)
-    const farmShort = (w.farmEmpty ?? 0) > seeds || (w.farmSeedsWanted ?? 0) > 0
-    if (dayOrBold && (w.grass || (w.chestSeeds ?? 0) > 0) && ok('seeds') && ((w.hasFarm && farmShort) || (!w.hasFarm && w.canStartFarm && w.seeds !== undefined && seeds < minSeeds))) {
-      return d('seeds', 'farm', `${farmWhy}; ${seeds} seeds, breaking grass for more`)
-    }
-    if (!w.hasFarm && w.canStartFarm && dayOrBold && ok('start_farm')) return d('start_farm', 'farm', `${farmWhy}; ${seeds} seeds, starting a farm`)
-    if (w.canBreed && ok('breed')) return d('breed', 'farm', `${farmWhy}; breeding animals for later`)
-    if (forageNow && ok('forage')) return d('forage', 'farm', `${farmWhy}; ${(w.forage ?? 0) > 0 ? 'berries or kelp' : 'apples from leaves'} as a stopgap`, critical && (w.apples ?? 0) > 0 ? { apples: true } : {})
-  }
-
-  // 6. critical, or every ring came up empty, and nothing works: tell the owner (once an hour), stay safe
-  const searchedTo = (w.searches ?? []).filter(s => !s.found && now - s.at < (o.ringMemoryMs ?? RING_MEMORY_MS)).reduce((m, s) => Math.max(m, s.radius), 0)
-  // (not when a farm was just started or is growing: that is food on its way)
-  const nothingFound = !ring && !tried.has('start_farm') && !(w.hasFarm && (w.farmGrowing ?? 0) > 0)
-  if ((critical || nothingFound) && ok('report') && now - (w.lastReportAt ?? 0) >= (o.reportEveryMs ?? REPORT_EVERY_MS)) {
-    return d('report', 'critical', `food ${w.food ?? '?'}/20, nothing left to try: ${searchBlocked}`, { retryMs: RETRY.critical, ...(searchedTo ? { radius: searchedTo } : {}) })
-  }
-
-  // nothing now: when to look again
-  let retryMs = RETRY.idle
-  let why = searchBlocked ? `nothing to do (${searchBlocked})` : 'nothing to do'
-  if (ring && dayOrBold && !(farRing && w.night) && !w.danger && o.scout && w.canScout && !risky) retryMs = RETRY.soon // a wider ring is still open
-  else if (w.night && (!o.scoutAtNight || farRing || !!w.knownPlace)) { retryMs = RETRY.night; why += ', waiting for day' }
-  else if (w.danger) { retryMs = RETRY.danger; why += ', waiting for the mobs to go' }
-  else if (w.hasFarm && (w.farmGrowing ?? 0) > 0) { retryMs = RETRY.growing; why += `, ${w.farmGrowing} crops growing` }
-  else if (risky) retryMs = RETRY.growing // food drops slowly: look again in a few minutes
-  else if (critical) retryMs = RETRY.critical
-  return { step: null, rung: null, reason: why, retryMs }
-}
-
-/**
- * What keep_fed tells its owner when it can't find food: how far it looked and what would help,
- * once an hour at most (Pax looped scouting a snowy spruce forest with no animals, no seeds and the
- * only village 3000 blocks away).
- */
-export function foodReportText (s: { food: number, searchedTo?: number, seeds: number, hasFarm: boolean, reason: string }): string {
-  const where = s.searchedTo ? `nothing to eat within ${s.searchedTo} blocks of home` : "can't find anything to eat"
-  const want = ['food', s.hasFarm && s.seeds < 4 ? 'seeds for my farm' : !s.hasFarm ? 'seeds to start a farm' : '', 'or a pair of animals to breed'].filter(Boolean).join(', ')
-  const reason = s.reason.replace(/^food \d+\/20, nothing left to try: /, '')
-  return `I'm ${s.food <= 6 ? 'starving' : 'hungry'} (food ${s.food}/20) and ${where} (${reason}). Staying safe near home; ${want} would help.`
-}
-
-/** The next step only (planFood's step). */
-export function nextFoodStep (w: FoodWorld, o: FoodStepOptions, tried: ReadonlySet<FoodStep> = new Set()): FoodStep | null {
-  return planFood(w, o, tried).step
 }
 
 // ------------------------------------------------------------------ danger
@@ -869,7 +485,7 @@ export function crossesDanger (from: XZ, to: XZ, inZone: (p: XZ) => boolean, ste
 }
 
 /**
- * keep_fed's danger signal, the same ones stay_safe acts on: shooters calling for cover
+ * keep_fed's danger signal (no chores in danger), the same ones stay_safe acts on: shooters calling for cover
  * (stay_safe's `ranged`), being surrounded (3+ hostiles within 6), hostiles close while
  * badly hurt, or standing in a remembered danger zone.
  */
@@ -919,7 +535,7 @@ export interface ChoreOptions {
   startFarm: boolean
   breed: boolean
   minSeeds: number
-  /** Below this food it is keep_fed's ladder, not a chore (default 14). */
+  /** Below this food it is keep_fed getting food, not a chore (default 14). */
   farmAbove: number
   /** Only walk to the farm from this close (default 128). */
   tendRange: number
@@ -952,7 +568,7 @@ export function chorePause (chore: FoodChore, ok: boolean, o: { grassLeft?: bool
  * Food work to do between meals, or null: tend and grow its farm when there is work it can do,
  * break grass when the farm is small and short of seeds, start a farm once it has the seeds
  * (even while animals are around: a farm is long-term food), breed animals near home. Never
- * at night, in danger or while hungry (the ladder's turn).
+ * at night, in danger or while hungry (keep_fed then gets food).
  */
 export function farmChore (w: ChoreWorld, o: ChoreOptions): { chore: FoodChore, reason: string } | null {
   const now = w.now ?? Date.now()
@@ -1017,74 +633,5 @@ export function seedStopReason (p: SeedProgress, l: SeedLimits): string | null {
   if (!p.grassLeft) return 'no more grass I may break in range'
   if (p.broken >= l.maxBroken) return `broke ${p.broken} grass, my limit for ${p.want} seeds`
   if (p.failsInRow >= l.maxFailsInRow) return `couldn't reach ${p.failsInRow} grass blocks in a row`
-  return null
-}
-
-// ------------------------------------------------------------------ known food places
-
-/** Where a known food place came from: the profile, its own farms, a found:* place, a food:* place or spot. */
-export type FoodPlaceSource = 'config' | 'farm' | 'crops' | 'village' | 'animals'
-
-export interface FoodPlace {
-  name: string
-  x: number
-  y?: number
-  z: number
-  dim?: string
-  source: FoodPlaceSource
-  /** Crops grown there, when known (wheat, carrots, potatoes). */
-  crops?: string[]
-}
-
-/** How much a source is trusted: the effective distance is the real one divided by this. */
-export const PLACE_WEIGHT: Record<FoodPlaceSource, number> = { config: 1.5, farm: 1.5, crops: 1.2, village: 1, animals: 0.6 }
-/** Pause after a trip: empty or unreachable, and after a good harvest (crops take a while to grow back). */
-export const TRIP_PAUSE_MS = { empty: 45 * 60_000, ok: 20 * 60_000 }
-
-export interface FoodPlaceRules {
-  /** Places this close are what the harvest/hunt steps see already (default 48). */
-  minDistance?: number
-  /** Further than this is no trip (default 4000). */
-  maxDistance?: number
-  dim?: string
-  /** Per-place pause (name -> until, epoch ms). */
-  paused?: Record<string, number>
-  now?: number
-  /** True when a place lies in a remembered danger zone. */
-  inDanger? (p: XZ): boolean
-}
-
-/**
- * Known food places worth a trip, best first: same dimension, not paused, not in a danger zone,
- * between minDistance and maxDistance away. Places within 48 blocks of each other are one (the
- * more trusted one stays). Order: distance divided by the source's weight, so a configured
- * village or its own farm wins over a found field of about the same distance.
- */
-export function rankFoodPlaces (places: readonly FoodPlace[], from: XZ, r: FoodPlaceRules = {}): (FoodPlace & { distance: number })[] {
-  const now = r.now ?? Date.now()
-  const min = r.minDistance ?? 48
-  const max = r.maxDistance ?? 4000
-  const ok = places
-    .filter(p => !r.dim || !p.dim || p.dim === r.dim)
-    .filter(p => !((r.paused?.[p.name] ?? 0) > now))
-    .filter(p => !r.inDanger?.(p))
-    .map(p => ({ ...p, distance: Math.hypot(p.x - from.x, p.z - from.z) }))
-    .filter(p => p.distance >= min && p.distance <= max)
-    .sort((a, b) => a.distance / PLACE_WEIGHT[a.source] - b.distance / PLACE_WEIGHT[b.source])
-  const out: (FoodPlace & { distance: number })[] = []
-  for (const p of ok) {
-    const twin = out.find(q => Math.hypot(q.x - p.x, q.z - p.z) <= 48)
-    if (!twin) out.push(p)
-    else if (!twin.crops && p.crops) twin.crops = p.crops
-  }
-  return out
-}
-
-/** Which named places are food places: found:<crop>, found:village, food:village_farm, food:animals. */
-export function placeSource (name: string): FoodPlaceSource | null {
-  if (/^found:(wheat|carrots?|potato(es)?|beetroots?|wheat_seeds|beetroot_seeds)$/.test(name)) return 'crops'
-  if (name === 'found:village' || name === 'food:village_farm') return name === 'food:village_farm' ? 'crops' : 'village'
-  if (name === 'food:animals' || name === 'found:animals') return 'animals'
-  if (/^farm:/.test(name)) return 'farm'
   return null
 }

@@ -7,8 +7,7 @@ import { parseProfile } from '../src/core/profile.ts'
 import { NpcController, type Behavior } from '../src/brains/npc/index.ts'
 import {
   BehaviorRegistry, ArmedStore, BehaviorRuntime, defaultBehaviorRegistry, validateBehaviorConfig, mergeConfigs,
-  nextFoodStep, isHungry, keepFed, behaviorActions, missingCapability, defineBehavior, z,
-  type FoodWorld, type FoodStepOptions
+  isHungry, keepFed, behaviorActions, missingCapability, defineBehavior, z
 } from './behaviors-helpers.ts'
 import { attachRuntime } from '../src/brains/behaviors/actions.ts'
 import { huntRefusal } from '../src/skills/combat.ts'
@@ -177,22 +176,6 @@ test('hunt filter: only plain adult passive animals', () => {
 
 // ------------------------------------------------------------------ keep_fed decisions
 
-const allOn: FoodStepOptions = { chests: true, harvest: true, hunt: true, cook: true, eatRaw: true }
-const empty: FoodWorld = { hasReadyFood: false, raw: [], safeRaw: false, canCook: false, canBake: false, foodChest: false, ripeCrops: 0, animals: 0 }
-
-test('keep_fed order: eat, cook, bake, raw, chest, crops, hunt', () => {
-  assert.equal(nextFoodStep({ ...empty, hasReadyFood: true, animals: 3 }, allOn), 'eat')
-  assert.equal(nextFoodStep({ ...empty, raw: ['beef'], safeRaw: true, canCook: true }, allOn), 'cook')
-  assert.equal(nextFoodStep({ ...empty, raw: ['beef'], safeRaw: true, canCook: true }, allOn, new Set(['cook'])), 'eat', 'cooking failed: eat it raw')
-  assert.equal(nextFoodStep({ ...empty, raw: ['chicken'], safeRaw: false }, allOn), null, 'never raw chicken')
-  assert.equal(nextFoodStep({ ...empty, canBake: true }, allOn), 'bread')
-  assert.equal(nextFoodStep({ ...empty, foodChest: true, ripeCrops: 5, animals: 2 }, allOn), 'withdraw')
-  assert.equal(nextFoodStep({ ...empty, foodChest: true, ripeCrops: 5, animals: 2 }, { ...allOn, chests: false }), 'harvest')
-  assert.equal(nextFoodStep({ ...empty, ripeCrops: 5, animals: 2 }, allOn, new Set(['harvest'])), 'hunt')
-  assert.equal(nextFoodStep({ ...empty, animals: 2 }, { ...allOn, hunt: false }), null)
-  assert.equal(nextFoodStep(empty, allOn), null)
-})
-
 test('keep_fed triggers on hunger, or on low health when too hungry to heal', () => {
   const o = { below: 14, healBelow: 14 }
   assert.equal(isHungry(20, 20, o), false)
@@ -215,7 +198,10 @@ function foodWorld () {
     health: 6,
     entity: { position: pos },
     registry: mcData,
-    inventory: { items: () => inv, emptySlotCount: () => 30 },
+    time: { timeOfDay: 1000 },
+    game: { dimension: 'overworld' },
+    blockAt: () => null,
+    inventory: { items: () => inv, emptySlotCount: () => 30, slots: [] },
     entities: {
       10: { id: 10, name: 'cow', type: 'animal', metadata: [], position: { x: 5, y: 64, z: 5, distanceTo: () => 7 } },
       11: { id: 11, name: 'villager', type: 'passive', metadata: [], position: { x: 3, y: 64, z: 3, distanceTo: () => 4 } }
@@ -228,6 +214,10 @@ function foodWorld () {
   const said: string[] = []
   const agent: any = {
     owners: ['Robin'],
+    settings: {},
+    canDig: true,
+    storage: memStore(),
+    log: createLogger('t'),
     getAction: (n: string) => actions.includes(n) ? { name: n } : undefined,
     protectedAreas: { isProtected: () => false },
     say: (t: string) => said.push(t),
@@ -237,6 +227,7 @@ function foodWorld () {
     calls.push({ name, params })
     if (name === 'hunt') { delete bot.entities[10]; add('beef', 2); add('oak_log', 0); return ok('hunted 1 cow') }
     if (name === 'craft' && params.item === 'furnace') { take('cobblestone', 8); add('furnace', 1); return ok('crafted furnace') }
+    if (name === 'craft' && params.item === 'oak_planks') { take('oak_log', params.count / 4); add('oak_planks', params.count); return ok('crafted planks') }
     if (name === 'smelt') { take(params.item, params.count); add(`cooked_${params.item}`, params.count); return ok('smelted') }
     if (name === 'eat') {
       const f = inv.find(i => i.name.startsWith('cooked_') || i.name === 'beef')
@@ -248,10 +239,11 @@ function foodWorld () {
   return { bot, agent, calls, act, add, said }
 }
 
-test('keep_fed run: hunts, crafts a furnace, cooks and eats until fed', async () => {
+test('keep_fed run: the requirements planner hunts, then crafts a furnace and cooks, then it eats until fed', async () => {
   const w = foodWorld()
   w.add('cobblestone', 8)
   w.add('oak_log', 4)
+  w.add('crafting_table', 1)
   const o = defaultBehaviorRegistry().validate('keep_fed', {})
   assert.ok(o.ok)
   const b = keepFed.create!(o.options as any, { agent: w.agent })
@@ -260,7 +252,7 @@ test('keep_fed run: hunts, crafts a furnace, cooks and eats until fed', async ()
   const signal = new AbortController().signal
   const r = await b.run({ agent: w.agent, bot: w.bot, bb, log: createLogger('t'), now: 0, current: 'keep_fed', signal, act: w.act, wait: async () => {} } as any)
   assert.deepEqual(w.calls.map(c => c.name), ['hunt', 'craft', 'smelt', 'eat', 'eat'])
-  assert.equal(w.calls[0]!.params.radius, 32)
+  assert.equal(w.calls[0]!.params.keepAtLeast, 2, 'breeders spared')
   assert.ok(r && typeof r === 'object' && r.ok, JSON.stringify(r))
   assert.ok(w.bot.food >= 18)
 })

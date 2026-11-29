@@ -771,8 +771,8 @@ requirements driver still read it.
   shooter there clears its zone. `find_target` skips scouting waypoints inside a zone or whose
   straight path crosses one, and `chop_tree` (and so `chop_wood_loop` and `gather_materials`)
   skips trees in or past one. `dangerMemory(agent).isInDanger(pos)`, `avoid(points)` and
-  `crosses(a, b)` are there for any job; `find_food`, `keep_fed` (search rings and trips to known
-  food places) and `hunt` (reaching an animal) skip spots in a zone or past one too. The pure
+  `crosses(a, b)` are there for any job; `find_food`, the requirements planner (remembered
+  food spots in a zone are left out) and `hunt` (reaching an animal) skip spots in a zone or past one too. The pure
   `isInDanger`, `avoidZones` and `crossesDanger` take a zone list and a time. Zones are kept in
   memory per agent, not saved, so they are gone after a restart.
 - **Eating**: only out of every shooter's sight with nothing in flight at it (`canEatUnderFire`),

@@ -337,7 +337,7 @@ and sweeps again. The result says how many logs reached the inventory and, if an
 ### The wood ladder
 
 `chop_tree` alone looks `radius` blocks around the bot (32 by default). With `rings` (the
-`chop_wood_loop` default is 32, 64, 128, 250) it works like the food ladder: trees it remembers
+`chop_wood_loop` default is 32, 64, 128, 250) trees it remembers
 first, nearest first, then the smallest ring no recent empty search covered. Rings up to 64 are
 a scan of what is loaded around the bot; wider rings are a scouting trip, a spiral of waypoints
 out to the ring that looks for a natural tree at every stop, and the bot walks back to where it
@@ -402,10 +402,9 @@ surface grass only (within 12 blocks above or below the bot, nothing solid over 
 once led Pax 75 blocks down into a lush cave),
 `forage` picks sweet berries, cuts kelp (smelted into dried kelp) and, when desperate, breaks
 leaves for apples, `tend_farm` keeps a farm planted and grows it towards 9x9 with seeds beyond a
-small reserve. The whole food ladder (search rings of 48, 120, 250, 400 and 600 blocks, rings
-past 48 only with good enough gear or real hunger, trips to known food places, a pantry chest,
-then a farm near home, with farm work between meals) is in
-[behaviours](/guide/behaviors#food-keep-fed-the-food-ladder-and-farm-setup).
+small reserve. How keep_fed picks among them (the requirements planner's food goal: chests,
+crops, animal spots, hunting, fishing, a search, a farm, with farm work between meals) is in
+[behaviours](/guide/behaviors#food-keep-fed-and-farm-setup).
 
 ## Speed
 

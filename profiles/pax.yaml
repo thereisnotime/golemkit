@@ -92,11 +92,11 @@ settings:
 # Behaviours that run on their own between LLM turns (docs/guide/behaviors.md). Pax or ${MC_OWNER:-Robin}
 # can arm more at runtime (behavior_arm / !behavior_arm follow_owner); those changes persist.
 behaviors:
-  keep_fed:                   # food ladder: eat/cook what it has, known sources, search 48 -> 120 -> 250 blocks,
-                              # then a trip to a known farm (foodPlaces), then 400 -> 600 by day,
-                              # then a farm near home (seeds picked up on the way); tells ${MC_OWNER:-Robin} when starving
+  keep_fed:                   # eat/cook what it has; else food from the requirements planner (chests, bread, farm:1 and village
+                              # crops, remembered animal spots, hunting, fishing, a search out to 250 blocks, a farm);
+                              # starving at home a while: searches wider (settings.starve); tells ${MC_OWNER:-Robin} when starving
                               # between meals: replant, re-till and grow farm:1 towards 9x9, breed near home
-    { below: 14, healBelow: 14, radius: 64, scout: true, rings: [48, 120, 250, 400, 600], keepBreeders: true, keepAtLeast: 2, startFarm: true, minSeeds: 8,
+    { below: 14, healBelow: 14, scout: true, searchRadius: 250, startFarm: true, minSeeds: 8,
       growFarm: true, farmSize: 9, seedReserve: 4, seedRange: 96, seedMinutes: 4,
       foodPlaces: [
         { name: village, x: -2770, z: 1090, crops: [wheat, carrots, potatoes] }    # the village farms, ~3500 blocks west

@@ -164,12 +164,13 @@ way. `stash.keep` lists items it keeps on it. It scores `stash.score` (44).
 
 ## Starving at a poor home
 
-keep_fed doesn't start long searches at food 6 or less, so at a home with nothing to eat nearby
-it used to sit there starving. Once food has been at or below `starve.food` (2) at home (within
-`starve.homeRadius`, 64) for `starve.widenMinutes` (8) with nothing left on the food ladder, it
-widens the hunt: the food floor and gear rule for far rings are lifted, so is the starving range,
-and `starve.extraRings` (800, 1000) are added to its rings. After `starve.relocateMinutes` (30) it
-starts over (`start_over`, run by the start_over behaviour), packing the best things first, unless
+At a home with nothing to eat nearby a bot used to sit there starving. The [requirements
+planner](./requirements) handles it as part of the food goal: keep_fed keeps a clock (storage key
+`requirements.starve`) of how long food has been at or below `starve.food` (2) at home (within
+`starve.homeRadius`, 64) with no food plan, and the snapshot hands it to the planner. From
+`starve.widenMinutes` (8) its food searches go out to `starve.wideRadius` (1000 blocks) and at
+night too. From `starve.relocateMinutes` (30), when even that plans nothing, the plan is a
+`relocate` step: it starts over (`start_over`, run by the start_over behaviour), packing the best things first, unless
 crops are growing on its farm. One starvation start-over per `starve.relocateCooldownHours` (24);
 `starve.relocate: false` keeps it to widening.
 

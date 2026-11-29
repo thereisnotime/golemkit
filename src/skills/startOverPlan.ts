@@ -854,8 +854,9 @@ export function abandonedState (get: (key: string) => unknown, origin: Pos & { d
   list('foodSpots')
   list('spawnBed.own')
   list('search.ownChests')
-  const ladder = obj(get('foodLadder'))
-  if (Object.keys(ladder).length) set.foodLadder = { ...ladder, searches: [] }
+  // the starving clock starts again at the new home (the last start-over is kept for its cooldown)
+  const starve = obj(get('requirements.starve'))
+  if (Object.keys(starve).length) set['requirements.starve'] = starve.relocatedAt !== undefined ? { relocatedAt: starve.relocatedAt } : {}
   return { set, del }
 }
 
