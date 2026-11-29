@@ -1,0 +1,12 @@
+## Why
+The first scenario passes on the new category planners (movement, safety, needs) left known failures: a flooded sealed shaft the local planner gave up on after 6 nodes, a goto that sat wedged in a cliff face for 150 s without failing, a bot killed in its own half dug shelter when a reflex interrupted it, a walled yard it tried to run in, needs plans that scouted for sheep with the trees they needed in sight and spent the bed's planks on a pickaxe. Gap jumps, ladders, bridging and pillaring were never exercised, powder snow proved nothing, and the bot had to join the NeoForge test server as a vanilla client because of an "impossible command tree".
+
+## What Changes
+- NeoForge platform: the command argument types NeoForge sends (neoforge:enum, neoforge:modid, ids from the synced command_argument_type registry) are added to the protocol before the play state's parser is built, and a command tree that still can't be read is dropped instead of ending the connection. Scenarios join the test server as a NeoForge client.
+- Movement: goto hands a walk that gets no block closer for 30 s to the local planner. The local planner pillars in water, counts standing on a placed block in dominance, counts a dig's time where it digs, treats standing on the bottom in water as on the ground, and costs drowning as damage within the health margin instead of forbidding it; a `breath` goal lets the air action use it when airPlan has nothing better than a slow dig.
+- Safety: the reflexes leave stay_safe's running pick alone while the planner still picks it; the snapshot has `runRoom` and running with less than 16 blocks of room costs the hits of mobs that catch up.
+- Needs: within a plan what is in sight is gathered before a search; across goals a later goal with a step at hand goes before a goal whose next step is a search; goals planned on their own reserve what the goals before them will use; keep_spawn_bed leaves a search to meet_needs.
+- Scenarios: movement generators gap_jump, bridge_gap, pillar_up, ladder; powder_snow dropped; flooded sealed shafts come with a kit that makes them possible; bed_needed hands out enough planks; a new baseline for pax.
+
+## Impact
+- src/adapters/minecraft-java/platforms/neoforge/commandTree.ts (new), helpers.ts, brains/reflexes.ts, behaviors/bed.ts; src/skills/localPlan.ts, localMove.ts, air.ts, safetyPlan.ts, safety.ts, requirePlan.ts, requirements.ts; scripts/scenarios (config, generators, baseline); docs.
