@@ -51,13 +51,14 @@ const shaft: Generator = {
     const build = [...resetGround(area), ...fill({ x1: c.x, y1: floorY + 1, z1: c.z, x2: c.x, y2: G, z2: c.z }, 'air')]
     if (variant.startsWith('flooded')) build.push(...fill({ x1: c.x, y1: floorY + 1, z1: c.z, x2: c.x, y2: G - 1, z2: c.z }, 'water'))
     if (variant.endsWith('sealed')) build.push(setblock({ x: c.x, y: G, z: c.z }, lid))
-    // flooded and sealed: blocks to stand on while digging the lid, the lid's tool, or both (a
-    // pickaxe alone digs stairs up through the stone, so tool-only is for stone lids)
+    // flooded and sealed: blocks to stand on while digging the lid, the lid's tool, or both
     const inventory: string[] = []
     // a dry shaft deeper than 8 is stairs through stone: 7.5 s a block by hand is past the time limit, a wooden pickaxe makes it 1.1 s
     if ((variant === 'open' || variant === 'sealed') && depth > 8) inventory.push('wooden_pickaxe')
     if (variant === 'flooded_sealed') {
-      const kit = LID_TOOL[lid] === 'stone_pickaxe' ? rng.pick(['blocks', 'tool', 'both'] as const) : rng.pick(['blocks', 'both'] as const)
+      // by hand under water only a dirt lid is quick enough even standing (0.75 s x 5); a stone lid
+      // can be left to a pickaxe alone (stairs up through the wall), planks need both
+      const kit = lid === 'dirt' ? rng.pick(['blocks', 'both'] as const) : LID_TOOL[lid] === 'stone_pickaxe' ? rng.pick(['tool', 'both'] as const) : 'both'
       if (kit !== 'tool') inventory.push(`${rng.pick(['dirt', 'cobblestone'])} ${depth + 2}`)
       if (kit !== 'blocks') inventory.push(LID_TOOL[lid]!)
     }
