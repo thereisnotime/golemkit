@@ -111,7 +111,7 @@ stuck time (seconds spent within 1.5 blocks for 15 s or more while the goal was 
 | kind | varies |
 |---|---|
 | `tree_top` | species (oak, birch, spruce, jungle, acacia, dark oak), 5 to 14 tall, canopy 1 to 3, 0 to 3 more trees; walk 10 to 18 blocks |
-| `shaft` | 1x1, 6 to 20 deep; open, sealed (dirt, stone, cobblestone, planks lid), flooded, flooded and sealed (6 to 14 deep, with blocks to raise the floor and/or the lid's tool: bare hands can't get through a lid under water on one breath) |
+| `shaft` | 1x1, 6 to 20 deep; open, sealed (dirt, stone, cobblestone, planks lid; a wooden pickaxe past 8 deep: stairs through stone by hand don't fit in the time limit), flooded, flooded and sealed (6 to 14 deep, with blocks to raise the floor and/or the lid's tool: bare hands can't get through a lid under water on one breath) |
 | `ice_island` | frozen lake 13 to 21 each way, 0 to 8 holes; walk to the far shore |
 | `pit_water_lid` | 3x3 pit 3 to 5 deep, dirt lid with a 5x5 to 9x9 pool on it |
 | `protected_zone` | told (in its protected-area memory; a dig there fails the scenario) or server (the world spawn moved there: real spawn protection refuses digs and placements); walled at 5 to 9 with a gap or steps over |

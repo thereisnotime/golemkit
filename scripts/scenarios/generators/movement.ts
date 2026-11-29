@@ -41,7 +41,7 @@ const LID_TOOL: Record<string, string> = { dirt: 'wooden_shovel', stone: 'stone_
 const shaft: Generator = {
   kind: 'shaft',
   category: 'movement',
-  description: 'at the bottom of a 1x1 shaft 6 to 20 deep, open, sealed with a lid (dirt, stone, cobblestone, planks), flooded, or flooded and sealed (6 to 14 deep, with blocks to raise the floor and/or the lid\'s tool, since bare hands under water can\'t get through a lid on one breath); walk to a surface point 8 to 14 away',
+  description: 'at the bottom of a 1x1 shaft 6 to 20 deep, open, sealed with a lid (dirt, stone, cobblestone, planks; a wooden pickaxe past 8 deep), flooded, or flooded and sealed (6 to 14 deep, with blocks to raise the floor and/or the lid\'s tool, since bare hands under water can\'t get through a lid on one breath); walk to a surface point 8 to 14 away',
   make (rng, c, seed) {
     const variant = rng.pick(['open', 'sealed', 'flooded', 'flooded_sealed'] as const)
     const depth = variant === 'flooded_sealed' ? rng.int(6, 14) : rng.int(6, 20)
@@ -54,6 +54,8 @@ const shaft: Generator = {
     // flooded and sealed: blocks to stand on while digging the lid, the lid's tool, or both (a
     // pickaxe alone digs stairs up through the stone, so tool-only is for stone lids)
     const inventory: string[] = []
+    // a dry shaft deeper than 8 is stairs through stone: 7.5 s a block by hand is past the time limit, a wooden pickaxe makes it 1.1 s
+    if ((variant === 'open' || variant === 'sealed') && depth > 8) inventory.push('wooden_pickaxe')
     if (variant === 'flooded_sealed') {
       const kit = LID_TOOL[lid] === 'stone_pickaxe' ? rng.pick(['blocks', 'tool', 'both'] as const) : rng.pick(['blocks', 'both'] as const)
       if (kit !== 'tool') inventory.push(`${rng.pick(['dirt', 'cobblestone'])} ${depth + 2}`)
