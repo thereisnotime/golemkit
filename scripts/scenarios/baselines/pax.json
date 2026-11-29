@@ -1,0 +1,135 @@
+{
+  "version": 1,
+  "createdAt": "2026-11-29T20:49:07.839Z",
+  "bot": "pax",
+  "seed": 1,
+  "runs": 4,
+  "commit": "c4818e4",
+  "categories": {
+    "movement": {
+      "category": "movement",
+      "runs": 8,
+      "passed": 8,
+      "passRate": 1,
+      "meanTimeS": 10.2,
+      "meanDamage": 1.3,
+      "deaths": 0,
+      "meanStuckS": 0,
+      "errors": 0,
+      "failedKinds": {}
+    },
+    "safety": {
+      "category": "safety",
+      "runs": 7,
+      "passed": 6,
+      "passRate": 0.857,
+      "meanTimeS": 123.3,
+      "meanDamage": 3.4,
+      "deaths": 1,
+      "meanStuckS": 10.7,
+      "errors": 0,
+      "failedKinds": {
+        "low_hp_mobs": 1
+      }
+    },
+    "needs": {
+      "category": "needs",
+      "runs": 4,
+      "passed": 1,
+      "passRate": 0.25,
+      "meanTimeS": 52.1,
+      "meanDamage": 9.3,
+      "deaths": 1,
+      "meanStuckS": 52.3,
+      "errors": 0,
+      "failedKinds": {
+        "bed_needed": 1,
+        "wood_behind_drop": 1,
+        "tools_from_scratch": 1
+      }
+    }
+  },
+  "results": [
+    {
+      "id": "movement/ice_island#542162433",
+      "passed": true
+    },
+    {
+      "id": "movement/tree_top#525384814",
+      "passed": true
+    },
+    {
+      "id": "movement/ledge_drop#508607195",
+      "passed": true
+    },
+    {
+      "id": "movement/protected_zone#491829576",
+      "passed": true
+    },
+    {
+      "id": "movement/powder_snow#609272909",
+      "passed": true
+    },
+    {
+      "id": "movement/pit_water_lid#592495290",
+      "passed": true
+    },
+    {
+      "id": "movement/cliff_water#575717671",
+      "passed": true
+    },
+    {
+      "id": "movement/shaft#558940052",
+      "passed": true
+    },
+    {
+      "id": "safety/mob_group#3801634578",
+      "passed": true
+    },
+    {
+      "id": "safety/respawn_far#3818412197",
+      "passed": true
+    },
+    {
+      "id": "safety/drowned_water#3768079340",
+      "passed": true
+    },
+    {
+      "id": "safety/creeper_busy#3784856959",
+      "passed": true
+    },
+    {
+      "id": "safety/night_open#3734524102",
+      "passed": true
+    },
+    {
+      "id": "safety/low_hp_mobs#3751301721",
+      "passed": false
+    },
+    {
+      "id": "safety/skeleton_open#3700968864",
+      "passed": true
+    },
+    {
+      "id": "needs/bed_needed#2325662385",
+      "passed": false
+    },
+    {
+      "id": "needs/wood_behind_drop#2308884766",
+      "passed": false
+    },
+    {
+      "id": "needs/tools_from_scratch#2292107147",
+      "passed": false
+    },
+    {
+      "id": "needs/food_animals#2275329528",
+      "passed": true
+    }
+  ],
+  "runsBy": {
+    "movement": 8,
+    "safety": 7,
+    "needs": 4
+  }
+}
