@@ -1,7 +1,9 @@
 // The `autonomy` action: owners ask what autonomy is doing, pause and resume it, or start a run
-// now. Never offered to an LLM brain (noTool), like `reload`. docs/guide/autonomy.md
+// now. Never offered to an LLM brain (noTool), like `reload`; the brain has its own narrow
+// request_fix tool (src/llm/autonomy.ts). docs/guide/autonomy.md
 import { z } from 'zod'
 import { defineAction, fail, ok } from '../action.ts'
+import { runNotice } from './plan.ts'
 
 export const autonomyAction = defineAction({
   name: 'autonomy',
@@ -25,7 +27,7 @@ export const autonomyAction = defineAction({
         const r = a.runNow(note)
         if (!r.ok) return fail(r.message)
         const who = caller.kind === 'player' ? caller.name : null
-        if (who) void r.done?.then(rec => agent.whisper(who, `autonomy run ${rec.id}: ${rec.outcome}, ${rec.detail.slice(0, 180)}`))
+        if (who) void r.done?.then(rec => agent.whisper(who, runNotice(rec)))
         return ok(r.message)
       }
     }

@@ -24,6 +24,11 @@ export const AUTONOMY_DEFAULTS = {
   push: false,
   /** Fixes that belong in golemkit: open a PR there from a branch with `gh` (never pushes golemkit's main). */
   frameworkPrs: false,
+  /**
+   * The LLM brain knows about autonomy (a short system prompt section and a status line on owner
+   * chat turns) and offers owners the request_fix tool. Off: the brain doesn't mention it.
+   */
+  llmRequests: true,
   /** The instance branch runs start from and push to. */
   branch: 'main',
   remote: 'origin',
@@ -85,6 +90,7 @@ export const AutonomySettingsSchema = z.object({
   git: z.boolean(),
   push: z.boolean(),
   frameworkPrs: z.boolean(),
+  llmRequests: z.boolean(),
   branch: z.string().regex(/^[\w./-]+$/),
   remote: z.string().regex(/^[\w.-]+$/),
   frameworkRepo: z.string().regex(/^$|^[\w.-]+\/[\w.-]+$/),

@@ -198,6 +198,7 @@ can't change their own.
 | `autonomy.git` | on/off | commit a change that passed the check (default off: left uncommitted in the run worktree) |
 | `autonomy.push` | on/off | push that commit to the instance branch after pull --rebase (default off) |
 | `autonomy.frameworkPrs` | on/off | open a golemkit PR from a branch for fixes that belong in the framework (default off: a proposal file only) |
+| `autonomy.llmRequests` | on/off | the LLM brain knows about autonomy and offers owners the request_fix tool, which queues a fix run on what they describe (default on) |
 | `autonomy.checkIntervalS` | 30–86400 | seconds between two looks at the journal and status (default 300) |
 | `autonomy.minGapMinutes` | 0–10080 | minutes between the end of one run and the next (default 30) |
 | `autonomy.cooldownMinutes` | 0–100000 | the same problem is worked on at most this often, minutes (default 360) |

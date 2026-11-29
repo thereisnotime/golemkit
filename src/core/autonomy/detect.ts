@@ -88,6 +88,10 @@ function failureLine (e: JournalEvent): string {
   return `${clock(e.ts)} ${d.name} failed (${d.caller ?? '?'}): ${String(d.message ?? '').slice(0, 160)}${at(e.pos)}`
 }
 
+function sampleLine (x: StatusSample): string {
+  return `${clock(x.at)} ${x.state}${x.trying ? `, trying ${x.trying}` : ''}${x.blocker ? `, blocked: ${x.blocker.slice(0, 160)}` : ''}${x.pos ? ` at ${Math.round(x.pos.x)} ${Math.round(x.pos.y)} ${Math.round(x.pos.z)}` : ''}`
+}
+
 /** The most events within any `windowMs` (sorted by ts), with that window's events. */
 function densest (events: JournalEvent[], windowMs: number): JournalEvent[] {
   let best: JournalEvent[] = []
@@ -208,7 +212,6 @@ export function detectProblems (input: DetectInput): Problem[] {
 
   // status: stuck, one spot, idle with a blocker
   const samples = input.samples.filter(x => x.at <= now).sort((a, b) => a.at - b.at)
-  const sampleLine = (x: StatusSample) => `${clock(x.at)} ${x.state}${x.trying ? `, trying ${x.trying}` : ''}${x.blocker ? `, blocked: ${x.blocker.slice(0, 160)}` : ''}${x.pos ? ` at ${Math.round(x.pos.x)} ${Math.round(x.pos.y)} ${Math.round(x.pos.z)}` : ''}`
   const evidenceOf = (run: StatusSample[]) => [run[0]!, ...run.slice(1, -1).filter((_, i, a) => i % Math.max(1, Math.floor(a.length / 4)) === 0), run.at(-1)!].map(sampleLine)
   const stuck = trailing(samples, x => x.connected && x.state === 'stuck')
   let stuckBlocker: string | null = null
@@ -255,8 +258,28 @@ export function detectProblems (input: DetectInput): Problem[] {
   return out.sort((a, b) => b.severity - a.severity)
 }
 
-/** A problem the owner names with `autonomy run <note>`. */
-export function manualProblem (note: string): Problem {
+/**
+ * A problem the owner names (`autonomy run <note>`, or the LLM brain's request_fix). The
+ * fingerprint comes from the note alone; `evidence` (what happened lately) goes into the brief.
+ */
+export function manualProblem (note: string, evidence: string[] = []): Problem {
   const text = note.replace(/\s+/g, ' ').trim().slice(0, 300)
-  return { kind: 'manual', fingerprint: `manual:${normalize(text)}`, title: `asked by an owner: ${text}`, severity: SEVERITY.manual, evidence: [] }
+  return { kind: 'manual', fingerprint: `manual:${normalize(text)}`, title: `asked by an owner: ${text}`, severity: SEVERITY.manual, evidence: evidence.slice(0, 30) }
+}
+
+/**
+ * Recent evidence for a problem an owner names: deaths and failures from the journal and the
+ * status samples of the last `minutes` before `now`, newest last, at most `max` lines. Pure.
+ */
+export function recentEvidence (input: { now: number, events: JournalEvent[], samples: StatusSample[], minutes: number, max?: number }): string[] {
+  const since = input.now - input.minutes * MIN
+  const max = input.max ?? 16
+  const journal = input.events.filter(e => e.ts >= since && e.ts <= input.now && (e.type === 'death' || isFailure(e)))
+    .sort((a, b) => a.ts - b.ts).map(e => e.type === 'death' ? deathLine(e) : failureLine(e))
+  const samples = input.samples.filter(x => x.at >= since && x.at <= input.now).sort((a, b) => a.at - b.at)
+  // status: the state changes only, the last one always
+  const status = samples.filter((x, i) => i === samples.length - 1 || i === 0 || sampleLine(x).slice(12) !== sampleLine(samples[i - 1]!).slice(12)).map(x => `status ${sampleLine(x)}`)
+  const half = Math.ceil(max / 2)
+  const st = status.slice(-Math.max(max - Math.min(journal.length, half), half))
+  return [...journal.slice(-(max - Math.min(st.length, max - Math.min(journal.length, half)))), ...st].slice(-max)
 }

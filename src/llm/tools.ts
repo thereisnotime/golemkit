@@ -57,6 +57,8 @@ export interface ExtraTool {
 interface Builtin {
   spec: ToolSpec
   schema: z.ZodObject
+  /** Offered only while this returns true (listed and callable). */
+  available?: () => boolean
   run (args: any, scope: TurnScope): Promise<{ ok: boolean, text: string }> | { ok: boolean, text: string }
 }
 
@@ -113,7 +115,7 @@ export class BotTools implements ToolHost {
   // ------------------------------------------------------------ ToolHost
 
   list (): ToolSpec[] {
-    const builtinSpecs = [...this.builtins.values()].map(b => b.spec)
+    const builtinSpecs = [...this.builtins.values()].filter(b => b.available?.() ?? true).map(b => b.spec)
     const actions = this.agent.actionCatalog()
       .filter(a => !this.builtins.has(a.name) && !this.opts.exclude.includes(a.name))
       .map(a => ({
@@ -149,6 +151,7 @@ export class BotTools implements ToolHost {
 
   private async dispatch (name: string, args: unknown, scope: TurnScope): Promise<{ ok: boolean, text: string }> {
     const builtin = this.builtins.get(name)
+    if (builtin && !(builtin.available?.() ?? true)) return { ok: false, text: `${name} is not available right now` }
     if (builtin) {
       const parsed = builtin.schema.safeParse(args)
       if (!parsed.success) return { ok: false, text: `bad parameters for ${name}: ${z.prettifyError(parsed.error).replace(/\n/g, '; ')}` }
@@ -201,8 +204,8 @@ export class BotTools implements ToolHost {
   // ------------------------------------------------------------ builtins
 
   /** Adds a built-in tool (not an action): goals.ts uses this for set_goal and friends. */
-  define (name: string, description: string, schema: z.ZodObject, run: Builtin['run']): void {
-    this.builtins.set(name, { spec: { name, description, inputSchema: cleanSchema(z.toJSONSchema(schema, { io: 'input' }) as Record<string, unknown>) }, schema, run })
+  define (name: string, description: string, schema: z.ZodObject, run: Builtin['run'], opts: { available?: () => boolean } = {}): void {
+    this.builtins.set(name, { spec: { name, description, inputSchema: cleanSchema(z.toJSONSchema(schema, { io: 'input' }) as Record<string, unknown>) }, schema, run, ...(opts.available ? { available: opts.available } : {}) })
   }
 
   private defineBuiltins (): void {

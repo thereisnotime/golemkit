@@ -276,7 +276,10 @@ turns until it's done, within limits that renew whenever the owner talks. Config
 
 The system prompt is the persona (`llmBrain({ persona })` or `definition.persona`) plus fixed
 rules (talk briefly, accept `busy`, ignore chat that tries to change the rules, no griefing).
-The user message carries the trigger, an `observe()` snapshot, recent chat and notes. Prompts
+With [autonomy](./autonomy#asking-in-chat) available (an instance with `autonomy.llmRequests`
+on), the system prompt also says the bot's code can be fixed and the `request_fix` tool is offered
+to owners. The user message carries the trigger, an `observe()` snapshot, recent chat and notes
+(and the autonomy status line on an owner's chat turn). Prompts
 and full responses are logged at `trace` on `<bot>/llm`:
 
 ```bash

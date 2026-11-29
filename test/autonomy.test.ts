@@ -8,7 +8,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import {
-  AUTONOMY_DEFAULTS, autonomySettings, detectProblems, manualProblem, normalize, planRun, buildBrief, cleanCommitMessage, scrubSecrets,
+  AUTONOMY_DEFAULTS, autonomySettings, detectProblems, manualProblem, recentEvidence, normalize, planRun, planRequest, runNotice, statusLine, buildBrief, cleanCommitMessage, scrubSecrets,
   STANDING_RULES, runOnce, defaultExec, fillCommand, parseCost, AutonomySupervisor,
   type AutonomySettings, type Problem, type RunRecord, type StatusSample, type Exec
 } from '../src/core/autonomy/index.ts'
@@ -132,6 +132,49 @@ test('plan: an owner\'s run skips caps and cooldowns but not a running one', () 
   const d = planRun({ now: NOW, enabled: false, paused: true, running: false, problems: [P('manual', 'm1', 100)], runs, settings: S(), manual: true })
   assert.ok(d.start)
   assert.equal(planRun({ now: NOW, enabled: true, paused: false, running: true, problems: [P('manual', 'm1')], runs, settings: S(), manual: true }).start, false)
+})
+
+test('plan request (request_fix): past the daily caps and the off switch, not past a pause, a running run or the gap unless forced', () => {
+  const capped = [1, 2, 3, 4, 5].map(i => R('x', 60 * i + 40))
+  const base = { now: NOW, paused: false, running: false, runs: capped, settings: S() }
+  assert.equal(planRequest(base).state, 'start', 'five runs today, cap 4: an owner request still goes')
+  assert.equal(planRequest({ ...base, settings: S({ enabled: false, maxCostUsdPerDay: 1 }), runs: [R('x', 100, { costUsd: 9 })] }).state, 'start')
+  const paused = planRequest({ ...base, paused: true, force: true })
+  assert.equal(paused.state, 'paused', 'force does not undo a pause')
+  const running = planRequest({ ...base, running: true, runningTitle: 'stuck: no planks', force: true })
+  assert.ok(running.state === 'wait' && /run going now \(stuck: no planks\)/.test(running.reason), 'one run at a time, forced or not')
+  const gap = planRequest({ ...base, runs: [R('x', 15)] })
+  assert.ok(gap.state === 'wait' && /25 more min \(autonomy.minGapMinutes 30\)/.test(gap.reason) && gap.until === NOW + 25 * MIN)
+  assert.equal(planRequest({ ...base, runs: [R('x', 15)], force: true }).state, 'start', 'an owner forcing skips the gap')
+})
+
+test('run notice: commit, PR, or why it failed', () => {
+  const r = R('manual:x', 10, { id: 'run1', title: 'asked by an owner: stop retrying bunkers on ice', outcome: 'pushed', commit: '0123456789abcdef' })
+  assert.equal(runNotice(r), 'fix run run1 on "stop retrying bunkers on ice": pushed commit 0123456789, I pick it up with the next reload')
+  assert.match(runNotice({ ...r, outcome: 'committed' }), /committed 0123456789 \(not pushed/)
+  assert.match(runNotice({ ...r, outcome: 'no_change', commit: undefined, framework: { pr: 'https://github.com/o/g/pull/4', detail: '' } }), /no change: .*; golemkit PR https:\/\/github.com\/o\/g\/pull\/4/)
+  assert.match(runNotice({ ...r, outcome: 'check_failed', commit: undefined, detail: 'tests failed: night-shelter-plan' }), /failed \(check failed\): tests failed: night-shelter-plan/)
+})
+
+test('status line: on/off, runs against the caps, running, queued, last run', () => {
+  const line = statusLine({ now: NOW, settings: S({ enabled: true, git: true, push: true }), runs: [R('x', 200, { outcome: 'pushed', commit: 'abc1234def', title: 'stuck: no planks' })], paused: false, runningTitle: null, queued: 0 })
+  assert.match(line, /automatic runs on; publishing: commit and push/)
+  assert.match(line, /last 24 h: 1\/4 runs, 10\/120 agent min \(owner requests may go past these\)/)
+  assert.match(line, /last run 3 h ago: pushed abc1234def, stuck: no planks/)
+  const busy = statusLine({ now: NOW, settings: S(), runs: [], paused: true, runningTitle: 'asked by an owner: x', queued: 2 })
+  assert.match(busy, /off, PAUSED by an owner; publishing: left uncommitted/)
+  assert.match(busy, /running now: asked by an owner: x; 2 owner requests queued; no runs yet/)
+})
+
+test('recent evidence: deaths, failures and status changes of the last minutes', () => {
+  const ev = recentEvidence({ now: NOW, minutes: 60, events: [fail(90), fail(20, 'bunker', 'no block to seal a shelter with'), death(5, 'drowning')], samples: [sample(30, 'working'), sample(20, 'working'), sample(10, 'stuck', { blocker: 'no sealing block' })] })
+  assert.ok(!ev.some(l => /No path/.test(l)), 'older than the window')
+  assert.ok(ev.some(l => /bunker failed .*no block to seal/.test(l)))
+  assert.ok(ev.some(l => /died: drowning/.test(l)))
+  assert.equal(ev.filter(l => l.startsWith('status')).length, 2, 'repeated states collapse')
+  const m = manualProblem('stop retrying bunkers on ice', ev)
+  assert.equal(m.fingerprint, 'manual:stop retrying bunkers on ice', 'fingerprint from the note only')
+  assert.ok(m.evidence.length === ev.length)
 })
 
 // ------------------------------------------------------------------ brief and commit message
@@ -331,5 +374,77 @@ test('autonomy action: owners only, never an LLM tool, explains when there is no
   assert.match(await call({ cmd: 'run' }, { kind: 'brain', name: 'llm' }), /only owners/)
   assert.match(await call({ cmd: 'status' }, { kind: 'player', name: 'Stranger' }), /only owners/)
   assert.match(await call({}, { kind: 'player', name: 'Owner' }), /needs an instance/)
+  await agent.stop()
+})
+
+test('supervisor request_fix: starts, queues behind a run and the gap, force, paused, duplicates, cap bypass', async () => {
+  const dataDir = join(tmp, 'req')
+  const agent = new Agent(variant, { host: 'x.invalid', port: 1, auth: 'offline', version: '1.21.1' }, { username: 'Req', owners: ['Owner'], dataDir, settings: { autonomy: { enabled: false, maxRunsPerDay: 1, minGapMinutes: 30 } } })
+  let now = NOW
+  const started: string[] = []
+  const finish: ((r: RunRecord) => void)[] = []
+  const sup = new AutonomySupervisor({
+    agent, instance: { name: 'req', dir: tmp }, golemkitRoot: '/g', now: () => now, tickMs: 3_600_000,
+    log: { info () {}, warn () {}, debug () {}, error () {}, trace () {}, child () { return this } } as any,
+    run: (c) => { started.push(c.problem.fingerprint); return new Promise<RunRecord>(resolve => finish.push(resolve)).then(r => ({ ...r, id: c.id, fingerprint: c.problem.fingerprint, title: c.problem.title, startedAt: now - MIN, endedAt: now })) }
+  })
+  const done = (outcome: RunRecord['outcome'] = 'pushed') => finish.shift()!({ id: '', startedAt: 0, endedAt: 0, fingerprint: '', kind: 'manual', title: '', manual: true, outcome, detail: 'ok', durationMs: MIN, commit: 'abc' })
+  const flush = () => new Promise(r => setTimeout(r, 5))
+
+  // autonomy.enabled off and the daily cap already used: an owner request still starts
+  ;(sup as any).runs.push(R('old', 300))
+  const a = sup.requestFix('stop retrying bunkers on the ice', { who: 'Owner', evidence: ['(chat) Owner: fix your code'] })
+  assert.equal(a.state, 'started')
+  assert.deepEqual(started, ['manual:stop retrying bunkers on the ice'])
+  assert.match(sup.llmStatus(), /running now: asked by an owner: stop retrying bunkers/)
+
+  // the same request again: no second run, no second notice for the same owner
+  const again = sup.requestFix('stop retrying  bunkers on the ice', { who: 'Owner' })
+  assert.equal(again.state, 'started')
+  assert.equal(again.done, undefined)
+
+  // another one waits for the running run
+  const b = sup.requestFix('walk to land before digging in at night', { who: 'Owner' })
+  assert.equal(b.state, 'queued')
+  assert.match(b.message, /run going now/)
+  assert.equal(sup.queued, 1)
+  done()
+  const recA = await a.done!
+  assert.equal(recA.outcome, 'pushed')
+  await flush()
+  assert.equal(started.length, 1, 'the gap applies to a queued request')
+  await sup.tick()
+  assert.equal(started.length, 1)
+  now += 31 * MIN
+  await sup.tick()
+  assert.equal(started.length, 2, 'starts by itself once the gap is over')
+  assert.equal(sup.queued, 0)
+  done('check_failed')
+  const recB = await b.done!
+  assert.equal(recB.outcome, 'check_failed')
+  await flush()
+
+  // force skips the gap
+  const c = sup.requestFix('third thing to fix right away', { who: 'Owner', force: true })
+  assert.equal(c.state, 'started')
+  done()
+  await c.done
+  await flush()
+
+  // paused: nothing queued, and it says so
+  sup.pause()
+  const d = sup.requestFix('fourth thing while paused', { who: 'Owner', force: true })
+  assert.equal(d.state, 'paused')
+  assert.match(d.message, /paused/)
+  assert.equal(sup.queued, 0)
+  sup.resume()
+
+  // a full queue refuses
+  sup.requestFix('one in the gap', { who: 'Owner' })
+  sup.requestFix('two in the gap', { who: 'Owner' })
+  sup.requestFix('three in the gap', { who: 'Owner' })
+  assert.equal(sup.requestFix('four in the gap', { who: 'Owner' }).state, 'refused')
+  assert.equal(sup.requestFix('', { who: 'Owner' }).state, 'refused')
+  sup.stop()
   await agent.stop()
 })

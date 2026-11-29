@@ -90,3 +90,81 @@ export function planRun (input: PlanInput): PlanDecision {
   }
   return { start: false, reason: `nothing new to work on: ${held.join(', ')}` }
 }
+
+// ------------------------------------------------------------------ owner requests (LLM brain)
+
+export interface RequestInput {
+  now: number
+  paused: boolean
+  running: boolean
+  /** Title of the run that is going, if any. */
+  runningTitle?: string | null
+  runs: RunRecord[]
+  settings: AutonomySettings
+  /** The owner said to start now: skips the gap between runs (never a pause or a running run). */
+  force?: boolean
+}
+
+export type RequestDecision =
+  | { state: 'start', why: string }
+  | { state: 'wait', reason: string, /** When the gap ends (ms), if that is what it waits for. */ until?: number }
+  | { state: 'paused', reason: string }
+
+/**
+ * An owner asked for a fix through the LLM brain (request_fix): start now, wait in the queue, or
+ * not at all while autonomy is paused. Past the daily caps (runs, minutes, cost), the cooldowns,
+ * the attempt cap and autonomy.enabled, like `!autonomy cmd=run`; not past a pause, a running
+ * run or, unless `force`, autonomy.minGapMinutes. Pure.
+ */
+export function planRequest (input: RequestInput): RequestDecision {
+  const { now, settings: s, runs } = input
+  if (input.paused) return { state: 'paused', reason: 'autonomy is paused by an owner (!autonomy cmd=resume)' }
+  if (input.running) return { state: 'wait', reason: `the run going now${input.runningTitle ? ` (${input.runningTitle.slice(0, 80)})` : ''} has to finish first` }
+  if (!input.force) {
+    const lastEnd = Math.max(0, ...runs.map(r => r.endedAt))
+    const until = lastEnd + s.minGapMinutes * MIN
+    if (lastEnd && now < until) return { state: 'wait', reason: `the gap between runs: ${Math.ceil((until - now) / MIN)} more min (autonomy.minGapMinutes ${s.minGapMinutes})`, until }
+  }
+  return { state: 'start', why: input.force ? 'asked by an owner, forced' : 'asked by an owner' }
+}
+
+/** One line for the owner when a run ends: the commit, the PR, or why it failed. Pure. */
+export function runNotice (rec: RunRecord): string {
+  const sha = rec.commit ? rec.commit.slice(0, 10) : null
+  const pr = rec.pr ?? rec.framework?.pr
+  const what = rec.title.replace(/^asked by an owner: /, '').slice(0, 70)
+  let result: string
+  switch (rec.outcome) {
+    case 'pushed': result = `pushed commit ${sha ?? '?'}, I pick it up with the next reload`; break
+    case 'committed': result = `committed ${sha ?? '?'} (not pushed: autonomy.push is off)`; break
+    case 'uncommitted': result = 'changed code that passed the check, left uncommitted (autonomy.git is off)'; break
+    case 'no_change': result = `no change: ${rec.detail.slice(0, 120)}`; break
+    default: result = `failed (${rec.outcome.replace(/_/g, ' ')}): ${rec.detail.slice(0, 140)}`
+  }
+  return `fix run ${rec.id} on "${what}": ${result}${pr ? `; golemkit PR ${pr}` : ''}`
+}
+
+export interface StatusLineInput {
+  now: number
+  settings: AutonomySettings
+  runs: RunRecord[]
+  paused: boolean
+  runningTitle: string | null
+  /** Owner requests waiting for their turn. */
+  queued: number
+}
+
+/** A compact status line for the LLM brain: on/off, today's runs against the caps, what is going, the last run. Pure. */
+export function statusLine (input: StatusLineInput): string {
+  const { now, settings: s } = input
+  const u = usage(input.runs, now)
+  const last = input.runs.at(-1)
+  const ago = (t: number) => { const m = Math.round((now - t) / MIN); return m < 90 ? `${m} min ago` : `${Math.round(m / 60)} h ago` }
+  return [
+    `automatic runs ${s.enabled ? 'on' : 'off'}${input.paused ? ', PAUSED by an owner' : ''}; publishing: ${s.push ? 'commit and push' : s.git ? 'commit only' : 'left uncommitted'}${s.frameworkPrs ? ', golemkit PRs' : ''}`,
+    `last 24 h: ${u.runs}/${s.maxRunsPerDay} runs, ${u.minutes}/${s.dailyMinutes} agent min${s.maxCostUsdPerDay > 0 ? `, $${u.costUsd}/${s.maxCostUsdPerDay}` : ''} (owner requests may go past these)`,
+    input.runningTitle ? `running now: ${input.runningTitle.slice(0, 100)}` : null,
+    input.queued ? `${input.queued} owner request${input.queued > 1 ? 's' : ''} queued` : null,
+    last ? `last run ${ago(last.endedAt)}: ${last.outcome}${last.commit ? ` ${last.commit.slice(0, 10)}` : ''}, ${last.title.slice(0, 80)}` : 'no runs yet'
+  ].filter(Boolean).join('; ')
+}

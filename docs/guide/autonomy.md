@@ -111,6 +111,32 @@ result and time, commit, PR, agent minutes, cost), with `brief.md`, `agent.log`,
 Owners only, never offered to an LLM brain (like `reload`). The owner who starts a run hears how it
 ended.
 
+## Asking in chat
+
+With an [LLM brain](./llm-brain) and `autonomy.llmRequests` on (the default), the brain knows its
+code can be fixed: its system prompt has a short section on autonomy (so it never answers "I can't
+change my own code"), and on an owner's chat turn the message carries a status line (automatic runs
+on or off, paused, runs and agent minutes in the last 24 h against the caps, what is running, how
+many requests wait, the last run). An owner can then just say "fix your code, this should not
+happen" and the brain calls its one autonomy tool, `request_fix` (`src/llm/autonomy.ts`):
+
+- Only for an owner talking to the bot in that turn (`agent.isOwner` on the speaker, like the
+  `!` commands); goal, event and tick turns can't use it. It can't pause, resume or change
+  anything; `autonomy` stays a noTool owner command and the commands stay profile-only.
+- The problem is a `manual` one: the model's description of what went wrong, fingerprinted from
+  that text, with recent chat and action lines from the brain plus the journal's deaths and
+  failures and the status changes of the last hour as evidence.
+- `planRequest` (`plan.ts`, pure) decides: past the daily caps (runs, minutes, cost), cooldowns,
+  the attempt cap and `autonomy.enabled`, like `!autonomy cmd=run`; not past a pause (nothing is
+  queued), a running run, or `minGapMinutes` unless the owner explicitly said to start now
+  (`force`). What can't start now waits in a queue of at most 3 and starts by itself; the same
+  request twice doesn't start two runs.
+- The tool answers what happened (started, queued and what it waits for, paused) and the owner is
+  whispered the result when the run ends: the commit, the golemkit PR, or why it failed
+  (`runNotice`).
+
+Queued requests live in memory: a process restart drops them (the owner can ask again).
+
 ## Safety
 
 - Commands are profile-only: `agentCommand`, `check`, `rules`, `branch`, `remote` and
@@ -137,6 +163,7 @@ ended.
 | `agentCommand` | `claude -p --permission-mode acceptEdits --output-format json --no-session-persistence` | the coding agent (profile only) |
 | `check` | golemkit's instance check | the gate (profile only) |
 | `git`, `push`, `frameworkPrs` | false | commit, push to `branch`, golemkit PRs |
+| `llmRequests` | true | the LLM brain knows about autonomy and offers owners `request_fix` ([asking in chat](#asking-in-chat)) |
 | `branch`, `remote` | `main`, `origin` | where runs start from and push to (profile only) |
 | `frameworkRepo` | golemkit's origin | `owner/repo` for `gh pr create --repo` (profile only) |
 | `rules` | [] | extra standing rules (profile only) |

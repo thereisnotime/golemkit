@@ -9,8 +9,8 @@ import type { Agent } from '../agent.ts'
 import type { JournalEvent } from '../journal/types.ts'
 import { dayKey } from '../journal/time.ts'
 import { createLogger, type Logger } from '../log.ts'
-import { detectProblems, manualProblem, type AutonomyCommit, type CrashRecord, type Problem, type StatusSample } from './detect.ts'
-import { planRun, usage, type PlanDecision, type RunRecord } from './plan.ts'
+import { detectProblems, manualProblem, recentEvidence, type AutonomyCommit, type CrashRecord, type Problem, type StatusSample } from './detect.ts'
+import { planRequest, planRun, statusLine, usage, type PlanDecision, type RunRecord } from './plan.ts'
 import { runOnce, type Exec } from './runner.ts'
 import { autonomySettings, type AutonomySettings } from './settings.ts'
 
@@ -29,6 +29,20 @@ export interface SupervisorOptions {
 
 const PAUSE_KEY = 'autonomy.paused'
 const MAX_SAMPLES = 1500
+
+/** An owner's request_fix waiting for its turn (one run at a time, the gap between runs). */
+interface OwnerRequest { problem: Problem, who: string, force: boolean, at: number, done: Promise<RunRecord>, settle: (p: Promise<RunRecord>) => void }
+
+/** What request_fix did: started a run, queued it, or nothing (paused, a full queue). */
+export interface FixRequestResult {
+  state: 'started' | 'queued' | 'paused' | 'refused'
+  message: string
+  /** Resolves when the run ends (started or queued). */
+  done?: Promise<RunRecord>
+}
+
+/** Owner requests that may wait at once. */
+const MAX_QUEUED = 3
 
 /** The process marker: written on start, beat every tick, marked clean on exit. A start that finds an unclean one records a crash. */
 interface ProcessMarker { pid: number, startedAt: number, beatAt: number, clean: boolean, code?: number | null, error?: string }
@@ -49,6 +63,10 @@ export class AutonomySupervisor {
   private crashes: CrashRecord[] = []
   private nextLook = 0
   private current: Promise<RunRecord> | null = null
+  private currentFingerprint: string | null = null
+  /** The owner a running request_fix run reports to. */
+  private currentWho: string | null = null
+  private requests: OwnerRequest[] = []
   private currentTitle: string | null = null
   lastDecision: PlanDecision | null = null
   lastProblems: Problem[] = []
@@ -161,10 +179,11 @@ export class AutonomySupervisor {
 
   async tick (): Promise<void> {
     this.sample()
+    this.drainRequests()
     if (this.now() < this.nextLook) return
     const s = this.settings
     this.nextLook = this.now() + s.checkIntervalS * 1000
-    if (!s.enabled || this.paused || this.running) return
+    if (!s.enabled || this.paused || this.running || this.requests.length) return
     try {
       const decision = planRun({ now: this.now(), enabled: s.enabled, paused: this.paused, running: this.running, problems: this.detect(), runs: this.runs, settings: s })
       if (decision.start || decision.reason !== this.lastReason()) this.log.debug(`autonomy: ${decision.start ? `start on ${decision.problem.fingerprint} (${decision.why})` : decision.reason}`)
@@ -186,6 +205,7 @@ export class AutonomySupervisor {
     const id = `${t.toISOString().slice(0, 19).replace(/[-:]/g, '').replace('T', '-')}-${problem.kind.replace(/_/g, '')}`
     this.log.info(`autonomy run ${id} starting${manual ? ' (asked by an owner)' : ''}: ${problem.title}`)
     this.currentTitle = problem.title
+    this.currentFingerprint = problem.fingerprint
     const p = this.runFn({ id, problem, manual, settings: this.settings, instance: this.instance, golemkitRoot: this.root, autonomyDir: this.dir, ...(this.exec ? { exec: this.exec } : {}), now: this.now, log: this.log })
       .catch((e: Error): RunRecord => ({ id, startedAt: this.now(), endedAt: this.now(), fingerprint: problem.fingerprint, kind: problem.kind, title: problem.title, manual, outcome: 'error', detail: e.message, durationMs: 0 }))
       .then(rec => {
@@ -193,6 +213,9 @@ export class AutonomySupervisor {
         try { appendFileSync(join(this.dir, 'runs.jsonl'), JSON.stringify(rec) + '\n') } catch {}
         this.current = null
         this.currentTitle = null
+        this.currentFingerprint = null
+        this.currentWho = null
+        this.drainRequests()
         return rec
       })
     this.current = p
@@ -205,6 +228,77 @@ export class AutonomySupervisor {
     const d = planRun({ now: this.now(), enabled: true, paused: false, running: this.running, problems, runs: this.runs, settings: this.settings, manual: true })
     if (!d.start) return { ok: false, message: d.reason }
     return { ok: true, message: `started a run on: ${d.problem.title}`, done: this.begin(d.problem, true) }
+  }
+
+  /**
+   * An owner's request_fix from the LLM brain: a run on what they describe, with `evidence` (what
+   * happened lately, from the brain) plus the journal and status of the last hour. Past the daily
+   * caps and autonomy.enabled; not past a pause or a running run, nor the gap between runs unless
+   * `force` (planRequest). What can't start now waits in a small queue.
+   */
+  requestFix (note: string, opts: { who: string, force?: boolean, evidence?: string[] }): FixRequestResult {
+    const text = note.replace(/\s+/g, ' ').trim()
+    if (!text) return { state: 'refused', message: 'say what should be fixed' }
+    const problem = manualProblem(text, [...(opts.evidence ?? []).slice(-14), ...this.recentEvidence(60)])
+    const force = !!opts.force
+    // the same request again: no second run, and a second notice only for another owner
+    if (this.currentFingerprint === problem.fingerprint && this.current) {
+      return { state: 'started', message: `already working on that: ${this.currentTitle}`, ...(this.currentWho !== opts.who ? { done: this.current } : {}) }
+    }
+    const queued = this.requests.find(r => r.problem.fingerprint === problem.fingerprint)
+    if (queued) {
+      if (force) queued.force = true
+      return { state: 'queued', message: `already queued: waiting for ${this.waitReason(queued.force)}`, ...(queued.who !== opts.who ? { done: queued.done } : {}) }
+    }
+    const d = planRequest({ now: this.now(), paused: this.paused, running: this.running, runningTitle: this.currentTitle, runs: this.runs, settings: this.settings, force })
+    if (d.state === 'paused') return { state: 'paused', message: `not started: ${d.reason}` }
+    if (d.state === 'start' && !this.requests.length) {
+      this.log.info(`autonomy: ${opts.who} asked for a fix (${d.why})`)
+      const done = this.begin(problem, true)
+      this.currentWho = opts.who
+      return { state: 'started', message: `started a fix run on: ${text.slice(0, 120)}`, done }
+    }
+    if (this.requests.length >= MAX_QUEUED) return { state: 'refused', message: `not queued: ${this.requests.length} owner requests are already waiting` }
+    let settle!: (p: Promise<RunRecord>) => void
+    const done = new Promise<RunRecord>(resolve => { settle = p => { void p.then(resolve) } })
+    this.requests.push({ problem, who: opts.who, force, at: this.now(), done, settle })
+    this.log.info(`autonomy: ${opts.who} asked for a fix, queued (${d.state === 'wait' ? d.reason : 'behind other requests'})`)
+    const ahead = this.requests.length - 1
+    return { state: 'queued', message: `queued${ahead ? ` behind ${ahead} other request${ahead > 1 ? 's' : ''}` : ''}: waiting for ${d.state === 'wait' ? d.reason : 'the requests before it'}`, done }
+  }
+
+  /** Starts the oldest queued owner request when planRequest allows it. */
+  private drainRequests (): void {
+    const next = this.requests[0]
+    if (!next || this.running) return
+    const d = planRequest({ now: this.now(), paused: this.paused, running: this.running, runningTitle: this.currentTitle, runs: this.runs, settings: this.settings, force: next.force })
+    if (d.state !== 'start') return
+    this.requests.shift()
+    this.log.info(`autonomy: starting ${next.who}'s queued fix request (${d.why})`)
+    next.settle(this.begin(next.problem, true))
+    this.currentWho = next.who
+  }
+
+  private waitReason (force: boolean): string {
+    const d = planRequest({ now: this.now(), paused: this.paused, running: this.running, runningTitle: this.currentTitle, runs: this.runs, settings: this.settings, force })
+    return d.state === 'start' ? 'its turn, within a minute' : d.reason
+  }
+
+  /** Deaths, failures and status changes of the last `minutes`, for a problem an owner names. */
+  recentEvidence (minutes: number): string[] {
+    try {
+      return recentEvidence({ now: this.now(), events: this.events(this.now() - minutes * 60_000), samples: this.samples, minutes })
+    } catch { return [] }
+  }
+
+  /** Owner requests waiting for their turn. */
+  get queued (): number {
+    return this.requests.length
+  }
+
+  /** The compact status line the LLM brain sees on owner turns. */
+  llmStatus (): string {
+    return statusLine({ now: this.now(), settings: this.settings, runs: this.runs, paused: this.paused, runningTitle: this.currentTitle, queued: this.requests.length })
   }
 
   pause (): void { this.agent.storage.set(PAUSE_KEY, true) }

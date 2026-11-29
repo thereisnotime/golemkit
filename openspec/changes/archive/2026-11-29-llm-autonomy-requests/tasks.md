@@ -1,0 +1,4 @@
+- [x] planRequest, runNotice, statusLine, recentEvidence (pure) with tests
+- [x] supervisor: requestFix, the request queue, llmStatus; tests for queueing, cap bypass, gap, force, paused, duplicates
+- [x] src/llm/autonomy.ts: prompt section, request_fix with the owner gate and completion whisper; runtime wiring; tests
+- [x] autonomy.llmRequests toggle, live-config, autonomy and llm-brain docs

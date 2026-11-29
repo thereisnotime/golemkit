@@ -4,7 +4,7 @@
 import type { Agent, ActionInfo, ActionResult, ChatMessage, Logger } from '../core/index.ts'
 import { Budget, type BudgetOptions } from './budget.ts'
 import type { McpHttpBridge } from './mcp.ts'
-import { Memory, type MemoryOptions } from './memory.ts'
+import { Memory, fmtEvent, type MemoryOptions } from './memory.ts'
 import { backoffMs, isTransientLlmError } from '../core/retry.ts'
 import { buildSystemPrompt, buildUserMessage, chatTrigger, type ChatTriggerOptions, type PromptContext, type Trigger } from './prompt.ts'
 import { PRIORITY, Scope } from '../core/index.ts'
@@ -13,6 +13,7 @@ import { BotTools, LLM_CALLER, inSessionAndDanger, type BotToolsOptions, type To
 import type { LlmProvider, ToolCallRecord, TurnResult } from './types.ts'
 import { PriceTable, type Price } from './pricing.ts'
 import { UsageTracker, fmtTurn, fmtCost, fmtSummary, turnUsage, type TurnUsage, type UsageSnapshot } from './usage.ts'
+import { autonomyHostOf, registerAutonomyTools, type AutonomyHost } from './autonomy.ts'
 import { GoalStore, registerGoalTools, continuationDecision, idleDelay, failureSignature, type GoalOptions } from './goals.ts'
 import type { GoalTriggerReason } from './prompt.ts'
 
@@ -92,6 +93,8 @@ export interface RuntimeOptions {
   onPause?: (reason: string) => void
   /** Persistent goals and continuation (goals.ts). Profile: llm.goals. */
   goals?: GoalOptions
+  /** Autonomy mode for request_fix and the prompt (llm/autonomy.ts). Default: agent.autonomy when autonomy.llmRequests is on. */
+  autonomy?: () => AutonomyHost | null
 }
 
 export interface TurnReport {
@@ -154,6 +157,12 @@ export class LlmRuntime {
       return !ps || ps.includes(name)
     }
     registerGoalTools(this.tools, this.goals, what => this.log.info(`goal ${what}`, { goal: this.goals.active?.text }))
+    registerAutonomyTools(this.tools, {
+      host: () => this.autonomyHost(),
+      isOwner: p => this.agent.isOwner(p),
+      whisper: (p, text) => this.agent.whisper(p, text),
+      evidence: () => this.memory.recent(14).map(fmtEvent)
+    })
     const l = opts.limits ?? {}
     this.limits = {
       maxTurns: l.maxTurns ?? 8,
@@ -186,8 +195,14 @@ export class LlmRuntime {
       immersive: this.opts.immersive,
       rules: this.opts.rules,
       context: this.opts.context?.(),
-      goals: true
+      goals: true,
+      autonomy: this.autonomyHost() !== null
     })
+  }
+
+  /** The autonomy supervisor the brain may use, or null (no instance, or autonomy.llmRequests off). */
+  autonomyHost (): AutonomyHost | null {
+    try { return this.opts.autonomy ? this.opts.autonomy() : autonomyHostOf(this.agent) } catch { return null }
   }
 
   /** Checks the provider and starts the MCP bridge if needed. */
@@ -616,6 +631,7 @@ export class LlmRuntime {
       notes,
       goal: this.goals.fmtPrompt(),
       history: this.goals.fmtHistory(),
+      autonomy: chat && this.agent.isOwner(chat.from) ? this.autonomyHost()?.llmStatus() : undefined,
       budgetNote: this.budget.turnsPerHour > 0 && spent.turns > this.budget.turnsPerHour * 0.8 ? 'Running low on thinking budget this hour: be brief, few tool calls.' : undefined
     })
     const player = chat?.from ?? (trigger.kind === 'event' || trigger.kind === 'goal' ? trigger.player : undefined)

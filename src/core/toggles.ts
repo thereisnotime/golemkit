@@ -195,6 +195,7 @@ export const TOGGLES: ToggleDef[] = [
   { key: 'autonomy.git', description: 'autonomy: commit a change that passed the check (default off: left uncommitted in the run worktree)', schema: bool },
   { key: 'autonomy.push', description: 'autonomy: push that commit to the instance branch after pull --rebase (default off)', schema: bool },
   { key: 'autonomy.frameworkPrs', description: 'autonomy: open a golemkit PR from a branch for fixes that belong in the framework (default off: a proposal file only)', schema: bool },
+  { key: 'autonomy.llmRequests', description: 'autonomy: the LLM brain knows about autonomy and offers owners the request_fix tool, which queues a fix run on what they describe (default on)', schema: bool },
   { key: 'autonomy.checkIntervalS', description: 'autonomy: seconds between two looks at the journal and status (default 300)', schema: z.number().min(30).max(86_400) },
   { key: 'autonomy.minGapMinutes', description: 'autonomy: minutes between the end of one run and the next (default 30)', schema: z.number().min(0).max(10_080) },
   { key: 'autonomy.cooldownMinutes', description: 'autonomy: the same problem is worked on at most this often, minutes (default 360)', schema: z.number().min(0).max(100_000) },
