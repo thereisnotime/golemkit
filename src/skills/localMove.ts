@@ -58,7 +58,7 @@ export async function pillarUp (bot: Bot, signal: AbortSignal, block: string, he
     await bot.look(bot.entity.yaw, -Math.PI / 2, true)
     for (let i = 0; i < height; i++) {
       checkAborted(signal)
-      const settle = Date.now() + 600
+      const settle = Date.now() + (inWaterNow(bot) ? 1500 : 600)
       while (!bot.entity.onGround && Date.now() < settle) await sleep(50, signal)
       const feet = feetCell(bot)
       if (bot.blockAt(feet.offset(0, 2, 0))?.boundingBox !== 'empty') return stop('a block above the head')
@@ -68,7 +68,8 @@ export async function pillarUp (bot: Bot, signal: AbortSignal, block: string, he
       const ground = bot.blockAt(feet.offset(0, -1, 0))
       if (!ground || ground.boundingBox !== 'block') return stop(`nothing solid under the feet (${ground?.name ?? 'unloaded'})`)
       bot.setControlState('jump', true)
-      const until = Date.now() + 1500
+      // in water it swims up rather than jumps: slower
+      const until = Date.now() + (inWaterNow(bot) ? 3000 : 1500)
       while (bot.entity.position.y < feet.y + 1.05 && Date.now() < until) await sleep(50, signal)
       try {
         await bot.placeBlock(ground, up)
@@ -203,6 +204,8 @@ const center = (p: V) => new Vec3(p.x + 0.5, p.y, p.z + 0.5)
 const same = (a: V, b: V) => a.x === b.x && a.y === b.y && a.z === b.z
 const flat = (bot: Bot, t: Vec3) => Math.hypot(bot.entity.position.x - t.x, bot.entity.position.z - t.z)
 const inWaterNow = (bot: Bot) => !!(bot.entity as { isInWater?: boolean }).isInWater
+/** A full block right under the feet: in water it can stand on the bottom instead of floating (5 times faster digging). */
+const standingOnBlock = (bot: Bot) => bot.blockAt(feetCell(bot).offset(0, -1, 0))?.boundingBox === 'block'
 
 /** Holds the controls toward a cell centre until `done` or the time runs out. */
 async function steer (bot: Bot, target: Vec3, signal: AbortSignal, ms: number, controls: { jump?: boolean, sprint?: boolean, sneak?: boolean, forward?: boolean }, done: () => boolean): Promise<boolean> {
@@ -242,7 +245,8 @@ async function digCells (bot: Bot, cells: readonly V[], signal: AbortSignal, flo
 /** Runs one step. Throws on a refused dig or an abort; returns false when it didn't get there. */
 async function runStep (bot: Bot, st: LStep, signal: AbortSignal): Promise<boolean> {
   const to = center(st.to)
-  const floating = inWaterNow(bot) && (st.move === 'swimUp' || st.move === 'up' || st.move === 'breathe')
+  // afloat with nothing to stand on: keep swimming up so it stays in reach; on the bottom: stand (the planner counted on it)
+  const floating = inWaterNow(bot) && !standingOnBlock(bot) && (st.move === 'swimUp' || st.move === 'up' || st.move === 'breathe' || st.move === 'pillar')
   await digCells(bot, st.dig, signal, floating)
   const at = () => same(feetCell(bot), st.to)
   const near = () => flat(bot, to) < 0.3
@@ -287,7 +291,7 @@ async function runStep (bot: Bot, st: LStep, signal: AbortSignal): Promise<boole
     case 'pillar': {
       const block = fillerBlock(bot)
       if (!block) return false
-      return await pillarUp(bot, signal, block, 1) === 1
+      return await pillarUp(bot, signal, block, 1) === 1 || at()
     }
     case 'digDown': {
       await sleep(150, signal)
@@ -387,6 +391,7 @@ function goalText (g: LocalGoal): string {
     case 'cell': return `to ${fmtPos(g.at)}`
     case 'cells': return `to one of ${g.cells.length} spots`
     case 'toward': return `toward ${fmtPos(g.at)}`
+    case 'breath': return 'air'
   }
 }
 

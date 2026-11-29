@@ -1008,15 +1008,17 @@ world, with the moves a player would use, each costed in game ticks:
 | step up | 8 | from the ground, a ladder, or the water surface onto a ledge |
 | sprint-jump | 3.6 a block + 4 + 6 per gap block | gaps of 1-3 (3 needs food to sprint) |
 | drop | 4.6 + 5 sqrt(fall) + 20 per point of damage | damage ceil(fall - 3) x the landing (none into water or onto slime, a fifth onto hay, half onto a bed); never into or beside lava, powder snow, fire, magma, cactus, berry bushes or cobwebs; all falls of a plan leave `localMove.healthMargin` |
-| swim up / down | 5 a block | air: 300 ticks, -1 a tick with the head under water, +4 out of it; a plan never runs out |
+| swim up / down | 5 a block | air: 300 ticks, -1 a tick with the head under water, +4 out of it; a dig counts all its time where it digs; past 0 air, drowning costs a point of damage every 10 ticks, within `localMove.healthMargin` like falls |
 | ladder up / down | 8.5 / 6.7 | ladders, vines, scaffolding |
-| pillar | 12 | jump and place underneath; dry feet on solid ground, a block carried |
+| pillar | 12 (16 in water) | jump and place underneath; feet on solid ground or on the bottom in water (raising the floor of a flooded shaft), a block carried |
 | bridge | 4.6 + 10 | place a block under the next cell, then walk on |
-| dig | dig time + 4 | from the block's hardness and the best tool carried, x5 head under water, x5 afloat (vanilla); never unbreakable, protected, spawn-protected, refused or no-break blocks, digs over `localMove.digCapSeconds`, or a block next to lava; a dug block next to water floods |
+| dig | dig time + 4 | from the block's hardness and the best tool carried, x5 head under water, x5 afloat (vanilla; standing on the bottom in water, or on a block it placed there, is not afloat); never unbreakable, protected, spawn-protected, refused or no-break blocks, digs over `localMove.digCapSeconds`, or a block next to lava; a dug block next to water floods |
 
-The state is the cell, the blocks left, the air left and the damage taken, so a plan respects what
-it carries and how long it can hold its breath. Goals: a cell (within a range), any of a set of
-cells, open sky, dry safe ground, ground that isn't a tree or a perch, or toward a far target. The
+The state is the cell, the blocks left, the air left, the damage taken and whether it stands on a
+block it placed (in water that is the difference between digging on the ground and afloat), so a
+plan respects what it carries and how long it can hold its breath. Goals: a cell (within a range),
+any of a set of cells, open sky, dry safe ground, ground that isn't a tree or a perch, toward a far
+target, or a breath (the head out of water). The
 search stops at `localMove.maxNodes` / `localMove.maxMs`; when the goal is beyond the window it
 returns the plan that gets closest, and the executor (`localMove.ts`) runs it and plans again from
 there, up to `localMove.maxReplans` plans. The executor drives the controls step by step, digs and
@@ -1024,10 +1026,15 @@ places, and plans again when the bot ends up somewhere else or a dig is refused 
 remembered and marked protected).
 
 It runs in one place for walking: when the pathfinder fails or stalls and the bot moved less than
-2 blocks (`goto` in the adapter's helpers, so every walk gets it), the planner heads for the
+2 blocks (`goto` in the adapter's helpers, so every walk gets it), or a walk to a fixed point gets
+no block closer for 30 s wherever it wandered meanwhile (`NO_PROGRESS_MS`: on a 23 high cliff the
+pathfinder dug into the face and sat there for 150 s without failing), the planner heads for the
 pathfinder's goal, then the pathfinder gets one more go. A spot where that got nowhere isn't tried
 again for a minute. `climb_out` (open sky), `get_down` (ground), `leave_hazard` and the air reflex (dry
-ground) and the stuck watchdog are thin calls into it. The pathfinder still does long distances.
+ground) and the stuck watchdog are thin calls into it. The air reflex also asks it for a breath
+when `airPlan` has nothing better than a slow dig (a lid 6 blocks up in a flooded 1x1 shaft: the
+planner raises the floor with blocks, or digs stairs up through the wall standing on the bottom,
+and digs the lid standing instead of afloat). The pathfinder still does long distances.
 
 ## Tools, stone and wood
 

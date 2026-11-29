@@ -207,6 +207,59 @@ test('bunker lid under water: with air it digs the lid and swims up; never runs 
   assert.ok(!moves(low).includes('swimUp'))
 })
 
+/** A flooded 1x1 shaft sealed with a lid (the movement/shaft scenario): water from `bottom` to ground - 2, the lid at ground - 1. */
+function floodedSealed (bottom: number, lid: LCell, wall: LCell = STONE_PICK, ground = 10) {
+  const w = shaft(bottom, ground)
+  w.box(-3, bottom - 1, -3, 3, ground - 2, 3, wall)
+  for (let y = bottom; y < ground - 1; y++) w.set(0, y, 0, WATER)
+  w.set(0, ground - 1, 0, lid)
+  return w
+}
+const STONE_PICK: LCell = { kind: 'solid', name: 'stone', digMs: 600 } // a stone pickaxe
+const STONE_HAND: LCell = { kind: 'solid', name: 'stone', digMs: 7500 }
+const COBBLE_PICK: LCell = { kind: 'solid', name: 'cobblestone', digMs: 750 } // a stone pickaxe, standing dry
+const COBBLE_HAND: LCell = { kind: 'solid', name: 'cobblestone', digMs: 10_000 }
+
+test('flooded sealed shaft in walls it can\'t dig, with blocks: raises the floor and digs the lid standing, within its air', () => {
+  const w = floodedSealed(2, COBBLE_PICK, BEDROCK)
+  const p = planLocal(w.view(), { x: 0, y: 2, z: 0 }, { kind: 'breath' }, opts({ blocks: 12 }))
+  assert.ok(p.ok && p.complete, p.why)
+  assert.ok(moves(p).filter(m => m === 'pillar').length >= 4, moves(p).join(' '))
+  assert.ok(digs(p).some(d => d.y === 9), 'the lid is dug')
+  const out = planLocal(w.view(), { x: 0, y: 2, z: 0 }, { kind: 'sky' }, opts({ blocks: 12 }))
+  assert.ok(out.ok && out.complete, out.why)
+})
+
+test('flooded sealed shaft, no blocks: the lid is too slow to dig afloat (25 times), so it digs stairs up through the wall standing', () => {
+  // at 10 health it can't take the drowning that would cost
+  const p = planLocal(floodedSealed(2, COBBLE_PICK, BEDROCK).view(), { x: 0, y: 2, z: 0 }, { kind: 'breath' }, opts({ blocks: 0, health: 10 }))
+  assert.ok(!p.complete, moves(p).join(' '))
+  // at full health it would: about 11 points of drowning
+  const hurt = planLocal(floodedSealed(2, COBBLE_PICK, BEDROCK).view(), { x: 0, y: 2, z: 0 }, { kind: 'breath' }, opts({ blocks: 0 }))
+  assert.ok(hurt.complete && hurt.damage > 5, `${hurt.damage}`)
+  const stairs = planLocal(floodedSealed(2, COBBLE_PICK).view(), { x: 0, y: 2, z: 0 }, { kind: 'breath' }, opts({ blocks: 0 }))
+  assert.ok(stairs.ok && stairs.complete, stairs.why)
+  assert.ok(digs(stairs).some(d => d.x !== 0 || d.z !== 0), 'through the wall')
+  // bare hands in stone under a cobblestone lid: no way with the air it has
+  const hand = planLocal(floodedSealed(2, COBBLE_HAND, STONE_HAND).view(), { x: 0, y: 2, z: 0 }, { kind: 'breath' }, opts({ blocks: 12 }))
+  assert.ok(!hand.complete)
+})
+
+test('digging is counted where it happens: a lid dug afloat with the head under water costs more air than it has, and the drowning more than 10 health allows', () => {
+  // a shallow shaft: swimming up is cheap, but the lid takes 15 ticks x 25 afloat, more than the air
+  const p = planLocal(floodedSealed(6, COBBLE_PICK, BEDROCK).view(), { x: 0, y: 6, z: 0 }, { kind: 'breath' }, opts({ blocks: 0, health: 10 }))
+  assert.ok(!p.complete, moves(p).join(' '))
+})
+
+test('breath: already in air is an empty plan; a short flooded shaft with open water above swims up', () => {
+  assert.equal(planLocal(new World().view(), { x: 0, y: 0, z: 0 }, { kind: 'breath' }, opts()).steps.length, 0)
+  const w = shaft(4)
+  for (let y = 4; y <= 8; y++) w.set(0, y, 0, WATER)
+  const p = planLocal(w.view(), { x: 0, y: 4, z: 0 }, { kind: 'breath' }, opts({ air: 100 }))
+  assert.ok(p.ok && p.complete, p.why)
+  assert.ok(moves(p).every(m => m === 'swimUp'), moves(p).join(' '))
+})
+
 test('under the ice of a frozen lake: breaks the ice above and climbs onto it', () => {
   const w = new World(0)
   w.box(-8, -4, -8, 8, -2, 8, WATER)

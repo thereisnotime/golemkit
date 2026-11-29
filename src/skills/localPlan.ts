@@ -26,7 +26,8 @@
 // carried (from the world snapshot), x5 with the head under water, x5 off the ground (vanilla), plus
 // 4. Never a cell that is unbreakable, protected, refused before or no-break, slower than the dig
 // cap, or next to lava; a dug cell next to water floods. Air: 300 ticks, -1 a tick with the head
-// under water, +4 a tick out of it; a plan never runs it out.
+// under water, +4 a tick out of it; past 0 drowning costs a point of damage every 10 ticks, within
+// the health margin like fall damage (none at all with allowDamage off).
 
 import { landingMultiplier, SAFE_FALL } from './descendPlan.ts'
 
@@ -69,6 +70,8 @@ export type LocalGoal =
   | { kind: 'ground' }
   /** Get within `within` of a target that may be outside the window (partial plans head for it). */
   | { kind: 'toward', at: V, within: number }
+  /** Get the head into air, out of the water (drowning: the air reflex), with the air it has. */
+  | { kind: 'breath' }
 
 export interface LocalOptions {
   canDig: boolean
@@ -138,6 +141,8 @@ const DAMAGE_COST = 20
 const GAP_RISK = 6
 const LAVA_NEAR = 20
 const BREATHE = 20
+/** Ticks per point of drowning damage once the air is gone. */
+const DROWN_TICKS = 10
 
 const K_AIR = 0
 const K_SOLID = 1
@@ -421,6 +426,11 @@ export function planLocal (world: LocalWorld | Grid, start: V, goal: LocalGoal, 
       case 'sky': return dryStand(l) && g.openSky(l.x, l.y, l.z)
       case 'dry': return dryStand(l)
       case 'ground': return dryStand(l) && !(g.f(l.x, l.y - 1, l.z) & F_TREE)
+      case 'breath': {
+        // the head out of water: an air cell, or one it dug to get there (the body is in it) that water won't run into
+        const k = g.k(l.x, l.y + 1, l.z)
+        return (k === K_AIR || k === K_SOLID || k === K_CLIMB) && !g.wet(l.x, l.y + 1, l.z)
+      }
     }
   }
   /** Lower is closer, for partial plans; null: no partial plans for this goal. */
@@ -431,25 +441,26 @@ export function planLocal (world: LocalWorld | Grid, start: V, goal: LocalGoal, 
     return null
   }
 
-  const dominated = (pi: number, b: number, air: number, dmg: number, gc: number): boolean => {
+  // standing on a placed block is worth something too (in water it is the difference between afloat and on the ground)
+  const dominated = (pi: number, b: number, air: number, dmg: number, gc: number, placed: boolean): boolean => {
     const list = fronts.get(pi)
     if (!list) return false
     for (const j of list) {
       const m = labels[j]!
-      if (m.g <= gc && m.blocks >= b && m.air >= air - 1 && m.dmg <= dmg) return true
+      if (m.g <= gc && m.blocks >= b && m.air >= air - 1 && m.dmg <= dmg && (m.placed || !placed)) return true
     }
     return false
   }
   const add = (from: number, x: number, y: number, z: number, gc: number, blocks: number, air: number, dmg: number, placed: boolean, step: LStep | null) => {
     const pi = g.idx(x, y, z)
     if (pi < 0) return
-    if (dominated(pi, blocks, air, dmg, gc)) return
+    if (dominated(pi, blocks, air, dmg, gc, placed)) return
     const id = labels.length
     labels.push({ x, y, z, g: gc, f: gc + h(x, y, z), blocks, air, dmg, placed, parent: from, step })
     let list = fronts.get(pi)
     if (!list) { list = []; fronts.set(pi, list) }
     // drop what the new label dominates, keep the front small
-    const keep = list.filter(j => { const m = labels[j]!; return !(gc <= m.g && blocks >= m.blocks && air >= m.air && dmg <= m.dmg) })
+    const keep = list.filter(j => { const m = labels[j]!; return !(gc <= m.g && blocks >= m.blocks && air >= m.air && dmg <= m.dmg && (placed || !m.placed)) })
     keep.push(id)
     if (keep.length > 8) keep.splice(0, keep.length - 8)
     fronts.set(pi, keep)
@@ -511,8 +522,9 @@ export function planLocal (world: LocalWorld | Grid, start: V, goal: LocalGoal, 
     const onGround = g.floor(x, y - 1, z) || l.placed
     const canJump = !inHazard && (onGround || onClimb || (inWater && !headWet))
     const slow = inHazard ? 4 : 1
-    // dig time multipliers where it stands (vanilla)
-    const digMul = (headWet && !o.aquaAffinity ? 5 : 1) * (onGround && !inWater ? 1 : 5)
+    // dig time multipliers where it stands (vanilla): the head under water, and not standing on
+    // anything (afloat); standing on the bottom in water counts as on the ground
+    const digMul = (headWet && !o.aquaAffinity ? 5 : 1) * (onGround ? 1 : 5)
 
     /** Ticks to clear a body cell (0 when free), Infinity when it can't. */
     const clear = (cx: number, cy: number, cz: number, list: V[]): number => {
@@ -532,17 +544,20 @@ export function planLocal (world: LocalWorld | Grid, start: V, goal: LocalGoal, 
       return (t * digMul + DIG_OVERHEAD) * falls
     }
 
-    const push = (move: MoveKind, to: V, ticks: number, extra: { dig?: V[], place?: V, damage?: number, blocks?: number, placed?: boolean, toWet?: boolean } = {}) => {
-      const damage = extra.damage ?? 0
-      const dmg = l.dmg + damage
-      if (dmg > maxDamage + 1e-9) return
-      // air: half the move where it starts, half where it ends
-      const half = ticks / 2
-      let air = headWet ? l.air - half : Math.min(AIR_MAX, l.air + AIR_REFILL * half)
-      if (air < 0) return
+    const push = (move: MoveKind, to: V, ticks: number, extra: { dig?: V[], digTicks?: number, place?: V, damage?: number, blocks?: number, placed?: boolean, toWet?: boolean } = {}) => {
+      // air: the digging all where it starts, then half the move there and half where it ends;
+      // out of air, drowning hurts (vanilla: 2 every second), counted like fall damage
+      const dt = Math.max(0, Math.min(ticks, extra.digTicks ?? 0))
+      const half = (ticks - dt) / 2
+      let drown = 0
+      let air = headWet ? l.air - dt - half : Math.min(AIR_MAX, l.air + AIR_REFILL * (dt + half))
+      if (air < 0) { drown += -air / DROWN_TICKS; air = 0 }
       const dstWet = extra.toWet ?? g.wet(to.x, to.y + 1, to.z)
       air = dstWet ? air - half : Math.min(AIR_MAX, air + AIR_REFILL * half)
-      if (air < 0) return
+      if (air < 0) { drown += -air / DROWN_TICKS; air = 0 }
+      const damage = (extra.damage ?? 0) + drown
+      const dmg = l.dmg + damage
+      if (dmg > maxDamage + 1e-9) return
       let cost = ticks + damage * DAMAGE_COST
       if (g.lavaBeside(to.x, to.y, to.z) || g.k(to.x, to.y - 1, to.z) === K_LAVA) cost += LAVA_NEAR
       if (air < 60) cost += (60 - air) * 0.5 // keep some air in hand
@@ -588,7 +603,7 @@ export function planLocal (world: LocalWorld | Grid, start: V, goal: LocalGoal, 
       if (g.f(nx, y - 1, nz) & F_HAZFLOOR) continue
       const base = (inWater || wetTo ? SWIM : WALK) * (diag ? Math.SQRT2 : 1) * slow
       if (supported) {
-        push(inWater || wetTo ? 'swim' : 'walk', { x: nx, y, z: nz }, base + t, { dig })
+        push(inWater || wetTo ? 'swim' : 'walk', { x: nx, y, z: nz }, base + t, { dig, digTicks: t })
         continue
       }
       if (diag) continue
@@ -596,11 +611,11 @@ export function planLocal (world: LocalWorld | Grid, start: V, goal: LocalGoal, 
       const below = g.k(nx, y - 1, nz)
       if (below === K_AIR) {
         const lnd = land(nx, nz, y - 1, y)
-        if (lnd && !g.hazardBeside(nx, lnd.y, nz)) push('drop', { x: nx, y: lnd.y, z: nz }, base + t + fallTicks(lnd.fall), { dig, damage: lnd.damage })
+        if (lnd && !g.hazardBeside(nx, lnd.y, nz)) push('drop', { x: nx, y: lnd.y, z: nz }, base + t + fallTicks(lnd.fall), { dig, digTicks: t, damage: lnd.damage })
       }
       // or a block under the next cell first
       if (l.blocks > 0 && onGround && !inWater && !inHazard && (below === K_AIR || below === K_WATER) && !(g.f(nx, y - 1, nz) & F_NOPLACE)) {
-        push('bridge', { x: nx, y, z: nz }, WALK + BRIDGE + t, { dig, place: { x: nx, y: y - 1, z: nz }, blocks: 1, placed: true })
+        push('bridge', { x: nx, y, z: nz }, WALK + BRIDGE + t, { dig, digTicks: t, place: { x: nx, y: y - 1, z: nz }, blocks: 1, placed: true })
       }
     }
 
@@ -617,7 +632,7 @@ export function planLocal (world: LocalWorld | Grid, start: V, goal: LocalGoal, 
           const dig = [...over]
           const t = tOver + clear(nx, y + 1, nz, dig) + clear(nx, y + 2, nz, dig)
           if (!Number.isFinite(t)) continue
-          push('up', { x: nx, y: y + 1, z: nz }, JUMP_UP + (inWater ? 2 : 0) + t, { dig })
+          push('up', { x: nx, y: y + 1, z: nz }, JUMP_UP + (inWater ? 2 : 0) + t, { dig, digTicks: t })
         }
       }
     }
@@ -644,17 +659,19 @@ export function planLocal (world: LocalWorld | Grid, start: V, goal: LocalGoal, 
       const t = clear(x, y + 2, z, dig)
       const k1 = g.k(x, y + 1, z)
       if (Number.isFinite(t) && (k1 === K_WATER || k1 === K_CLIMB || g.wet(x, y + 1, z))) {
-        push(onClimb ? 'climbUp' : 'swimUp', { x, y: y + 1, z }, (onClimb ? CLIMB_UP : SWIM_V) + t, { dig })
+        push(onClimb ? 'climbUp' : 'swimUp', { x, y: y + 1, z }, (onClimb ? CLIMB_UP : SWIM_V) + t, { dig, digTicks: t })
       }
     }
-    if (l.blocks > 0 && onGround && feetK === K_AIR && !(g.f(x, y, z) & F_NOPLACE)) {
+    // pillar: in water too (swim up a block and place one under the feet: raising the floor of a
+    // flooded shaft keeps it standing, so digging the lid is 5 times faster than afloat)
+    if (l.blocks > 0 && onGround && (feetK === K_AIR || feetK === K_WATER) && !(g.f(x, y, z) & F_NOPLACE)) {
       const dig: V[] = []
       const t = clear(x, y + 2, z, dig)
-      if (Number.isFinite(t)) push('pillar', { x, y: y + 1, z }, PILLAR + t, { dig, place: { x, y, z }, blocks: 1, placed: true })
+      if (Number.isFinite(t)) push('pillar', { x, y: y + 1, z }, PILLAR + (feetK === K_WATER ? 4 : 0) + t, { dig, digTicks: t, place: { x, y, z }, blocks: 1, placed: true })
     }
 
     // ---- down: swim, climb, dig through the floor
-    if (inWater || onClimb) {
+    if ((inWater || onClimb) && !l.placed) {
       const k = g.k(x, y - 1, z)
       if (k === K_WATER || k === K_CLIMB) push(onClimb ? 'climbDown' : 'swimDown', { x, y: y - 1, z }, onClimb ? CLIMB_DOWN : SWIM_V)
       else if (k === K_AIR) {
@@ -669,7 +686,7 @@ export function planLocal (world: LocalWorld | Grid, start: V, goal: LocalGoal, 
         let lnd: { y: number, fall: number, damage: number, wet: boolean } | null
         if (g.floods(x, y - 1, z)) lnd = { y: y - 1, fall: 1, damage: 0, wet: true }
         else lnd = land(x, z, y - 2, y)
-        if (lnd && !g.hazardBeside(x, lnd.y, z)) push('digDown', { x, y: lnd.y, z }, t + fallTicks(lnd.fall), { dig, damage: lnd.damage, toWet: lnd.wet && g.wet(x, lnd.y + 1, z) })
+        if (lnd && !g.hazardBeside(x, lnd.y, z)) push('digDown', { x, y: lnd.y, z }, t + fallTicks(lnd.fall), { dig, digTicks: t, damage: lnd.damage, toWet: lnd.wet && g.wet(x, lnd.y + 1, z) })
       }
     }
 

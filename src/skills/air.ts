@@ -4,10 +4,11 @@
 // local planner (localMove.ts: onto a ledge, up a shaft whose rim is too high, through a lid with
 // water over it, with the air it has), or swims to dry land further off. Air always comes first:
 // whenever it runs low again on the way out, it goes back up for air.
-import { defineAction, z, ok, fail, getAir, headInWater, oxygen, fmtPos, Scope } from '../core/index.ts'
+import { defineAction, z, ok, fail, getAir, planAir, headInWater, oxygen, fmtPos, Scope } from '../core/index.ts'
 import { airSettings, noteAirRun, type V, type AirRun } from './airPlan.ts'
 import { reachDryLand } from './navigation.ts'
-import { localMove } from './localMove.ts'
+import { localMove, planHere } from './localMove.ts'
+import type { ActionContext } from '../core/index.ts'
 
 /** On the way out, back for air below this (of 20). */
 const LOW_ON_THE_WAY = 12
@@ -33,6 +34,15 @@ export const air = defineAction({
     const noted = noteAirRun(runs.get(bot) ?? [], { at: Date.now(), x: here.x, y: here.y, z: here.z }, st)
     runs.set(bot, noted.history)
     for (let round = 0; round < 4; round++) {
+      // when air is more than swimming up or across (a lid out of reach, a slow dig afloat), the
+      // movement planner's way to a breath with the air it has: raise the floor of a flooded shaft
+      // with blocks and dig the lid standing, dig sideways, swim around
+      const viaPlanner = headInWater(bot) ? breathByPlanner(ctx, opts) : null
+      if (viaPlanner) {
+        const lm = await localMove(ctx, { kind: 'breath' }, { why: 'air' })
+        notes.push(`air by the movement planner (${viaPlanner}): ${lm.message}`)
+        agent.log.info(notes[notes.length - 1]!)
+      }
       const r = await getAir(bot, signal, opts)
       notes.push(r.summary)
       agent.log.info(r.summary)
@@ -67,3 +77,17 @@ export const air = defineAction({
     return ok(`${notes.join('; ')} at ${fmtPos(bot.entity.position)}`)
   }
 })
+
+/**
+ * Whether to get air with the movement planner instead of airPlan: airPlan found nothing, or only a
+ * block to break that takes longer than the planner's whole way to a breath. Says why, or null.
+ */
+function breathByPlanner (ctx: ActionContext, opts: Parameters<typeof planAir>[1]): string | null {
+  const quick = planAir(ctx.bot, opts)
+  if (quick.act === 'up' || quick.act === 'swim') return null
+  const plan = planHere(ctx.bot, ctx.agent, { kind: 'breath' })
+  if (!plan.ok || !plan.complete || !plan.steps.length) return null
+  const ms = plan.cost * 50
+  if (quick.act === 'break' && quick.cost <= ms) return null
+  return quick.act === 'none' ? `nothing straight up: ${quick.why}` : `${plan.steps.length} steps, ${Math.round(ms / 1000)} s against ${Math.round(quick.cost / 1000)} s to break ${quick.name}`
+}
