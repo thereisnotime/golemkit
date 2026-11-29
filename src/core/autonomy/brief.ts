@@ -3,12 +3,17 @@
 // docs/guide/autonomy.md
 import { redactSecrets } from '../log.ts'
 import type { Problem } from './detect.ts'
+import type { ProblemCategory } from '../scenarios/classify.ts'
 
 /** Rules for every run, whatever the instance. The instance adds its own (autonomy.rules, its AGENTS.md). */
 export const STANDING_RULES: readonly string[] = [
+  'Classify the problem first: movement (can\'t get from here to there: tree tops, flooded shafts, water, ice, powder snow, protected ground, failed sprints, drops), safety (not safe right now: night without gear, mob groups, low health, creepers, skeletons, drowning), needs (missing something it needs: weapon, wood, tools, food, bed, or a gate that waits forever) or other. Say which in your last message and in the commit.',
+  'Fix it inside that category\'s planner (the movement, safety or needs planner) by making the planner handle the general situation. Do not add a new special-case behaviour, action or one-off check for this incident.',
+  'Add or extend a randomized scenario generator for the category (golemkit scripts/scenarios/generators/<category>.ts) so the fix is proven for the whole family of situations, not this one spot. If you cannot edit golemkit here, describe the generator in the framework proposal.',
+  'The commit message body says the category and how the fix covers it (which situations of the family now work and which scenario generator exercises them).',
   "Don't overfit to this one incident: fix the general rule behind it, with knobs (settings with defaults) instead of magic numbers, decision logic in a pure planner, and unit tests for the general rule.",
   'Change only this instance repository (the working directory). If the fix belongs in the framework (golemkit), write the proposal file named below instead of patching golemkit here.',
-  'Never use game admin or operator commands (gamerule, time, tp/teleport, op, gamemode, give, kill, weather, setblock, fill) in code, tests or scripts.',
+  'Never use game admin or operator commands (gamerule, time, tp/teleport, op, gamemode, give, kill, weather, setblock, fill) in bot code, tests or scripts. The only exception is scenario setup in golemkit scripts/scenarios/, which refuses to run against anything but the private local test server.',
   'Bots never start fights with players; they may only defend themselves or their owners.',
   "Don't run anything against a live game server, and don't start the bot.",
   'Containers: rootless podman only, never docker; remove every container, network and volume you start.',
@@ -54,6 +59,10 @@ export interface BriefInput {
   proposalFile: string
   /** A golemkit worktree the agent may edit for a framework PR (autonomy.frameworkPrs), or null. */
   frameworkWorktree: string | null
+  /** The category the detector's words point at (classifyProblem); the agent confirms or corrects it. */
+  category?: ProblemCategory
+  /** The scenario gate runs after the check (autonomy.scenarios.enabled). */
+  scenarioGate?: boolean
 }
 
 export function buildBrief (b: BriefInput): string {
@@ -68,6 +77,7 @@ export function buildBrief (b: BriefInput): string {
     `- kind: ${p.kind}`,
     `- fingerprint: ${p.fingerprint}`,
     `- ${p.title}`,
+    ...(b.category ? [`- category (a first guess from the words; confirm or correct it): ${b.category}`] : []),
     ...(p.commit ? [`- suspected commit: ${p.commit}. Reverting it (\`git revert --no-commit ${p.commit}\`) is a candidate fix if the evidence points at it; otherwise fix forward.`] : []),
     '',
     ...(p.evidence.length ? ['## Evidence (from the journal and status)', '', '```', ...p.evidence, '```', ''] : []),
@@ -80,11 +90,12 @@ export function buildBrief (b: BriefInput): string {
     '',
     '## What to do',
     '',
-    '1. Find the cause in the code (the instance and golemkit) and the journal evidence. Say what you think it is.',
-    '2. Fix it in this repository: instance code under src/ (skills, behaviours, planners, settings in golem.yaml, context/ rules), with tests under test/.',
-    `3. Make sure the check passes: \`${b.checkCommand}\``,
-    `4. Write the commit message to ${b.commitMsgFile}.`,
-    `5. If the fix belongs in golemkit, write a short proposal (problem, evidence, proposed change, how to test) to ${b.proposalFile}${b.frameworkWorktree ? `, and you may make the change in the golemkit worktree at ${b.frameworkWorktree} (a branch; it becomes a pull request after golemkit's own checks pass; never push it yourself)` : ''}.`,
+    '1. Classify the problem: movement, safety, needs or other (see the standing rules). Find the cause in the code (the instance and golemkit) and the journal evidence. Say what you think it is.',
+    '2. Fix it inside the category\'s planner so the whole family of situations works, not by adding a special case. Instance code under src/ (planners, settings in golem.yaml, context/ rules) with tests under test/; planner changes in golemkit go through the framework worktree or proposal (step 6).',
+    `3. Add or extend a randomized scenario generator for the category in golemkit (scripts/scenarios/generators/<category>.ts, docs/guide/scenarios.md). With a local test server up (\`just testserver status\` in ${b.golemkitRoot}) you may run \`just scenarios <category> --runs 3\` there; never point scenarios at another server.`,
+    `4. Make sure the check passes: \`${b.checkCommand}\`${b.scenarioGate ? '. After it, the run plays the category\'s scenarios on the local test server and refuses the commit when the pass rate drops.' : ''}`,
+    `5. Write the commit message to ${b.commitMsgFile}: a short subject, then a body with the category and how the fix covers it.`,
+    `6. If the fix belongs in golemkit, write a short proposal (problem, category, evidence, proposed planner change, the scenario generator, how to test) to ${b.proposalFile}${b.frameworkWorktree ? `, and you may make the change in the golemkit worktree at ${b.frameworkWorktree} (a branch; it becomes a pull request after golemkit's own checks pass; never push it yourself)` : ''}.`,
     '',
     '## Standing rules',
     '',

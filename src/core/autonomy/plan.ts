@@ -6,7 +6,7 @@ import type { AutonomySettings } from './settings.ts'
 
 export type RunOutcome =
   | 'pushed' | 'committed' | 'uncommitted' | 'no_change' | 'check_failed' | 'push_conflict'
-  | 'agent_failed' | 'timed_out' | 'skipped' | 'error'
+  | 'agent_failed' | 'timed_out' | 'skipped' | 'error' | 'scenarios_failed'
 
 /** One line of the runs journal (data/autonomy/runs.jsonl). */
 export interface RunRecord {
@@ -32,6 +32,8 @@ export interface RunRecord {
   proposal?: boolean
   pr?: string
   framework?: { branch?: string, check?: { ok: boolean, ms: number } | null, pr?: string, detail: string }
+  /** The scenario gate (autonomy.scenarios): the category it ran and what came of it. */
+  scenarios?: { category: string, ok: boolean, skipped: boolean, detail: string, ms?: number }
 }
 
 export interface PlanInput {

@@ -10,6 +10,7 @@ import { buildBrief, cleanCommitMessage, fallbackSubject, scrubSecrets, STANDING
 import type { Problem } from './detect.ts'
 import type { RunOutcome, RunRecord } from './plan.ts'
 import type { AutonomySettings } from './settings.ts'
+import { gateCategory, scenarioVerdict, SCENARIO_COMMAND } from './scenarioGate.ts'
 
 export interface ExecOptions {
   cwd: string
@@ -158,7 +159,8 @@ export async function runOnce (ctx: RunContext): Promise<RunRecord> {
     const checkCmd = fillCommand(s.check || DEFAULT_CHECK, vars)
     const brief = buildBrief({
       runId: ctx.id, problem: ctx.problem, instance: ctx.instance, golemkitRoot: ctx.golemkitRoot, recentCommits: commits,
-      rules: [...STANDING_RULES, ...s.rules], checkCommand: checkCmd, commitMsgFile: COMMIT_MSG_FILE, proposalFile: PROPOSAL_FILE, frameworkWorktree: fw
+      rules: [...STANDING_RULES, ...s.rules], checkCommand: checkCmd, commitMsgFile: COMMIT_MSG_FILE, proposalFile: PROPOSAL_FILE, frameworkWorktree: fw,
+      category: gateCategory(ctx.problem), scenarioGate: s.scenarios.enabled
     })
     writeFileSync(join(runDir, 'brief.md'), brief)
     mkdirSync(join(wt, HANDBACK_DIR), { recursive: true })
@@ -200,6 +202,18 @@ export async function runOnce (ctx: RunContext): Promise<RunRecord> {
     rec.check = { ok: check.code === 0 && !check.timedOut, ms: check.ms }
     if (!rec.check.ok) return finish('check_failed', `the check failed (${check.timedOut ? 'timed out' : `exit ${check.code}`}): ${tail(check.stdout + check.stderr)}; the change is left in ${wt}${fwNote}`)
 
+    // the scenario gate: the category's randomized scenarios on the local test server
+    if (s.scenarios.enabled) {
+      const category = gateCategory(ctx.problem)
+      if (category === 'other') rec.scenarios = { category, ok: true, skipped: true, detail: 'not a movement, safety or needs problem: no scenarios to run' }
+      else {
+        const cmd = fillCommand(SCENARIO_COMMAND, { ...vars, category, runs: s.scenarios.runs, maxDrop: s.scenarios.maxDrop })
+        const r = await exec('sh', ['-c', cmd], { cwd: ctx.golemkitRoot, timeoutMs: s.scenarios.timeoutMinutes * 60_000, logFile: join(runDir, 'scenarios.log') })
+        rec.scenarios = { ...scenarioVerdict(category, { code: r.code, timedOut: r.timedOut, output: r.stdout + '\n' + r.stderr }, s.scenarios), ms: r.ms }
+        if (!rec.scenarios.ok) return finish('scenarios_failed', `${rec.scenarios.detail}; the change is left in ${wt}${fwNote}`)
+      }
+    }
+
     if (!s.git) return finish('uncommitted', `${changed.length} file(s) changed and the check passed; left uncommitted in ${wt} (autonomy.git is off)${fwNote}`)
     const msg = cleanCommitMessage(msgRaw, fallbackSubject(ctx.problem))
     writeFileSync(join(runDir, 'commit-msg'), msg + '\n')
@@ -231,7 +245,7 @@ export async function runOnce (ctx: RunContext): Promise<RunRecord> {
 
     async function finish (outcome: RunOutcome, detail: string): Promise<RunRecord> {
       // keep the worktree when the change is only there, or something went wrong
-      const keep = s.keepWorktrees || outcome === 'uncommitted' || outcome === 'check_failed' || outcome === 'error'
+      const keep = s.keepWorktrees || outcome === 'uncommitted' || outcome === 'check_failed' || outcome === 'scenarios_failed' || outcome === 'error'
       if (!keep) {
         await git(dir, ['worktree', 'remove', '--force', wt])
         if (outcome === 'pushed' || outcome === 'no_change' || outcome === 'agent_failed' || outcome === 'timed_out') await git(dir, ['branch', '-D', branch])

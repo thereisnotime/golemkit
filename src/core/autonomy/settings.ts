@@ -77,7 +77,15 @@ export const AUTONOMY_DEFAULTS = {
   /** Crashes (the process ended without a clean stop) within windowHours. */
   crashes: 1,
   /** After an autonomy commit: deaths + failures in `hours` after it above `factor` x the hours before (and at least minEvents) = regression; reverting is a candidate fix. */
-  regression: { hours: 6, factor: 2, minEvents: 4 }
+  regression: { hours: 6, factor: 2, minEvents: 4 },
+  /**
+   * The scenario gate (docs/guide/scenarios.md#the-autonomy-gate): after the check passes, run the
+   * problem category's randomized scenarios against the local test server and refuse to commit
+   * when that category's pass rate drops more than maxDrop below the instance's baseline
+   * (scenarios/baseline.json in the instance repo; written on the first run, raised when a run
+   * does better). No test server running: skipped unless requireServer.
+   */
+  scenarios: { enabled: false, runs: 3, maxDrop: 0.2, timeoutMinutes: 45, requireServer: false }
 }
 
 export type AutonomySettings = typeof AUTONOMY_DEFAULTS
@@ -116,7 +124,8 @@ export const AutonomySettingsSchema = z.object({
   failures: z.object({ count: z.number().int().min(2).max(1000), minutes: z.number().min(1).max(10_080) }).partial().strict(),
   idleBlockerMinutes: z.number().min(1).max(10_080),
   crashes: z.number().int().min(0).max(100),
-  regression: z.object({ hours: z.number().min(0.5).max(168), factor: z.number().min(1).max(100), minEvents: z.number().int().min(1).max(1000) }).partial().strict()
+  regression: z.object({ hours: z.number().min(0.5).max(168), factor: z.number().min(1).max(100), minEvents: z.number().int().min(1).max(1000) }).partial().strict(),
+  scenarios: z.object({ enabled: z.boolean(), runs: z.number().int().min(1).max(50), maxDrop: z.number().min(0).max(1), timeoutMinutes: z.number().min(1).max(600), requireServer: z.boolean() }).partial().strict()
 }).partial()
 
 /** Keys only a profile can set (commands and prompt text). */

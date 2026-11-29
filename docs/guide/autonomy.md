@@ -77,6 +77,9 @@ flowchart LR
    {worktree}`: the instance's tests, a typecheck against golemkit and golemkit's reload and
    adapter rules on instance code, see [the check](./instances#the-check)). A failure keeps the
    worktree and commits nothing.
+   With `autonomy.scenarios.enabled` the run then plays the problem category's randomized
+   scenarios on the local test server and refuses to commit (`scenarios_failed`) when that
+   category's pass rate drops below the instance's baseline ([the autonomy gate](./scenarios#the-autonomy-gate)).
 5. **Commit.** With `autonomy.git`, the change is committed with the agent's message cleaned up
    (one short subject, no em dashes, no Co-Authored-By or "Generated with" lines; a fallback from
    the problem otherwise). With `autonomy.push` it then runs `git pull --rebase` (a conflict aborts
@@ -149,9 +152,12 @@ Queued requests live in memory: a process restart drops them (the owner can ask 
   own login; restrict its tools in `agentCommand` (`--allowedTools`).
 - The agent never commits or pushes itself; golemkit's main is never pushed.
 - Standing rules in every brief (`STANDING_RULES` in `src/core/autonomy/brief.ts`), plus the
-  instance's `autonomy.rules` and its AGENTS.md: don't overfit (knobs, pure planners, tests for the
+  instance's `autonomy.rules` and its AGENTS.md: classify the problem as movement, safety, needs
+  or other (the brief carries a first guess), fix it inside that category's planner instead of
+  adding a special-case behaviour, add or extend a randomized scenario generator for the
+  category, and say in the commit how the fix covers the category ([scenarios](./scenarios)); don't overfit (knobs, pure planners, tests for the
   general rule); change only the instance repo; no game admin commands (gamerule, time, tp, op,
-  gamemode, give, ...); bots never start fights with players; nothing against a live server;
+  gamemode, give, ...) except scenario setup on the local test server; bots never start fights with players; nothing against a live server;
   rootless podman only, never docker; never print tokens or `.env` contents; human commit messages
   without em dashes or Co-Authored-By.
 
@@ -184,5 +190,6 @@ Queued requests live in memory: a process restart drops them (the owner can ask 
 | `idleBlockerMinutes` | 90 | |
 | `crashes` | 1 | within `windowHours`; 0 ignores crashes |
 | `regression` | `{ hours: 6, factor: 2, minEvents: 4 }` | |
+| `scenarios` | `{ enabled: false, runs: 3, maxDrop: 0.2, timeoutMinutes: 45, requireServer: false }` | the [scenario gate](./scenarios#the-autonomy-gate) |
 
 All but the profile-only ones are [live toggles](./live-config) (`autonomy.*`).

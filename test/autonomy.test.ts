@@ -458,3 +458,27 @@ test('supervisor request_fix: starts, queues behind a run and the gap, force, pa
   sup.stop()
   await agent.stop()
 })
+
+test('run: the scenario gate runs the problem category after the check; a drop keeps the change out, no server is skipped', async () => {
+  const calls: string[] = []
+  const gate = (code: number): Exec => async (cmd, args, o) => {
+    if (cmd === 'sh' && args[1]?.includes('scripts/scenarios/run.ts')) { calls.push(args[1]); return { code, stdout: 'needs 1/3 (baseline 3/3) REGRESSED', stderr: '', timedOut: false, ms: 5 } }
+    return defaultExec(cmd, args, o)
+  }
+  const a = repos()
+  const dropped = await runOnce(ctx(a.inst, { git: true, push: true, agentCommand: writeFix, check: 'true', scenarios: { ...AUTONOMY_DEFAULTS.scenarios, enabled: true } }, { exec: gate(1) }))
+  assert.equal(dropped.outcome, 'scenarios_failed', dropped.detail)
+  assert.equal(dropped.scenarios?.category, 'needs')
+  assert.match(calls[0]!, /run\.ts 'needs' --bot '.*' --runs '3' --max-drop '0\.2' --gate/)
+  assert.ok(dropped.worktree && existsSync(join(dropped.worktree, 'src', 'fix.ts')), 'the change is kept for a look')
+  assert.equal(sh(a.inst, `git --git-dir ${a.remote} rev-list --count main`), '1', 'nothing pushed')
+  const b = repos()
+  const noServer = await runOnce(ctx(b.inst, { git: true, push: true, agentCommand: writeFix, check: 'true', scenarios: { ...AUTONOMY_DEFAULTS.scenarios, enabled: true } }, { exec: gate(3) }))
+  assert.equal(noServer.outcome, 'pushed', noServer.detail)
+  assert.equal(noServer.scenarios?.skipped, true)
+  const c = repos()
+  const off = await runOnce(ctx(c.inst, { git: true, push: false, agentCommand: writeFix, check: 'true' }, { exec: gate(1) }))
+  assert.equal(off.outcome, 'committed')
+  assert.equal(off.scenarios, undefined, 'off by default')
+  assert.equal(calls.length, 2)
+})

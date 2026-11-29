@@ -93,6 +93,17 @@ survival-bench *args:
     @echo "{{BOLD}}{{BLUE}}==> survival benchmark {{args}}{{NORMAL}}"
     node --env-file-if-exists=.env scripts/survival-bench.ts {{args}}
 
+# Private local test server for scenarios (rootless podman, NeoForge 1.21.1, flat world, 127.0.0.1:25570): up | down [--purge] | reset | status | rcon "<cmd>"
+[group('scenarios')]
+testserver cmd="status" *args:
+    @node scripts/scenarios/testserver.ts {{cmd}} {{args}}
+
+# Randomized scenarios per category on the local test server, scorecard vs baseline: just scenarios [movement|safety|needs|all] [--runs N] [--seed S] [--bot pax|<instance-dir>] [--save-baseline] [--list]
+[group('scenarios')]
+scenarios category="all" *args:
+    @echo "{{BOLD}}{{BLUE}}==> scenarios {{category}} {{args}}{{NORMAL}}"
+    node scripts/scenarios/run.ts {{category}} {{args}}
+
 # Forget learned NeoForge channels (relearned on next join)
 [group('debug')]
 reset-channels:

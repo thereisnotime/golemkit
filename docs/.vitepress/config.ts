@@ -75,6 +75,7 @@ export default withMermaid(defineConfig({
           { text: 'Hot reload', link: '/guide/hot-reload' },
           { text: 'Instance directories', link: '/guide/instances' },
           { text: 'Autonomy', link: '/guide/autonomy' },
+          { text: 'Scenarios and the test server', link: '/guide/scenarios' },
           { text: 'Deployment', link: '/guide/deployment' }
         ]
       },

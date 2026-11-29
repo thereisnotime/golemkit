@@ -1,0 +1,75 @@
+// The private local test server that scenarios run against (docs/guide/scenarios.md#the-test-server).
+// Rootless podman only. Everything binds to 127.0.0.1; RCON is for scenario setup only.
+import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { randomBytes } from 'node:crypto'
+import { dirname, join, resolve } from 'node:path'
+
+export const ROOT = resolve(import.meta.dirname, '..', '..')
+
+const env = process.env
+const int = (v: string | undefined, d: number): number => { const n = Number(v); return Number.isInteger(n) && n > 0 ? n : d }
+
+export type TestServerType = 'NEOFORGE' | 'VANILLA' | 'PAPER'
+
+export const TESTSERVER = {
+  container: 'golemkit-testserver',
+  volume: 'golemkit-testserver-data',
+  image: env.GOLEM_TESTSERVER_IMAGE || 'docker.io/itzg/minecraft-server:java21',
+  host: '127.0.0.1',
+  port: int(env.GOLEM_TESTSERVER_PORT, 25570),
+  rconPort: int(env.GOLEM_TESTSERVER_RCON_PORT, 25571),
+  /** The production platform is NeoForge 1.21.1 (src/adapters/minecraft-java/platforms/neoforge). */
+  type: (env.GOLEM_TESTSERVER_TYPE?.toUpperCase() || 'NEOFORGE') as TestServerType,
+  version: '1.21.1',
+  neoforgeVersion: env.GOLEM_TESTSERVER_NEOFORGE || '21.1.268',
+  seed: 'golemkit-scenarios',
+  memory: env.GOLEM_TESTSERVER_MEMORY || '3G',
+  spawnProtection: 16,
+  /** Where the world spawn sits: scenarios stay 1000+ blocks away from it except the spawn protection one. */
+  worldSpawn: { x: 0, y: 65, z: 0 },
+  /** Ground level of the flat world: grass at y 64, so the bot stands at y 65; stone from y 60 down to -63. */
+  groundY: 64,
+  secretFile: join(ROOT, 'data', 'testserver', 'rcon.secret')
+}
+
+/**
+ * MC_PLATFORM for the bot that joins it (GOLEM_TESTSERVER_PLATFORM overrides). On the NeoForge
+ * server the bot joins as a vanilla client, which NeoForge accepts when no mod is required: with
+ * the neoforge platform, minecraft-protocol 1.68 rejects plain NeoForge 21.1's command tree
+ * ("impossible command tree": NeoForge's own argument types throw the parse off) and drops the
+ * connection. The world, mobs and rules are still NeoForge's.
+ */
+export function platformOf (type: TestServerType): 'neoforge' | 'vanilla' | 'paper' {
+  const o = env.GOLEM_TESTSERVER_PLATFORM
+  if (o === 'neoforge' || o === 'vanilla' || o === 'paper') return o
+  return type === 'PAPER' ? 'paper' : 'vanilla'
+}
+
+/**
+ * The flat world's layers: bedrock, 124 stone, 3 dirt, grass (top at y 64). No trees, caves or
+ * lakes: every feature a scenario needs it builds itself. The surface sits above y 40, where
+ * slimes spawn in slime chunks at any light (a default superflat world is full of them).
+ */
+export const FLAT_WORLD = {
+  layers: [
+    { block: 'minecraft:bedrock', height: 1 },
+    { block: 'minecraft:stone', height: 124 },
+    { block: 'minecraft:dirt', height: 3 },
+    { block: 'minecraft:grass_block', height: 1 }
+  ],
+  biome: 'minecraft:plains',
+  features: false,
+  lakes: false
+}
+
+/** The RCON password: made once, kept in data/testserver/rcon.secret (mode 600, gitignored), never printed. */
+export function rconPassword (create = false): string | null {
+  const f = TESTSERVER.secretFile
+  if (existsSync(f)) return readFileSync(f, 'utf8').trim()
+  if (!create) return null
+  mkdirSync(dirname(f), { recursive: true })
+  const pw = randomBytes(18).toString('base64url')
+  writeFileSync(f, pw + '\n', { mode: 0o600 })
+  chmodSync(f, 0o600)
+  return pw
+}

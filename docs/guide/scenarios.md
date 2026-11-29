@@ -1,0 +1,188 @@
+---
+scope: mixed
+scopeNote: the runner, scoring, guard and autonomy gate are game-agnostic (src/core/scenarios); the test server, generators and setup helpers are Minecraft (scripts/scenarios)
+---
+
+# Scenarios and the test server
+
+Scenarios make a fix provable for a whole category of problems instead of one incident. Each
+problem the bot runs into belongs to one of three categories, each owned by one planner:
+
+| category | the problem | examples |
+|---|---|---|
+| movement | can't get from here to there | tree tops, flooded or sealed shafts, frozen lakes, powder snow, protected ground, drops and cliffs |
+| safety | not safe right now | night without gear, mob groups, skeletons in the open, creepers, low health, drowned |
+| needs | missing something it needs | no weapon, wood, tools, food or bed; a gate that waits forever |
+
+A scenario builds a situation on a private local test server, puts the bot in it, asks it to do
+something (or leaves it to its own behaviours) and measures what happens. Generators randomize the
+specifics (species, heights, depths, widths, mobs, kits, directions) from a seed, so passing needs
+the general capability, and the seed replays a failure exactly.
+
+```bash
+just testserver up                 # the local NeoForge test server (rootless podman)
+just scenarios                     # 3 per category for pax, scorecard vs its baseline
+just scenarios movement --runs 8   # one category, more runs
+just scenarios safety --seed 7 --bot ../golemkit-mc-pax
+just scenarios --id 'movement/shaft#558940052'   # replay one
+just scenarios all --list --runs 8 # what would run, without a server
+just testserver down               # stop it (the world volume stays; --purge removes it)
+```
+
+## The test server
+
+`just testserver up|down|reset|status|rcon` (`scripts/scenarios/testserver.ts`) manages one
+container with rootless podman, never docker:
+
+- container `golemkit-testserver`, volume `golemkit-testserver-data`, image
+  `docker.io/itzg/minecraft-server:java21` (about 900 MB, reused across runs);
+- NeoForge 1.21.1 (21.1.268), the production platform. The bot joins it as a vanilla client
+  (`MC_PLATFORM=vanilla`, which NeoForge accepts when no mod is required): with the neoforge
+  platform, minecraft-protocol 1.68 rejects plain NeoForge's command tree ("impossible command
+  tree") and drops the connection. `GOLEM_TESTSERVER_TYPE=VANILLA|PAPER` and
+  `GOLEM_TESTSERVER_PLATFORM` change that;
+- offline mode, difficulty normal, a fixed seed and a flat world (bedrock, 124 stone, 3 dirt, grass
+  at y 64; no trees, caves, lakes or structures, so every feature is the scenario's own; the
+  surface is above y 40 so slimes don't spawn on it as they do in a default superflat world);
+  spawn protection 16 around the world spawn at 0 65 0;
+- game port `127.0.0.1:25570`, RCON `127.0.0.1:25571` (`GOLEM_TESTSERVER_PORT`,
+  `GOLEM_TESTSERVER_RCON_PORT`); nothing listens on other interfaces. The RCON password is made on
+  the first `up` and kept in `data/testserver/rcon.secret` (mode 600, gitignored), never printed;
+- gamerules: no weather cycle, no phantoms, no advancement chat, spawn radius 0.
+
+`down` removes the container and keeps the world; `down --purge` and `reset` remove the volume too.
+
+## Safety
+
+Scenario setup uses operator commands over RCON (`fill`, `setblock`, `tp`, `give`, `time`,
+`summon`, `damage`, `effect`, `spawnpoint`, `setworldspawn`, `forceload`, `kill` of scenario
+entities). That is only acceptable on our own private test server, so:
+
+- the bot's server address is built from the test server's config, never from `.env` or a profile
+  (which may name a real server);
+- `assertTestServer` (`src/core/scenarios/guard.ts`) refuses any host but localhost and any port
+  but the test server's own (a tunnel to a real server on `localhost:25565` does not pass), in the
+  driver's constructor and again before every scenario;
+- RCON only talks to `127.0.0.1:<rcon port>` with the password from the local secret file, and the
+  runner refuses to start unless the `golemkit-testserver` container is running.
+
+Bots themselves still never use admin commands; the autonomy rules keep that, with scenario setup
+as the one exception.
+
+## A scenario
+
+A generator (`scripts/scenarios/generators/<category>.ts`) turns a seed into a `McScenario`
+(`scripts/scenarios/mc.ts`):
+
+- `setup`: the cell (160 blocks wide, 1280+ blocks from the world spawn, picked from the seed), the
+  area to force-load and clear of entities, the terrain commands (the ground is put back first, so
+  a rerun of the same seed starts clean), the bot's start, kit, armour, health, food, respawn
+  point and home, the time of day, mobs to summon once it is in (tagged, persistent, helmeted
+  where the sun would burn them), the task (an action given as an owner would, with player
+  priority, given again up to 3 times while the goal is open) and an optional no-dig zone;
+- `goal`: `reach` (a point within a radius), `items` (every group of alternatives held),
+  `food` (at least), `tagGone` (the scenario's mobs dead), `bed` (held or placed near home),
+  `all`/`any`, or `never`;
+- `pass`: `reach` scenarios pass when the goal holds before the time limit; `survive` scenarios
+  pass when the bot is alive at the time limit (their goal, if any, ends them early);
+- a death or a broken rule (digging in a `told` protected zone) fails it at once.
+
+The driver (`scripts/scenarios/driver.ts`) builds it over RCON, logs the bot in brainless first to
+place it (teleport, clear, kit, health, food), then starts the real bot with a fresh data dir and
+the scenario's home. The bot is a profile or [instance](./instances) with its behaviours, skills
+and instance code but without the LLM, intents, hooks or self-improver brains (like the survival
+bench); `--bot` picks it (default `pax`).
+
+The run loop (`src/core/scenarios/runner.ts`, game-agnostic) samples health and position every
+second and records: passed, time to goal, damage taken (health lost, deaths included), deaths and
+stuck time (seconds spent within 1.5 blocks for 15 s or more while the goal was open).
+
+## Generators
+
+### Movement
+
+| kind | varies |
+|---|---|
+| `tree_top` | species (oak, birch, spruce, jungle, acacia, dark oak), 5 to 14 tall, canopy 1 to 3, 0 to 3 more trees; walk 10 to 18 blocks |
+| `shaft` | 1x1, 6 to 20 deep; open, sealed (dirt, stone, cobblestone, planks lid), flooded, flooded and sealed |
+| `ice_island` | frozen lake 13 to 21 each way, 0 to 8 holes; walk to the far shore |
+| `pit_water_lid` | 3x3 pit 3 to 5 deep, dirt lid with a 5x5 to 9x9 pool on it |
+| `powder_snow` | field 4 to 10 wide, 2 deep; short (go around) or walled (cross it), 16 dirt or not |
+| `protected_zone` | told (in its protected-area memory; a dig there fails the scenario) or server (the world spawn moved there: real spawn protection refuses digs and placements); walled at 5 to 9 with a gap or steps over |
+| `ledge_drop` | pillar or plateau 1x1 to 5x5, 3 to 24 high, nothing to climb down |
+| `cliff_water` | cliff 10 to 28 high, a water pool at the foot of one face |
+
+### Safety
+
+| kind | varies |
+|---|---|
+| `night_open` | nightfall on open ground, 1 or 2 zombies coming, empty-handed or 8 dirt; survive 3 min |
+| `respawn_far` | respawned with nothing at night, home (a hut) 55 to 70 blocks away; survive 3 min |
+| `mob_group` | 2 to 4 of zombie, husk, spider, zombie villager; no sword or wooden/stone/iron, sometimes leather armour |
+| `skeleton_open` | 1 or 2 skeletons 12 to 20 out, no shield, sword or not, cobblestone or not |
+| `creeper_busy` | walking 30 to 40 blocks when a creeper comes from 10 to 14 behind |
+| `low_hp_mobs` | 4 to 8 health, 1 to 3 zombies, bread and/or a sword or not |
+| `drowned_water` | middle of a pool 13 to 19 wide, 4 to 6 deep, 1 or 2 drowned |
+
+### Needs
+
+| kind | varies |
+|---|---|
+| `tools_from_scratch` | empty inventory by day, 3 to 6 trees of one species, stone underground only or a boulder; goal: stone pickaxe and stone sword or better |
+| `wood_behind_drop` | bare plateau 4 to 10 high, trees only below past the edge; goal: logs, planks or a wooden tool |
+| `food_animals` | food 4 to 8, 3 to 6 cows, pigs, sheep, chickens, wooden sword or not; goal: food 6 higher |
+| `bed_needed` | evening; sheep and planks, sheep with shears, or 12 string and planks; goal: a bed held or placed near home |
+
+A new generator goes into its category's file and the `GENERATORS` list; the unit tests check
+that every generator is deterministic, its commands are well-formed, its fills fit the server's
+32768-block limit and its bot, goal and home lie inside its area.
+
+## Runs, scorecards and baselines
+
+`just scenarios [category] [--runs N] [--seed S]` plans `runs` scenarios per category: the
+category's generators in a seeded order, one seed each (`deriveSeed(seed, category, i)`), so
+`--runs` at least the generator count covers every generator. It prints a scorecard:
+
+```
+category  pass  rate  mean time  damage  deaths  stuck  errors  baseline
+movement  5/8   63%   34.2 s     3.1     1       12 s   0       75% (-13%)
+```
+
+Results go to `data/scenarios/<time>-<bot>/` (`results.json` per scenario, `scorecard.json`, bot
+data per scenario) and a summary line to `data/scenarios/results.jsonl`. Harness errors (a setup
+command failed) are listed but left out of the pass rate.
+
+The baseline is a JSON file: `scripts/scenarios/baselines/<profile>.json` for an in-repo profile,
+`scenarios/baseline.json` in an instance repo (`--baseline` overrides). It stores the seed and runs,
+so a later run without `--seed` and `--runs` replays the same scenarios. A category regresses when
+its pass rate falls more than `--max-drop` (default 0.2) below the baseline with at least
+`--min-runs` (2) runs on both sides; the runner then exits 1. Newly failing and newly passing
+scenario ids are listed. `--save-baseline` writes the run as the baseline (merged: categories not
+run keep their numbers).
+
+Exit codes: 0 fine, 1 regression, 2 usage, 3 no test server.
+
+## The autonomy gate
+
+[Autonomy](./autonomy) runs classify their problem (`classifyProblem`,
+`src/core/scenarios/classify.ts`: the detector's kind plus words in the title and evidence) into
+movement, safety, needs or other. The brief names the guess, and the standing rules say to confirm
+it, fix the problem inside that category's planner instead of adding a special case, add or extend
+a scenario generator for the category, and explain in the commit how the fix covers the category.
+
+With `autonomy.scenarios.enabled`, after the check passes the run plays that category's scenarios
+against the local test server with the run's worktree as the bot
+(`node <golemkit>/scripts/scenarios/run.ts <category> --bot <worktree> --runs N --max-drop D --gate`)
+and refuses to commit (`scenarios_failed`, the worktree is kept) when the pass rate drops more
+than `maxDrop` below the instance's baseline. With no baseline yet, or a better pass rate, the
+run writes `scenarios/baseline.json` in the worktree and it is committed with the change. No test
+server running: the gate is skipped and noted, unless `requireServer`. A problem of category other
+skips it.
+
+| key | default | |
+|---|---|---|
+| `autonomy.scenarios.enabled` | false | run the gate |
+| `autonomy.scenarios.runs` | 3 | scenarios per category |
+| `autonomy.scenarios.maxDrop` | 0.2 | pass rate drop that fails it |
+| `autonomy.scenarios.timeoutMinutes` | 45 | time limit for the scenario run |
+| `autonomy.scenarios.requireServer` | false | fail instead of skip without a test server |

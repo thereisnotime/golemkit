@@ -223,6 +223,11 @@ can't change their own.
 | `autonomy.regression.hours` | 0.5–168 | hours before and after an autonomy commit compared for a regression (default 6) |
 | `autonomy.regression.factor` | 1–100 | deaths + failures after the commit above this many times the rate before = regression (default 2) |
 | `autonomy.regression.minEvents` | 1–1000 | fewest deaths + failures after a commit for a regression (default 4) |
+| `autonomy.scenarios.enabled` | on/off | after the check, run the problem category's [scenarios](./scenarios) on the local test server and refuse to commit when its pass rate drops (default off) |
+| `autonomy.scenarios.runs` | 1–50 | scenarios per category in the scenario gate (default 3) |
+| `autonomy.scenarios.maxDrop` | 0–1 | pass rate drop below the baseline that fails the scenario gate (default 0.2) |
+| `autonomy.scenarios.timeoutMinutes` | 1–600 | the scenario gate's time limit, minutes (default 45) |
+| `autonomy.scenarios.requireServer` | on/off | fail the scenario gate when no local test server runs (default off: skipped) |
 | `trips.enabled` | on/off | [trips](./behaviors#trips) that behaviours start: prepare (food from own chests, weapon, health) and turn back when food or daylight runs short (default on) |
 | `trips.food` | 0–64 | food items to top up to from the pantry (own and configured chests near home) before a trip (default 8) |
 | `trips.minFood` | 0–64 | fewest food items to leave with; food trips are exempt (default 4) |
