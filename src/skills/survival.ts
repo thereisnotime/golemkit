@@ -152,12 +152,12 @@ export class ShelteredError extends Error {
 }
 
 /** Sealed in a pit at night (unstickPlan.sheltered); false without a world to read. */
-export function shelteredHere (bot: Bot): boolean {
+export function shelteredHere (bot: Bot, anyTime = false): boolean {
   try {
     const feet = bot.entity.position.floored()
     const sides = [0, 1].flatMap(dy => SIDES.map(([dx, dz]) => cellAt(bot, feet.offset(dx, dy, dz))))
     const column = Array.from({ length: 6 }, (_, dy) => cellAt(bot, feet.offset(0, dy, 0)))
-    return sheltered({ sides, column, night: isNight(bot) })
+    return sheltered({ sides, column, night: anyTime || isNight(bot) })
   } catch { return false } // not spawned yet, a test double
 }
 

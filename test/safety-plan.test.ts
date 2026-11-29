@@ -324,3 +324,11 @@ test('settings: defaults, a bad value keeps the default, every key has a toggle,
   assert.equal(safetyPlan(sit({ ...night, home: { dist: 300 } }), { ...SAFETY_DEFAULTS, enabled: false }).option, 'none')
   assert.equal(safetyPlan(sit({ drowning: true }), { ...SAFETY_DEFAULTS, enabled: false }).option, 'air', 'hard rules stay')
 })
+
+test('sealed in by day, even where it is dark: carry on (leave the shelter); at night: hold', () => {
+  for (const dark of [false, true]) {
+    const day = safetyPlan(sit({ sealed: true, roofed: true, dark, health: 20, food: 12, weapon: fist }))
+    assert.equal(day.option, 'none', `dark ${dark}: ${day.why}`)
+  }
+  assert.equal(safetyPlan(sit({ ...night, sealed: true, roofed: true, weapon: fist })).option, 'hold')
+})

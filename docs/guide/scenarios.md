@@ -137,6 +137,7 @@ whatever the planner did and proved nothing.
 | `creeper_busy` | walking 30 to 40 blocks when a creeper comes from 10 to 14 behind |
 | `low_hp_mobs` | 4 to 8 health, 1 to 3 zombies, bread and/or a sword or not |
 | `night_shelter_needs` | late at night, sealed 3 deep or on open ground with 8 dirt, no bed, food 10 to 14, sheep 36 to 44 out, sometimes a zombie; must still be sheltered near the start at dawn |
+| `dawn_leave` | sealed 3 deep in a hole (dark inside) just after dawn, food 8 to 12, sheep 20 to 30 out: out of the hole within 90 s |
 | `drowned_water` | middle of a pool 13 to 19 wide, 4 to 6 deep, 1 or 2 drowned |
 
 ### Needs

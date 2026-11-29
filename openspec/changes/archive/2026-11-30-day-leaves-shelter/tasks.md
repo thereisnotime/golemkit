@@ -1,0 +1,1 @@
+- [x] none by time of day; dark not in its own cell; dawn_leave scenario; test

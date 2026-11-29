@@ -56,6 +56,8 @@ export type McGoal =
   /** Under a solid roof within 3 blocks, walled in at the feet and head, within `radius` of `near`. */
   | { type: 'sheltered', near: P3, radius: number }
   | { type: 'all', of: McGoal[] }
+  /** The goal does not hold (say, no longer sheltered). */
+  | { type: 'not', of: McGoal }
   | { type: 'any', of: McGoal[] }
 
 export type McScenario = ScenarioSpec<McSetup, McGoal>
@@ -215,6 +217,7 @@ export async function goalHolds (g: McGoal, v: GoalView): Promise<boolean> {
     case 'bed': return v.items.some(n => /_bed$/.test(n)) || v.bedNear(g.near, g.radius)
     case 'never': return false
     case 'sheltered': return Math.hypot(v.pos.x - (g.near.x + 0.5), v.pos.z - (g.near.z + 0.5)) <= g.radius && !!v.sheltered?.()
+    case 'not': return !await goalHolds(g.of, v)
     case 'all': { for (const x of g.of) if (!await goalHolds(x, v)) return false; return true }
     case 'any': { for (const x of g.of) if (await goalHolds(x, v)) return true; return false }
   }

@@ -140,7 +140,8 @@ export function readSituation (bot: Bot, agent: Agent, o: SituationOpts = {}): S
     difficulty: difficultyOf(bot),
     night: dawn > 0,
     toDawnS: dawn,
-    dark: dawn === 0 && typeof sky === 'number' && sky < 8 && ((bot.blockAt(feet) as any)?.light ?? 15) < 8,
+    // a cave by day; not its own sealed cell (dark, but nothing spawns in a closed 1x2 space)
+    dark: dawn === 0 && typeof sky === 'number' && sky < 8 && ((bot.blockAt(feet) as any)?.light ?? 15) < 8 && !shelteredHere(bot, true),
     home: homeHere && homeDist !== null ? { dist: homeDist, throughThreats: homeThroughThreats(rel(homeHere), raw.filter(x => x.dist <= 12).map(x => rel(x.pos))) } : null,
     atHome: homeDist !== null && homeDist <= (o.homeRange ?? 8),
     bed: agent.getAction?.('sleep') && dawn > 0 ? (d => d === null ? null : { dist: d })(bedDist(bot)) : null,
