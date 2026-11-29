@@ -83,24 +83,68 @@ async function fallback (bot: Bot, goal: Goal, signal: AbortSignal, err: unknown
   }
 }
 
+/** A fixed point the goal heads for (GoalBlock, GoalNear, GoalXZ, GoalGetToBlock, GoalLookAtBlock), or null (follow, invert, composite). */
+function fixedTarget (goal: Goal): { x: number, y?: number, z: number } | null {
+  const g = goal as { x?: unknown, y?: unknown, z?: unknown, pos?: { x: number, y: number, z: number } }
+  if (typeof g?.x === 'number' && typeof g.z === 'number') return { x: g.x, z: g.z, ...(typeof g.y === 'number' ? { y: g.y } : {}) }
+  if (g?.pos && typeof g.pos.x === 'number') return { x: g.pos.x, y: g.pos.y, z: g.pos.z }
+  return null
+}
+
+/** How long a walk may go without getting a block closer before the pathfinder is stopped and the local planner takes over. */
+export const NO_PROGRESS_MS = 30_000
+
+/** The pathfinder neither failed nor got closer for NO_PROGRESS_MS (seen live: 150 s wedged in a cliff face it had dug into). */
+export class NoProgressError extends Error {
+  override name = 'NoProgress'
+}
+
+/** gotoOnce with a watchdog: a walk to a fixed point that gets no closer for NO_PROGRESS_MS throws NoProgressError. */
+async function gotoWatched (bot: Bot, goal: Goal, signal: AbortSignal): Promise<void> {
+  const t = fixedTarget(goal)
+  if (!t) return gotoOnce(bot, goal, signal)
+  const dist = (): number => {
+    const p = bot.entity?.position
+    return p ? Math.hypot(p.x - t.x, t.y === undefined ? 0 : p.y - t.y, p.z - t.z) : Infinity
+  }
+  const ctl = new AbortController()
+  let best = dist()
+  let bestAt = Date.now()
+  let stalled = false
+  const watch = setInterval(() => {
+    const d = dist()
+    if (d < best - 1) { best = d; bestAt = Date.now() } else if (Date.now() - bestAt > NO_PROGRESS_MS) { stalled = true; ctl.abort() }
+  }, 1000)
+  try {
+    await gotoOnce(bot, goal, AbortSignal.any([signal, ctl.signal]))
+  } catch (e) {
+    if (stalled && !signal.aborted) throw new NoProgressError(`no closer to the goal in ${NO_PROGRESS_MS / 1000} s, at ${fmtPos(bot.entity.position)}`)
+    throw e
+  } finally {
+    clearInterval(watch)
+  }
+}
+
 /**
  * pathfinder.goto that stops when the signal aborts. When the pathfinder finds no way and the bot
- * hasn't moved, the local planner (skills/localMove.ts, set with setPathFailHandler) tries, then
- * the pathfinder gets one more go from wherever that left the bot.
+ * hasn't moved, or it gets no closer for NO_PROGRESS_MS wherever it wandered meanwhile, the local
+ * planner (skills/localMove.ts, set with setPathFailHandler) tries, then the pathfinder gets one
+ * more go from wherever that left the bot.
  */
 export async function goto (bot: Bot, goal: Goal, signal: AbortSignal): Promise<void> {
   const from = posOf(bot)
   try {
-    await gotoOnce(bot, goal, signal)
+    await gotoWatched(bot, goal, signal)
     // the pathfinder also "arrives" with an empty path when there is none (seen live: done in 5 ms, 80 blocks out)
     if (!short(bot, goal)) return
     const r = await fallback(bot, goal, signal, new Error('the path ended short of the goal'), from)
-    if (r === 'moved') await gotoOnce(bot, goal, signal)
+    if (r === 'moved') await gotoWatched(bot, goal, signal)
   } catch (e) {
-    const r = await fallback(bot, goal, signal, e, from)
+    // stalled: counts as not having moved, from where it stalled
+    const r = await fallback(bot, goal, signal, e, e instanceof NoProgressError ? posOf(bot) : from)
     if (r === 'reached') return
     if (r !== 'moved') throw e
-    await gotoOnce(bot, goal, signal)
+    await gotoWatched(bot, goal, signal)
   }
 }
 
