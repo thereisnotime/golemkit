@@ -20,6 +20,7 @@
       "guard",
       "defend (internal)",
       "retreat (internal)",
+      "shelter",
       "hunt",
       "creeper (internal)",
       "gear_up",
@@ -148,7 +149,7 @@
       },
       {
         "name": "config_set",
-        "description": "Change a setting live (owners only), e.g. config_set llm.listen all, config_set reflexes.retreatBelow 6. Persists until config_reset.",
+        "description": "Change a setting live (owners only), e.g. config_set llm.listen all, config_set reflexes.eatBelow 12. Persists until config_reset.",
         "inputSchema": {
           "$schema": "https://json-schema.org/draft/2020-12/schema",
           "type": "object",
@@ -327,6 +328,41 @@
             "radius": {
               "default": 12,
               "type": "number"
+            }
+          }
+        },
+        "exclusive": true,
+        "longRunning": true
+      },
+      {
+        "name": "shelter",
+        "description": "Close itself in until morning (or until the mobs leave) by whatever works where it is: walk out of a protected area and off ice or water first, then dig down and seal the hole, or wall itself in with carried blocks, or pillar up out of melee reach. Used by stay_safe.",
+        "inputSchema": {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "type": "object",
+          "properties": {
+            "method": {
+              "default": "auto",
+              "description": "how; auto lets the safety planner pick",
+              "type": "string",
+              "enum": [
+                "auto",
+                "dig",
+                "enclose",
+                "pillar"
+              ]
+            },
+            "untilDay": {
+              "default": true,
+              "description": "stay until morning instead of until the mobs leave",
+              "type": "boolean"
+            },
+            "maxMinutes": {
+              "default": 15,
+              "description": "give up waiting after this long",
+              "type": "number",
+              "minimum": 0.5,
+              "maximum": 15
             }
           }
         },
@@ -930,7 +966,7 @@
         "longRunning": false
       }
     ],
-    "help": "commands: !pos !hp !stop !say !config_list !config_get !config_set !config_reset !come !follow !goto !goto_player !look_at !jump !attack !guard !hunt !gear_up !pvp !attack_player !spare_player !hunt_player !pvp_list !eat !sleep !wake !pillar !climb_out !bunker !get_down !inventory !drop !equip !collect !recall_events !last_death !history !goto_death !protect !feed_player !scene_start !scene_stop !scene_status !scene_list !status !reload !autonomy (!help <command> for details)"
+    "help": "commands: !pos !hp !stop !say !config_list !config_get !config_set !config_reset !come !follow !goto !goto_player !look_at !jump !attack !guard !shelter !hunt !gear_up !pvp !attack_player !spare_player !hunt_player !pvp_list !eat !sleep !wake !pillar !climb_out !bunker !get_down !inventory !drop !equip !collect !recall_events !last_death !history !goto_death !protect !feed_player !scene_start !scene_stop !scene_status !scene_list !status !reload !autonomy (!help <command> for details)"
   },
   "variant:apprentice": {
     "actions": [
@@ -949,6 +985,7 @@
       "guard",
       "defend (internal)",
       "retreat (internal)",
+      "shelter",
       "hunt",
       "creeper (internal)",
       "gear_up",
@@ -1183,6 +1220,41 @@
             "radius": {
               "default": 12,
               "type": "number"
+            }
+          }
+        },
+        "exclusive": true,
+        "longRunning": true
+      },
+      {
+        "name": "shelter",
+        "description": "Close itself in until morning (or until the mobs leave) by whatever works where it is: walk out of a protected area and off ice or water first, then dig down and seal the hole, or wall itself in with carried blocks, or pillar up out of melee reach. Used by stay_safe.",
+        "inputSchema": {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "type": "object",
+          "properties": {
+            "method": {
+              "default": "auto",
+              "description": "how; auto lets the safety planner pick",
+              "type": "string",
+              "enum": [
+                "auto",
+                "dig",
+                "enclose",
+                "pillar"
+              ]
+            },
+            "untilDay": {
+              "default": true,
+              "description": "stay until morning instead of until the mobs leave",
+              "type": "boolean"
+            },
+            "maxMinutes": {
+              "default": 15,
+              "description": "give up waiting after this long",
+              "type": "number",
+              "minimum": 0.5,
+              "maximum": 15
             }
           }
         },
@@ -1758,7 +1830,7 @@
         "longRunning": false
       }
     ],
-    "help": "commands: !pos !hp !stop !say !come !follow !goto !goto_player !look_at !jump !attack !guard !hunt !gear_up !pvp !attack_player !spare_player !hunt_player !pvp_list !eat !sleep !wake !pillar !climb_out !bunker !get_down !inventory !drop !equip !wander !set_home !go_home !remember_place !forget_place !places !goto_place !flee !prepare_trip !status !reload !autonomy (!help <command> for details)"
+    "help": "commands: !pos !hp !stop !say !come !follow !goto !goto_player !look_at !jump !attack !guard !shelter !hunt !gear_up !pvp !attack_player !spare_player !hunt_player !pvp_list !eat !sleep !wake !pillar !climb_out !bunker !get_down !inventory !drop !equip !wander !set_home !go_home !remember_place !forget_place !places !goto_place !flee !prepare_trip !status !reload !autonomy (!help <command> for details)"
   },
   "variant:buddy": {
     "actions": [
@@ -1781,6 +1853,7 @@
       "guard",
       "defend (internal)",
       "retreat (internal)",
+      "shelter",
       "hunt",
       "creeper (internal)",
       "gear_up",
@@ -1901,7 +1974,7 @@
       },
       {
         "name": "config_set",
-        "description": "Change a setting live (owners only), e.g. config_set llm.listen all, config_set reflexes.retreatBelow 6. Persists until config_reset.",
+        "description": "Change a setting live (owners only), e.g. config_set llm.listen all, config_set reflexes.eatBelow 12. Persists until config_reset.",
         "inputSchema": {
           "$schema": "https://json-schema.org/draft/2020-12/schema",
           "type": "object",
@@ -2080,6 +2153,41 @@
             "radius": {
               "default": 12,
               "type": "number"
+            }
+          }
+        },
+        "exclusive": true,
+        "longRunning": true
+      },
+      {
+        "name": "shelter",
+        "description": "Close itself in until morning (or until the mobs leave) by whatever works where it is: walk out of a protected area and off ice or water first, then dig down and seal the hole, or wall itself in with carried blocks, or pillar up out of melee reach. Used by stay_safe.",
+        "inputSchema": {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "type": "object",
+          "properties": {
+            "method": {
+              "default": "auto",
+              "description": "how; auto lets the safety planner pick",
+              "type": "string",
+              "enum": [
+                "auto",
+                "dig",
+                "enclose",
+                "pillar"
+              ]
+            },
+            "untilDay": {
+              "default": true,
+              "description": "stay until morning instead of until the mobs leave",
+              "type": "boolean"
+            },
+            "maxMinutes": {
+              "default": 15,
+              "description": "give up waiting after this long",
+              "type": "number",
+              "minimum": 0.5,
+              "maximum": 15
             }
           }
         },
@@ -2625,7 +2733,7 @@
         "longRunning": false
       }
     ],
-    "help": "commands: !pos !hp !stop !say !config_list !config_get !config_set !config_reset !come !follow !goto !goto_player !look_at !jump !attack !guard !hunt !gear_up !pvp !attack_player !spare_player !hunt_player !pvp_list !eat !sleep !wake !pillar !climb_out !bunker !get_down !inventory !drop !equip !collect !recall_events !last_death !history !goto_death !protect !feed_player !status !reload !autonomy (!help <command> for details)"
+    "help": "commands: !pos !hp !stop !say !config_list !config_get !config_set !config_reset !come !follow !goto !goto_player !look_at !jump !attack !guard !shelter !hunt !gear_up !pvp !attack_player !spare_player !hunt_player !pvp_list !eat !sleep !wake !pillar !climb_out !bunker !get_down !inventory !drop !equip !collect !recall_events !last_death !history !goto_death !protect !feed_player !status !reload !autonomy (!help <command> for details)"
   },
   "variant:companion": {
     "actions": [
@@ -2648,6 +2756,7 @@
       "guard",
       "defend (internal)",
       "retreat (internal)",
+      "shelter",
       "hunt",
       "creeper (internal)",
       "gear_up",
@@ -2861,7 +2970,7 @@
       },
       {
         "name": "config_set",
-        "description": "Change a setting live (owners only), e.g. config_set llm.listen all, config_set reflexes.retreatBelow 6. Persists until config_reset.",
+        "description": "Change a setting live (owners only), e.g. config_set llm.listen all, config_set reflexes.eatBelow 12. Persists until config_reset.",
         "inputSchema": {
           "$schema": "https://json-schema.org/draft/2020-12/schema",
           "type": "object",
@@ -3040,6 +3149,41 @@
             "radius": {
               "default": 12,
               "type": "number"
+            }
+          }
+        },
+        "exclusive": true,
+        "longRunning": true
+      },
+      {
+        "name": "shelter",
+        "description": "Close itself in until morning (or until the mobs leave) by whatever works where it is: walk out of a protected area and off ice or water first, then dig down and seal the hole, or wall itself in with carried blocks, or pillar up out of melee reach. Used by stay_safe.",
+        "inputSchema": {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "type": "object",
+          "properties": {
+            "method": {
+              "default": "auto",
+              "description": "how; auto lets the safety planner pick",
+              "type": "string",
+              "enum": [
+                "auto",
+                "dig",
+                "enclose",
+                "pillar"
+              ]
+            },
+            "untilDay": {
+              "default": true,
+              "description": "stay until morning instead of until the mobs leave",
+              "type": "boolean"
+            },
+            "maxMinutes": {
+              "default": 15,
+              "description": "give up waiting after this long",
+              "type": "number",
+              "minimum": 0.5,
+              "maximum": 15
             }
           }
         },
@@ -6866,7 +7010,7 @@
         "longRunning": false
       }
     ],
-    "help": "commands: !pos !hp !stop !say !config_list !config_get !config_set !config_reset !come !follow !goto !goto_player !look_at !jump !attack !guard !hunt !gear_up !pvp !attack_player !spare_player !hunt_player !pvp_list !eat !sleep !wake !pillar !climb_out !bunker !get_down !inventory !drop !equip !collect !recall_events !last_death !history !goto_death !protect !feed_player !wander !set_home !go_home !remember_place !forget_place !places !goto_place !flee !prepare_trip !craft !smelt !deposit !withdraw !list_container !check_chests !where_stored !place_chest !harvest !plant !till !find_food !start_farm !tend_farm !gather_seeds !forage !breed !repair_farm !plot_farm !fish !food_sources !find_target !bring_item !fetch_drops !chop_tree !place_block !break_block !build !build_plan !build_road !connect_buildings !remove_road !road_list !blueprint_list !blueprint_search !blueprint_show !blueprint_pick !blueprint_import !blueprint_capture !blueprint_design !blueprint_delete !blueprint_rename !gather_materials !upgrade_tools !dig_mine !obtain !pickup_items !we_status !we_select !we_set !we_replace !we_walls !we_outline !we_hollow !we_copy !we_cut !we_paste !we_rotate !we_flip !we_undo !we_redo !we_schem_list !we_schem_load !we_schem_save !we_raw !we_build !place_bed !set_spawn !shear !light_up !recover_items !projects !project !plan_base !work_on_base !check_base !secure_base !start_over !mods !mod_items !creative_get !status !reload !autonomy (!help <command> for details)"
+    "help": "commands: !pos !hp !stop !say !config_list !config_get !config_set !config_reset !come !follow !goto !goto_player !look_at !jump !attack !guard !shelter !hunt !gear_up !pvp !attack_player !spare_player !hunt_player !pvp_list !eat !sleep !wake !pillar !climb_out !bunker !get_down !inventory !drop !equip !collect !recall_events !last_death !history !goto_death !protect !feed_player !wander !set_home !go_home !remember_place !forget_place !places !goto_place !flee !prepare_trip !craft !smelt !deposit !withdraw !list_container !check_chests !where_stored !place_chest !harvest !plant !till !find_food !start_farm !tend_farm !gather_seeds !forage !breed !repair_farm !plot_farm !fish !food_sources !find_target !bring_item !fetch_drops !chop_tree !place_block !break_block !build !build_plan !build_road !connect_buildings !remove_road !road_list !blueprint_list !blueprint_search !blueprint_show !blueprint_pick !blueprint_import !blueprint_capture !blueprint_design !blueprint_delete !blueprint_rename !gather_materials !upgrade_tools !dig_mine !obtain !pickup_items !we_status !we_select !we_set !we_replace !we_walls !we_outline !we_hollow !we_copy !we_cut !we_paste !we_rotate !we_flip !we_undo !we_redo !we_schem_list !we_schem_load !we_schem_save !we_raw !we_build !place_bed !set_spawn !shear !light_up !recover_items !projects !project !plan_base !work_on_base !check_base !secure_base !start_over !mods !mod_items !creative_get !status !reload !autonomy (!help <command> for details)"
   },
   "variant:villager": {
     "actions": [
@@ -6885,6 +7029,7 @@
       "guard",
       "defend (internal)",
       "retreat (internal)",
+      "shelter",
       "hunt",
       "creeper (internal)",
       "gear_up",
@@ -7200,6 +7345,41 @@
             "radius": {
               "default": 12,
               "type": "number"
+            }
+          }
+        },
+        "exclusive": true,
+        "longRunning": true
+      },
+      {
+        "name": "shelter",
+        "description": "Close itself in until morning (or until the mobs leave) by whatever works where it is: walk out of a protected area and off ice or water first, then dig down and seal the hole, or wall itself in with carried blocks, or pillar up out of melee reach. Used by stay_safe.",
+        "inputSchema": {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "type": "object",
+          "properties": {
+            "method": {
+              "default": "auto",
+              "description": "how; auto lets the safety planner pick",
+              "type": "string",
+              "enum": [
+                "auto",
+                "dig",
+                "enclose",
+                "pillar"
+              ]
+            },
+            "untilDay": {
+              "default": true,
+              "description": "stay until morning instead of until the mobs leave",
+              "type": "boolean"
+            },
+            "maxMinutes": {
+              "default": 15,
+              "description": "give up waiting after this long",
+              "type": "number",
+              "minimum": 0.5,
+              "maximum": 15
             }
           }
         },
@@ -10759,7 +10939,7 @@
         "longRunning": false
       }
     ],
-    "help": "commands: !pos !hp !stop !say !come !follow !goto !goto_player !look_at !jump !attack !guard !hunt !gear_up !pvp !attack_player !spare_player !hunt_player !pvp_list !eat !sleep !wake !pillar !climb_out !bunker !get_down !inventory !drop !equip !wander !set_home !go_home !remember_place !forget_place !places !goto_place !flee !prepare_trip !craft !smelt !deposit !withdraw !list_container !check_chests !where_stored !place_chest !harvest !plant !till !find_food !start_farm !tend_farm !gather_seeds !forage !breed !repair_farm !plot_farm !fish !food_sources !find_target !bring_item !fetch_drops !chop_tree !place_block !break_block !build !build_plan !build_road !connect_buildings !remove_road !road_list !blueprint_list !blueprint_search !blueprint_show !blueprint_pick !blueprint_import !blueprint_capture !blueprint_design !blueprint_delete !blueprint_rename !gather_materials !upgrade_tools !dig_mine !obtain !pickup_items !we_status !we_select !we_set !we_replace !we_walls !we_outline !we_hollow !we_copy !we_cut !we_paste !we_rotate !we_flip !we_undo !we_redo !we_schem_list !we_schem_load !we_schem_save !we_raw !we_build !place_bed !set_spawn !shear !light_up !recover_items !projects !project !plan_base !work_on_base !check_base !secure_base !start_over !status !reload !autonomy (!help <command> for details)"
+    "help": "commands: !pos !hp !stop !say !come !follow !goto !goto_player !look_at !jump !attack !guard !shelter !hunt !gear_up !pvp !attack_player !spare_player !hunt_player !pvp_list !eat !sleep !wake !pillar !climb_out !bunker !get_down !inventory !drop !equip !wander !set_home !go_home !remember_place !forget_place !places !goto_place !flee !prepare_trip !craft !smelt !deposit !withdraw !list_container !check_chests !where_stored !place_chest !harvest !plant !till !find_food !start_farm !tend_farm !gather_seeds !forage !breed !repair_farm !plot_farm !fish !food_sources !find_target !bring_item !fetch_drops !chop_tree !place_block !break_block !build !build_plan !build_road !connect_buildings !remove_road !road_list !blueprint_list !blueprint_search !blueprint_show !blueprint_pick !blueprint_import !blueprint_capture !blueprint_design !blueprint_delete !blueprint_rename !gather_materials !upgrade_tools !dig_mine !obtain !pickup_items !we_status !we_select !we_set !we_replace !we_walls !we_outline !we_hollow !we_copy !we_cut !we_paste !we_rotate !we_flip !we_undo !we_redo !we_schem_list !we_schem_load !we_schem_save !we_raw !we_build !place_bed !set_spawn !shear !light_up !recover_items !projects !project !plan_base !work_on_base !check_base !secure_base !start_over !status !reload !autonomy (!help <command> for details)"
   },
   "profile:apprentice": {
     "actions": [
@@ -10778,6 +10958,7 @@
       "guard",
       "defend (internal)",
       "retreat (internal)",
+      "shelter",
       "hunt",
       "creeper (internal)",
       "gear_up",
@@ -11012,6 +11193,41 @@
             "radius": {
               "default": 12,
               "type": "number"
+            }
+          }
+        },
+        "exclusive": true,
+        "longRunning": true
+      },
+      {
+        "name": "shelter",
+        "description": "Close itself in until morning (or until the mobs leave) by whatever works where it is: walk out of a protected area and off ice or water first, then dig down and seal the hole, or wall itself in with carried blocks, or pillar up out of melee reach. Used by stay_safe.",
+        "inputSchema": {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "type": "object",
+          "properties": {
+            "method": {
+              "default": "auto",
+              "description": "how; auto lets the safety planner pick",
+              "type": "string",
+              "enum": [
+                "auto",
+                "dig",
+                "enclose",
+                "pillar"
+              ]
+            },
+            "untilDay": {
+              "default": true,
+              "description": "stay until morning instead of until the mobs leave",
+              "type": "boolean"
+            },
+            "maxMinutes": {
+              "default": 15,
+              "description": "give up waiting after this long",
+              "type": "number",
+              "minimum": 0.5,
+              "maximum": 15
             }
           }
         },
@@ -11587,7 +11803,7 @@
         "longRunning": false
       }
     ],
-    "help": "commands: !pos !hp !stop !say !come !follow !goto !goto_player !look_at !jump !attack !guard !hunt !gear_up !pvp !attack_player !spare_player !hunt_player !pvp_list !eat !sleep !wake !pillar !climb_out !bunker !get_down !inventory !drop !equip !wander !set_home !go_home !remember_place !forget_place !places !goto_place !flee !prepare_trip !status !reload !autonomy (!help <command> for details)"
+    "help": "commands: !pos !hp !stop !say !come !follow !goto !goto_player !look_at !jump !attack !guard !shelter !hunt !gear_up !pvp !attack_player !spare_player !hunt_player !pvp_list !eat !sleep !wake !pillar !climb_out !bunker !get_down !inventory !drop !equip !wander !set_home !go_home !remember_place !forget_place !places !goto_place !flee !prepare_trip !status !reload !autonomy (!help <command> for details)"
   },
   "profile:example": {
     "actions": [
@@ -11610,6 +11826,7 @@
       "guard",
       "defend (internal)",
       "retreat (internal)",
+      "shelter",
       "hunt",
       "creeper (internal)",
       "gear_up",
@@ -11730,7 +11947,7 @@
       },
       {
         "name": "config_set",
-        "description": "Change a setting live (owners only), e.g. config_set llm.listen all, config_set reflexes.retreatBelow 6. Persists until config_reset.",
+        "description": "Change a setting live (owners only), e.g. config_set llm.listen all, config_set reflexes.eatBelow 12. Persists until config_reset.",
         "inputSchema": {
           "$schema": "https://json-schema.org/draft/2020-12/schema",
           "type": "object",
@@ -11909,6 +12126,41 @@
             "radius": {
               "default": 12,
               "type": "number"
+            }
+          }
+        },
+        "exclusive": true,
+        "longRunning": true
+      },
+      {
+        "name": "shelter",
+        "description": "Close itself in until morning (or until the mobs leave) by whatever works where it is: walk out of a protected area and off ice or water first, then dig down and seal the hole, or wall itself in with carried blocks, or pillar up out of melee reach. Used by stay_safe.",
+        "inputSchema": {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "type": "object",
+          "properties": {
+            "method": {
+              "default": "auto",
+              "description": "how; auto lets the safety planner pick",
+              "type": "string",
+              "enum": [
+                "auto",
+                "dig",
+                "enclose",
+                "pillar"
+              ]
+            },
+            "untilDay": {
+              "default": true,
+              "description": "stay until morning instead of until the mobs leave",
+              "type": "boolean"
+            },
+            "maxMinutes": {
+              "default": 15,
+              "description": "give up waiting after this long",
+              "type": "number",
+              "minimum": 0.5,
+              "maximum": 15
             }
           }
         },
@@ -12454,7 +12706,7 @@
         "longRunning": false
       }
     ],
-    "help": "commands: !pos !hp !stop !say !config_list !config_get !config_set !config_reset !come !follow !goto !goto_player !look_at !jump !attack !guard !hunt !gear_up !pvp !attack_player !spare_player !hunt_player !pvp_list !eat !sleep !wake !pillar !climb_out !bunker !get_down !inventory !drop !equip !collect !recall_events !last_death !history !goto_death !protect !feed_player !status !reload !autonomy (!help <command> for details)"
+    "help": "commands: !pos !hp !stop !say !config_list !config_get !config_set !config_reset !come !follow !goto !goto_player !look_at !jump !attack !guard !shelter !hunt !gear_up !pvp !attack_player !spare_player !hunt_player !pvp_list !eat !sleep !wake !pillar !climb_out !bunker !get_down !inventory !drop !equip !collect !recall_events !last_death !history !goto_death !protect !feed_player !status !reload !autonomy (!help <command> for details)"
   },
   "profile:pax": {
     "actions": [
@@ -12477,6 +12729,7 @@
       "guard",
       "defend (internal)",
       "retreat (internal)",
+      "shelter",
       "hunt",
       "creeper (internal)",
       "gear_up",
@@ -12690,7 +12943,7 @@
       },
       {
         "name": "config_set",
-        "description": "Change a setting live (owners only), e.g. config_set llm.listen all, config_set reflexes.retreatBelow 6. Persists until config_reset.",
+        "description": "Change a setting live (owners only), e.g. config_set llm.listen all, config_set reflexes.eatBelow 12. Persists until config_reset.",
         "inputSchema": {
           "$schema": "https://json-schema.org/draft/2020-12/schema",
           "type": "object",
@@ -12869,6 +13122,41 @@
             "radius": {
               "default": 12,
               "type": "number"
+            }
+          }
+        },
+        "exclusive": true,
+        "longRunning": true
+      },
+      {
+        "name": "shelter",
+        "description": "Close itself in until morning (or until the mobs leave) by whatever works where it is: walk out of a protected area and off ice or water first, then dig down and seal the hole, or wall itself in with carried blocks, or pillar up out of melee reach. Used by stay_safe.",
+        "inputSchema": {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "type": "object",
+          "properties": {
+            "method": {
+              "default": "auto",
+              "description": "how; auto lets the safety planner pick",
+              "type": "string",
+              "enum": [
+                "auto",
+                "dig",
+                "enclose",
+                "pillar"
+              ]
+            },
+            "untilDay": {
+              "default": true,
+              "description": "stay until morning instead of until the mobs leave",
+              "type": "boolean"
+            },
+            "maxMinutes": {
+              "default": 15,
+              "description": "give up waiting after this long",
+              "type": "number",
+              "minimum": 0.5,
+              "maximum": 15
             }
           }
         },
@@ -16695,6 +16983,6 @@
         "longRunning": false
       }
     ],
-    "help": "commands: !pos !hp !stop !say !config_list !config_get !config_set !config_reset !come !follow !goto !goto_player !look_at !jump !attack !guard !hunt !gear_up !pvp !attack_player !spare_player !hunt_player !pvp_list !eat !sleep !wake !pillar !climb_out !bunker !get_down !inventory !drop !equip !collect !recall_events !last_death !history !goto_death !protect !feed_player !wander !set_home !go_home !remember_place !forget_place !places !goto_place !flee !prepare_trip !craft !smelt !deposit !withdraw !list_container !check_chests !where_stored !place_chest !harvest !plant !till !find_food !start_farm !tend_farm !gather_seeds !forage !breed !repair_farm !plot_farm !fish !food_sources !find_target !bring_item !fetch_drops !chop_tree !place_block !break_block !build !build_plan !build_road !connect_buildings !remove_road !road_list !blueprint_list !blueprint_search !blueprint_show !blueprint_pick !blueprint_import !blueprint_capture !blueprint_design !blueprint_delete !blueprint_rename !gather_materials !upgrade_tools !dig_mine !obtain !pickup_items !we_status !we_select !we_set !we_replace !we_walls !we_outline !we_hollow !we_copy !we_cut !we_paste !we_rotate !we_flip !we_undo !we_redo !we_schem_list !we_schem_load !we_schem_save !we_raw !we_build !place_bed !set_spawn !shear !light_up !recover_items !projects !project !plan_base !work_on_base !check_base !secure_base !start_over !mods !mod_items !creative_get !status !reload !autonomy (!help <command> for details)"
+    "help": "commands: !pos !hp !stop !say !config_list !config_get !config_set !config_reset !come !follow !goto !goto_player !look_at !jump !attack !guard !shelter !hunt !gear_up !pvp !attack_player !spare_player !hunt_player !pvp_list !eat !sleep !wake !pillar !climb_out !bunker !get_down !inventory !drop !equip !collect !recall_events !last_death !history !goto_death !protect !feed_player !wander !set_home !go_home !remember_place !forget_place !places !goto_place !flee !prepare_trip !craft !smelt !deposit !withdraw !list_container !check_chests !where_stored !place_chest !harvest !plant !till !find_food !start_farm !tend_farm !gather_seeds !forage !breed !repair_farm !plot_farm !fish !food_sources !find_target !bring_item !fetch_drops !chop_tree !place_block !break_block !build !build_plan !build_road !connect_buildings !remove_road !road_list !blueprint_list !blueprint_search !blueprint_show !blueprint_pick !blueprint_import !blueprint_capture !blueprint_design !blueprint_delete !blueprint_rename !gather_materials !upgrade_tools !dig_mine !obtain !pickup_items !we_status !we_select !we_set !we_replace !we_walls !we_outline !we_hollow !we_copy !we_cut !we_paste !we_rotate !we_flip !we_undo !we_redo !we_schem_list !we_schem_load !we_schem_save !we_raw !we_build !place_bed !set_spawn !shear !light_up !recover_items !projects !project !plan_base !work_on_base !check_base !secure_base !start_over !mods !mod_items !creative_get !status !reload !autonomy (!help <command> for details)"
   }
 }
