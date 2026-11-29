@@ -72,8 +72,19 @@ export function normalize (s: string | null | undefined): string {
 /** Failures that say an action was stopped from outside, not that it went wrong. */
 const NOT_A_FAILURE = /\b(aborted|preempted|interrupted|cancell?ed|stopped|busy:|superseded|replaced by)\b/i
 
-export const isFailure = (e: JournalEvent): boolean =>
-  e.type === 'action' && e.data?.ok === false && !NOT_A_FAILURE.test(String(e.data?.message ?? ''))
+/**
+ * Whole messages the agent and the behaviours brain end an action with when something else took
+ * the body: "replaced" (Agent.act when a new action starts, including the behaviours brain's
+ * interrupt on a switch), "yield", "suspended", "session ended". The status tracker and retry
+ * already skip these.
+ */
+const OUTSIDE_STOP = /^(replaced|yield|suspended|session ended)\b/i
+
+export const isFailure = (e: JournalEvent): boolean => {
+  if (e.type !== 'action' || e.data?.ok !== false) return false
+  const msg = String(e.data?.message ?? '').trim()
+  return !NOT_A_FAILURE.test(msg) && !OUTSIDE_STOP.test(msg)
+}
 
 const clock = (ts: number): string => new Date(ts).toISOString().slice(5, 16).replace('T', ' ')
 const at = (p: JournalEvent['pos']): string => p ? ` at ${p.x} ${p.y} ${p.z}` : ''

@@ -60,6 +60,16 @@ test('detect: a death loop, deaths of one cause, repeated failures; aborted acti
   assert.deepEqual(detectProblems({ now: NOW, events: [death(25 * 60), death(25 * 60 + 1), death(25 * 60 + 2)], samples: [], crashes: [], commits: [], settings: S() }), [], 'outside windowHours')
 })
 
+test('detect: actions ended by a switch or a new action ("replaced", "yield", "suspended") are not failures', () => {
+  const outside = ['replaced', 'yield', 'suspended', 'session ended', 'replaced by keep_fed (urgent)']
+  const events = Array.from({ length: 12 }, (_, i) => fail(i * 4, 'chop_tree', outside[i % outside.length]))
+  assert.deepEqual(detectProblems({ now: NOW, events, samples: [], crashes: [], commits: [], settings: S() }), [])
+  const real = Array.from({ length: 12 }, (_, i) => fail(i * 4, 'chop_tree', 'no natural tree within 32 blocks'))
+  assert.equal(detectProblems({ now: NOW, events: real, samples: [], crashes: [], commits: [], settings: S() })[0]?.kind, 'failures')
+  const mid = Array.from({ length: 12 }, (_, i) => fail(i * 4, 'place_block', 'the block there was replaced'))
+  assert.equal(detectProblems({ now: NOW, events: mid, samples: [], crashes: [], commits: [], settings: S() })[0]?.kind, 'failures', 'only whole outside-stop messages are skipped')
+})
+
 test('detect: stuck for long, one spot while working, idle with a blocker; gaps and short runs do not count', () => {
   const stuck = Array.from({ length: 40 }, (_, i) => sample(40 - i, 'stuck', { blocker: 'could not make sticks (no planks)' }))
   const ps = detectProblems({ now: NOW, events: [], samples: stuck, crashes: [], commits: [], settings: S() })
