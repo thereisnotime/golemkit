@@ -1,0 +1,2 @@
+- [x] pitPlan climbForHome + settings + tests
+- [x] go_home climbs; climb_out 96; travel error names the height gap; toggles, docs, golden

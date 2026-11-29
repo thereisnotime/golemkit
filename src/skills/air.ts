@@ -42,7 +42,7 @@ export const air = defineAction({
       if (!land) break
       // the same spot again and again: getting air here leads back under, dig out to the sky
       if (noted.loop && agent.canDig) {
-        const out = await climbOutNow(ctx, 48).catch(e => { checkAborted(signal); return fail((e as Error).message) })
+        const out = await climbOutNow(ctx, 96).catch(e => { checkAborted(signal); return fail((e as Error).message) })
         agent.log.info(`air: ${st.loopRuns}+ air runs here in ${st.loopMinutes} min, digging out to the sky: ${out.message}`)
         if (out.ok) { notes.push('dug out to the sky (kept coming back for air here)'); runs.set(bot, []); break }
         notes.push(`couldn't dig out: ${out.message}`)

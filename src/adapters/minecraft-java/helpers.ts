@@ -205,7 +205,7 @@ async function travelLegs (bot: Bot, target: { x: number, y?: number, z: number 
       const d = flat()
       const dy = target.y === undefined ? 0 : Math.abs(target.y - bot.entity.position.y)
       if (d <= range + 1 && dy <= 3) return
-      if (++stuckLegs >= 3) throw new Error(`couldn't reach the exact spot, stopped ${Math.round(d)} blocks away at ${fmtPos(bot.entity.position)}`)
+      if (++stuckLegs >= 3) throw new Error(`couldn't reach the exact spot, stopped ${Math.round(d)} blocks away${dy > 3 ? ` and ${Math.round(dy)} ${target.y! > bot.entity.position.y ? 'below' : 'above'} it` : ''} at ${fmtPos(bot.entity.position)}`)
       continue
     }
     const pos = bot.entity.position

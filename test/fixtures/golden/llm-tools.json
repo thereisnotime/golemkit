@@ -512,11 +512,11 @@
         "type": "object",
         "properties": {
           "maxBlocks": {
-            "default": 32,
+            "default": 96,
             "description": "give up after rising this many blocks",
             "type": "integer",
             "minimum": 1,
-            "maximum": 64
+            "maximum": 256
           }
         }
       }
@@ -4267,11 +4267,11 @@
         "type": "object",
         "properties": {
           "maxBlocks": {
-            "default": 32,
+            "default": 96,
             "description": "give up after rising this many blocks",
             "type": "integer",
             "minimum": 1,
-            "maximum": 64
+            "maximum": 256
           }
         }
       }

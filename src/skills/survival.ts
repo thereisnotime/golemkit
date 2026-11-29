@@ -240,7 +240,7 @@ export const climbOut = defineAction({
   capabilities: ['move', 'dig'],
   description: 'Get out of a pit, shaft or cave straight up to open sky: dig the block above if needed, jump and place ' +
     'a block underneath, repeat. Without blocks it carves stair steps up into the wall instead.',
-  params: z.object({ maxBlocks: z.number().int().min(1).max(64).default(32).describe('give up after rising this many blocks') }),
+  params: z.object({ maxBlocks: z.number().int().min(1).max(256).default(96).describe('give up after rising this many blocks') }),
   async run (ctx, { maxBlocks }) {
     climbingBots.add(ctx.bot)
     try {

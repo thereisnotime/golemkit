@@ -152,3 +152,14 @@ test('air loop: 3 runs in one spot within 3 minutes is a loop; spread out or slo
   assert.equal(noteAirRun([], { at: 0, x: 0, y: 0, z: 0 }, { ...s, loopRuns: 0 }).loop, false)
   assert.equal(airSettings({ airLoopRuns: 99 }).loopRuns, 3, 'bad value falls back')
 })
+
+test('go_home climbs first when home is straight above (Pax sat 54 blocks under its home)', async () => {
+  const { climbForHome, climbHomeSettings } = await import('../src/skills/pitPlan.ts')
+  const s = climbHomeSettings(undefined)
+  const home = { x: 527, y: 103, z: 373 }
+  assert.equal(climbForHome({ x: 526, y: 49, z: 373 }, home, s), true)
+  assert.equal(climbForHome({ x: 526, y: 100, z: 373 }, home, s), false, '3 below: just walk')
+  assert.equal(climbForHome({ x: 560, y: 49, z: 373 }, home, s), false, 'far across: walk there first')
+  assert.equal(climbForHome({ x: 526, y: 49, z: 373 }, home, climbHomeSettings({ climbBelow: 0 })), false, 'off')
+  assert.equal(climbHomeSettings({ climbMax: 1 }).max, 96, 'bad value falls back')
+})

@@ -14,3 +14,29 @@ export function pitAction (boxed: boolean, night: boolean): 'none' | 'climb' | '
   if (!boxed) return 'none'
   return night ? 'stay' : 'climb'
 }
+
+export interface ClimbHomeSettings {
+  /** Home this many blocks or more straight above (within `near` blocks across): climb first. 0 = never. */
+  below: number
+  /** Across distance that counts as straight below. */
+  near: number
+  /** Give up climbing after this many blocks. */
+  max: number
+}
+export const CLIMB_HOME_DEFAULTS: ClimbHomeSettings = { below: 6, near: 8, max: 96 }
+
+export function climbHomeSettings (raw: unknown): ClimbHomeSettings {
+  const r = (raw ?? {}) as Record<string, unknown>
+  const num = (v: unknown, lo: number, hi: number, d: number) => typeof v === 'number' && Number.isFinite(v) && v >= lo && v <= hi ? Math.round(v) : d
+  return { below: num(r.climbBelow, 0, 128, CLIMB_HOME_DEFAULTS.below), near: num(r.climbNear, 1, 32, CLIMB_HOME_DEFAULTS.near), max: num(r.climbMax, 8, 256, CLIMB_HOME_DEFAULTS.max) }
+}
+
+/**
+ * Home straight above, out of the pathfinder's reach: climb up (dig and pillar to open sky) before
+ * walking. Pax sat 54 blocks under its home in a flooded shaft for ten hours: every go_home
+ * stopped "1 block away" (measured across, not up), and climb_out gave up at 32 blocks. Pure.
+ */
+export function climbForHome (pos: { x: number, y: number, z: number }, home: { x: number, y: number, z: number }, s: ClimbHomeSettings): boolean {
+  if (s.below <= 0) return false
+  return Math.hypot(home.x - pos.x, home.z - pos.z) <= s.near && home.y - pos.y >= s.below
+}

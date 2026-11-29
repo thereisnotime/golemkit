@@ -8,7 +8,8 @@ import {
 } from '../core/index.ts'
 import { gotoWithin as walkWithin, GotoTimeoutError } from './world.ts'
 import { prepareTripAction } from './trip.ts'
-import { escapeBox, ShelteredError } from './survival.ts'
+import { escapeBox, ShelteredError, climbOutNow } from './survival.ts'
+import { climbForHome, climbHomeSettings } from './pitPlan.ts'
 import { surfaceAt } from './food.ts'
 
 export interface Place {
@@ -304,6 +305,17 @@ const goHome = defineAction({
     // already there (inside the walls, a floor up or down): nothing to walk, and no path to fail
     if (atHome(bot.entity.position, home, range)) return ok(`already home (${fmtPos(home)})`)
     try { await escapeBox(ctx) } catch (e) { if (e instanceof ShelteredError) return fail(`${e.message}, at ${fmtPos(bot.entity.position)}`); throw e }
+    // home straight above (a shaft or cave under it): climb up to the sky first, the pathfinder won't
+    const climb = climbHomeSettings((agent.settings as { goHome?: unknown } | undefined)?.goHome)
+    let climbed = ''
+    const climbUp = async (): Promise<boolean> => {
+      if (!agent.canDig || !climbForHome(bot.entity.position, home, climb)) return false
+      const r = await climbOutNow(ctx, climb.max).catch((e: Error) => { checkAborted(signal); return fail(e.message) })
+      climbed = r.ok ? `climbed up from under home first (${r.message}); ` : `tried to climb up from under home: ${r.message}; `
+      agent.log.info(`go_home: home is ${Math.round(home.y - bot.entity.position.y)} blocks above, ${climbed}`)
+      return r.ok
+    }
+    await climbUp()
     let arrived = false
     try {
       // far out (after a respawn at world spawn, say): the pathfinder only plans through loaded
@@ -322,11 +334,16 @@ const goHome = defineAction({
     } catch (e) {
       checkAborted(signal)
       if (atHome(bot.entity.position, home, range)) return ok(`home at ${fmtPos(home)}`)
-      return fail(`couldn't get home (${(e as Error).message}), at ${fmtPos(bot.entity.position)}`)
+      // the walk got it under home (through a cave): climb now, then one more try
+      if (!climbed && await climbUp()) {
+        try { arrived = await gotoWithin(bot, new goals.GoalNear(home.x, home.y, home.z, range), signal, 60000) } catch { checkAborted(signal) }
+        if (atHome(bot.entity.position, home, range + 1)) return ok(`${climbed}home at ${fmtPos(home)}`)
+      }
+      return fail(`${climbed}couldn't get home (${(e as Error).message}), at ${fmtPos(bot.entity.position)}`)
     }
     // GoalNear measures to the block corner in 3D, atHome to the block's middle: allow the half
     // block (and a little) between them so stopping right at the edge counts
-    if (atHome(bot.entity.position, home, range + 1)) return ok(`home at ${fmtPos(home)}`)
+    if (atHome(bot.entity.position, home, range + 1)) return ok(`${climbed}home at ${fmtPos(home)}`)
     // the pathfinder can settle without getting there (seen live: done in 5 ms, 80 blocks out);
     // only being there counts, so stay_safe backs off instead of calling this every second
     return fail(arrived
