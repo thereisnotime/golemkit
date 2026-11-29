@@ -1,7 +1,7 @@
 # safety Specification
 
 ## Purpose
-TBD - created by archiving change safety-planner. Update Purpose after archive.
+What the bot does to stay alive right now: one pure planner scores fight, flee, cover, shelter, going home, sleeping, holding still, eating and creeper bait by expected damage, with a lit creeper and drowning as hard rules first.
 
 ## Requirements
 
