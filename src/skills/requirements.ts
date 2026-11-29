@@ -300,6 +300,7 @@ export function requireWorld (bot: Bot, agent: Agent, s = requirementConfig(agen
       shear: has('shear'),
       fish: has('fish'),
       farm: has('start_farm') && has('tend_farm'),
+      harvest: has('harvest'),
       withdraw: has('withdraw'),
       search: has('chop_tree') || has('find_target'),
       prospect: wo.prospect !== false && has('dig_mine') && (!mining || miningGate(mining).ready),

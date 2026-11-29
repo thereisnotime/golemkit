@@ -286,7 +286,7 @@ export interface Pos { x: number, y: number, z: number }
 /** The nearest sighting of a block or mob. Unreachable ones (a tree up a cliff, ore in a cave it may not enter) don't count. */
 export interface Sighting { dist: number, reachable?: boolean, count?: number, at?: Pos, id?: number }
 export interface ReqChest { at?: Pos, dist: number, contents: Record<string, number> }
-export type ReqCan = 'dig' | 'craft' | 'smelt' | 'hunt' | 'fight' | 'shear' | 'fish' | 'farm' | 'withdraw' | 'search' | 'prospect' | 'trade'
+export type ReqCan = 'dig' | 'craft' | 'smelt' | 'hunt' | 'fight' | 'shear' | 'fish' | 'farm' | 'harvest' | 'withdraw' | 'search' | 'prospect' | 'trade'
 
 export interface ReqWorld {
   inv: Record<string, number>
@@ -699,7 +699,7 @@ function viaSource (c: Ctx, st: St, src: Source, item: string, n: number, stack:
     }
     case 'farm': {
       // ripe crops it knows of (its farm, a village, a configured food place): harvest them, no growing to wait for
-      const ripe = can(c, 'dig') ? knownPlace(c, 'crops', src.crop) : null
+      const ripe = can(c, 'dig') && can(c, 'harvest') ? knownPlace(c, 'crops', src.crop) : null
       if (ripe) {
         s.cost += STEP + walk(c, ripe.dist) + 3 * n
         s.inv[item] = (s.inv[item] ?? 0) + n
@@ -876,7 +876,7 @@ export function nextRequirement (goals: readonly (string | Goal)[], w: ReqWorld,
   return { goal: null, plan: null, skipped }
 }
 
-const CRAFT_ONLY: ReqWorld['can'] = { dig: false, smelt: false, hunt: false, fight: false, shear: false, fish: false, farm: false, withdraw: false, search: false, trade: false, prospect: false }
+const CRAFT_ONLY: ReqWorld['can'] = { dig: false, smelt: false, hunt: false, fight: false, shear: false, fish: false, farm: false, harvest: false, withdraw: false, search: false, trade: false, prospect: false }
 
 /**
  * The crafts that make `count` more of `item` from what is held alone (logs -> planks -> sticks ->

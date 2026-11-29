@@ -286,7 +286,7 @@ export const keepFed = defineBehavior({
       places: configuredFoodPlaces(agent, o, bot.entity.position, bot.game?.dimension),
       relocate: canStartOver(agent),
       avoid: HUNTABLE.filter(a => !o.animals.includes(a)).map(a => `mob:${a}`),
-      can: { ...(o.chests ? {} : { withdraw: false }), ...(o.hunt ? {} : { hunt: false }), ...(o.cook ? {} : { smelt: false }), ...(o.fish ? {} : { fish: false }), ...(o.scout ? {} : { search: false }), ...(o.harvest ? {} : { farm: false }) }
+      can: { ...(o.chests ? {} : { withdraw: false }), ...(o.hunt ? {} : { hunt: false }), ...(o.cook ? {} : { smelt: false }), ...(o.fish ? {} : { fish: false }), ...(o.scout ? {} : { search: false }), ...(o.harvest ? {} : { harvest: false }) }
     })
     const foodGoal = (bot: Bot): Goal => ({ name: 'food', needs: [{ food: Math.max(1, o.until - bot.food) + o.foodPoints }] })
     return {
