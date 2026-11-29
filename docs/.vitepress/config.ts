@@ -72,6 +72,7 @@ export default withMermaid(defineConfig({
           { text: 'Running bots and fleets', link: '/guide/running' },
           { text: 'Profiles', link: '/guide/profiles' },
           { text: 'Feature toggles (live config)', link: '/guide/live-config' },
+          { text: 'Hot reload', link: '/guide/hot-reload' },
           { text: 'Deployment', link: '/guide/deployment' }
         ]
       },

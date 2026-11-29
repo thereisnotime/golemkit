@@ -13,6 +13,7 @@ import { existsSync, readFileSync } from 'node:fs'
 import { dirname, isAbsolute, join, resolve } from 'node:path'
 import YAML from 'yaml'
 import { z } from 'zod'
+import { ReloadSettingsSchema } from './reload/settings.ts'
 import type { InstanceOptions, ServerConfig } from './definition.ts'
 import { expandEnv } from './definition.ts'
 import { LoggingSchema } from './fleetFile.ts'
@@ -106,6 +107,8 @@ export const ProfileSchema = z.object({
     stuckAlertMs: z.number().int().min(60_000).max(86_400_000).optional().describe('no progress for this long while it wants to do something = stuck, in ms (default 600000)'),
     alertMaxMs: z.number().int().min(60_000).max(7 * 86_400_000).optional().describe('largest gap between repeat alerts in ms (default 7200000)')
   }).strict()]).optional(),
+  /** Hot reload triggers and limits (docs/guide/hot-reload.md). Lands in settings.reload. */
+  reload: ReloadSettingsSchema.strict().optional().describe('hot reload: watch, git, gitIntervalS, watchDebounceMs, maxGenerations, actionWaitS, restartExitCode'),
   /**
    * Needs layer (docs/guide/needs-and-idle.md): standing drives (safety, food, gear, supplies, rest)
    * that boost the behaviours serving them and go looking when nothing in sight can meet them.
@@ -254,7 +257,7 @@ const HINTS: Record<string, string> = {
 /** settings.combat / mining / mine / trips / inventoryMemory / status keys the code reads (their feature toggles). */
 // nested toggles (combat.dodge.arrows) make their first segment a known key (settings.combat.dodge)
 const toggleKeys = (group: string) => new Set(TOGGLES.filter(t => t.key.startsWith(`${group}.`)).map(t => t.key.slice(group.length + 1).split('.')[0]!))
-const CHECKED_SETTINGS: Record<string, Set<string>> = { combat: toggleKeys('combat'), mining: toggleKeys('mining'), mine: toggleKeys('mine'), trips: toggleKeys('trips'), inventoryMemory: toggleKeys('inventoryMemory'), status: toggleKeys('status'), farming: toggleKeys('farming'), food: toggleKeys('food'), retreat: toggleKeys('retreat'), pickup: toggleKeys('pickup'), startOver: toggleKeys('startOver'), spawnBed: toggleKeys('spawnBed'), stash: toggleKeys('stash'), starve: toggleKeys('starve') }
+const CHECKED_SETTINGS: Record<string, Set<string>> = { combat: toggleKeys('combat'), mining: toggleKeys('mining'), mine: toggleKeys('mine'), trips: toggleKeys('trips'), inventoryMemory: toggleKeys('inventoryMemory'), status: toggleKeys('status'), reload: toggleKeys('reload'), farming: toggleKeys('farming'), food: toggleKeys('food'), retreat: toggleKeys('retreat'), pickup: toggleKeys('pickup'), startOver: toggleKeys('startOver'), spawnBed: toggleKeys('spawnBed'), stash: toggleKeys('stash'), starve: toggleKeys('starve') }
 
 /**
  * Keys in `raw` that `schema` doesn't declare (zod strips them without a word), as dotted paths
@@ -288,6 +291,7 @@ export function parseProfile (text: string, name = 'profile', file = '(inline)')
   if (profile.selfAware !== undefined) settings.selfAware = profile.selfAware
   if (profile.npcMode !== undefined) settings.npcMode = profile.npcMode
   if (profile.status !== undefined) settings.status = { ...(settings.status as object | undefined), ...(profile.status === true ? {} : profile.status === false ? { file: false, alert: false } : profile.status) }
+  if (profile.reload !== undefined) settings.reload = { ...(settings.reload as object | undefined), ...profile.reload }
   if (profile.askHelp !== undefined) settings.askHelp = { ...(settings.askHelp as object | undefined), ...(typeof profile.askHelp === 'boolean' ? { enabled: profile.askHelp } : profile.askHelp) }
   settings.profileName = name   // so the bot can tell which profile it is (observe: profile)
   if (profile.llm) settings.llm = { ...(settings.llm as object | undefined), ...profile.llm }

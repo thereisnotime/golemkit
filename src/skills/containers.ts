@@ -1,7 +1,7 @@
 import type { Bot } from 'mineflayer'
 import type { Block } from 'prismarine-block'
 import type { Item } from 'prismarine-item'
-import { defineSkill, defineAction, z, ok, fail, goals, fmtPos, itemName, checkAborted, sleep, travel, type Agent, type ActionResult } from '../core/index.ts'
+import { defineSkill, defineAction, z, ok, fail, goals, fmtPos, itemName, checkAborted, sleep, travel, type Agent, type ActionResult, Scope } from '../core/index.ts'
 import { vec, reachBlock, within, gotoWithin } from './world.ts'
 import { parseChestRoles, type ChestRole } from './searchPlan.ts'
 import { atOldBase, startOverSettings } from './startOverPlan.ts'
@@ -1013,11 +1013,11 @@ function setupMemory (agent: Agent, bot: Bot): () => void {
     if (!memoryOptions(agent).enabled) return
     try { chunkLoaded(agent, bot, Math.floor(point.x / 16), Math.floor(point.z / 16)) } catch (e) { agent.log.debug(`container memory: ${(e as Error).message}`) }
   }
-  bot.on('blockUpdate', onUpdate as any)
-  bot.on('chunkColumnLoad', onChunk as any)
+  const scope = new Scope('container-memory')
+  scope.on(bot, 'blockUpdate', onUpdate as any)
+  scope.on(bot, 'chunkColumnLoad', onChunk as any)
   return () => {
-    bot.off('blockUpdate', onUpdate as any)
-    bot.off('chunkColumnLoad', onChunk as any)
+    scope.dispose()
   }
 }
 

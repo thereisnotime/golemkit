@@ -1,5 +1,6 @@
 // Helpers for CLI providers: run a child non-interactively with a timeout, kill its whole
 // process group on timeout/abort, stream stdout lines, and build a clean environment.
+// reload-ok-file: listeners only on the child processes and sockets this file spawns and ends (scripts/reload-lint.ts)
 import { spawn } from 'node:child_process'
 import { accessSync, constants, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'

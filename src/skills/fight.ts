@@ -7,7 +7,7 @@
 //      disengage (outnumbered, or losing: retreat.ts); the caller decides what to do next.
 import type { Bot } from 'mineflayer'
 import type { Entity } from 'prismarine-entity'
-import { goals, FLYING, isHostile, sleep, checkAborted } from '../core/index.ts'
+import { goals, FLYING, isHostile, sleep, checkAborted, Scope } from '../core/index.ts'
 import { equipForTarget, hasRanged, shootAt, readyShield, isRangedMob, meleeDamage, DEFAULT_MAX_CHASE, type WeaponFlags } from './weapons.ts'
 import { attackCooldownMs, swingDecision, spacing, chaseRefusal, outnumbered, shouldEatInLull, creeperMove, MELEE_REACH } from './tactics.ts'
 import { hitStyle, sweepWorth, wantKnockback, shieldAgainstMelee, creeperEscape, goldenAppleNow, rangedUseless, SPRINT_LEAD_MS, CREEPER_FUSE_MS, LEAP_GAIN, type HitStyle } from './techniques.ts'
@@ -35,8 +35,9 @@ export function installShieldWatch (bot: Bot): () => void {
   const onCooldown = (p: { itemID: number, cooldownTicks: number }) => {
     if (p.itemID === id) shieldDown.set(bot, Date.now() + p.cooldownTicks * 50)
   }
-  bot._client.on('set_cooldown', onCooldown as any)
-  return () => { bot._client.removeListener('set_cooldown', onCooldown as any) }
+  const scope = new Scope('shield-watch')
+  scope.on(bot._client, 'set_cooldown', onCooldown as any)
+  return () => { scope.dispose() }
 }
 /** The bot's shield is disabled right now (hit by an axe while blocking). */
 export function shieldDisabled (bot: Bot): boolean {
@@ -238,7 +239,8 @@ export async function fightTarget (bot: Bot, target: Entity, signal: AbortSignal
   // a death animation (entity_status 3) for the target: removed without one = exploded or despawned
   let died = false
   const onDead = (e: Entity) => { if (e.id === target.id) died = true }
-  bot.on('entityDead', onDead)
+  const actScope = new Scope('fight', signal)
+  actScope.on(bot, 'entityDead', onDead)
 
   const usePath = () => {
     if (mode === 'path') return
@@ -473,7 +475,7 @@ export async function fightTarget (bot: Bot, target: Entity, signal: AbortSignal
         } else {
           lowerShield()
           press('forward', true) // sprinting into reach makes the first hit a knockback hit
-          if (target.position.y - me.y > 0.6 && bot.entity.onGround) { bot.setControlState('jump', true); setTimeout(() => bot.setControlState('jump', false), 60) }
+          if (target.position.y - me.y > 0.6 && bot.entity.onGround) { bot.setControlState('jump', true); actScope.timeout(() => bot.setControlState('jump', false), 60) }
         }
         await sleep(50, signal)
         continue
@@ -543,7 +545,7 @@ export async function fightTarget (bot: Bot, target: Entity, signal: AbortSignal
       } else if (decision === 'jump') {
         bot.setControlState('sprint', false)
         bot.setControlState('jump', true)
-        setTimeout(() => bot.setControlState('jump', false), 60)
+        actScope.timeout(() => bot.setControlState('jump', false), 60)
       } else if (archer && flags.shield && cdLeft > 200) {
         await raiseShield() // point-blank skeleton: block between swings
       } else if (!sprinting && shieldAgainstMelee({
@@ -576,7 +578,7 @@ export async function fightTarget (bot: Bot, target: Entity, signal: AbortSignal
       await sleep(50, signal)
     }
   } finally {
-    bot.off('entityDead', onDead)
+    actScope.dispose()
     lowerShield()
     clearMoves(bot)
     bot.pathfinder.setGoal(null)

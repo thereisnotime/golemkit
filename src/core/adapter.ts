@@ -4,6 +4,7 @@
 // See docs/concepts/adapters.md.
 import type { Agent } from './agent.ts'
 import type { DeathReport } from './journal/deathReport.ts'
+import type { CalmFacts } from './reload/quiet.ts'
 
 /**
  * What an adapter can do. Actions and behaviours list the ones they need (`requires`) and an
@@ -197,6 +198,8 @@ export interface GameAdapter {
   playerPosition? (name: string): Pos | null
   /** Low health or food, night, or hostiles close (the LLM brain lets safety behaviours win then). */
   inDanger? (): boolean
+  /** In the air, under water, burning, hostiles close: whether now is a quiet moment for a code reload (core/reload/quiet.ts). */
+  calm? (): CalmFacts | null
   /** Cheap counts of what the client holds (loaded chunks, entities, ...), for GOLEM_MEMLOG. */
   memStats? (): Record<string, number>
 }

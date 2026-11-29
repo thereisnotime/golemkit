@@ -7,7 +7,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync } from 'no
 import { join } from 'node:path'
 import {
   defineBrain, defineAction, noParams, ok, fail, z, distance, onDeathReport,
-  type Agent, type ActionContext, type ChatMessage, type Logger, type GameClient
+  type Agent, type ActionContext, type ChatMessage, type Logger, type GameClient, Scope
 } from '../../core/index.ts'
 import { createProvider } from '../../llm/providers/index.ts'
 import type { LlmProvider } from '../../llm/types.ts'
@@ -172,26 +172,20 @@ export class SelfImprover {
       this.fireEvent('hurt')
     }
     // fires once the cause is known (server message, damage log), like the hooks and LLM brains
-    const offDeath = onDeathReport(game, (r) => this.fireEvent('death', undefined, { cause: r.cause, deathDetail: r.summary }))
+    const scope = new Scope('self-session')
+    scope.add(onDeathReport(game, (r) => this.fireEvent('death', undefined, { cause: r.cause, deathDetail: r.summary })))
     const onJoin = (player: string) => {
       if (Date.now() - spawnedAt < 10_000) return
       this.fireEvent('playerJoined', player)
     }
-    game.on('hurt', onHurt)
-    game.on('playerJoined', onJoin)
-    const spawnTimer = setTimeout(() => this.fireEvent('spawn'), 4000)
-    const clock = setInterval(() => this.clockTick(), this.opts.triggerTickMs ?? 1000)
-    const npcTick = setInterval(() => this.tickController(), this.opts.npc?.tickMs ?? 1500)
-    const inboxOn = this.opts.intake?.inbox ?? true
-    const inbox = inboxOn ? setInterval(() => this.pollInbox(), this.opts.intake?.inboxPollMs ?? 10_000) : null
+    scope.on(game, 'hurt', onHurt)
+    scope.on(game, 'playerJoined', onJoin)
+    scope.timeout(() => this.fireEvent('spawn'), 4000)
+    scope.interval(() => this.clockTick(), this.opts.triggerTickMs ?? 1000)
+    scope.interval(() => this.tickController(), this.opts.npc?.tickMs ?? 1500)
+    if (this.opts.intake?.inbox ?? true) scope.interval(() => this.pollInbox(), this.opts.intake?.inboxPollMs ?? 10_000)
     return () => {
-      game.off('hurt', onHurt)
-      offDeath()
-      game.off('playerJoined', onJoin)
-      clearTimeout(spawnTimer)
-      clearInterval(clock)
-      clearInterval(npcTick)
-      if (inbox) clearInterval(inbox)
+      scope.dispose()
       this.controller?.stop('session ended')
       unlist?.()
       this.controller = null
@@ -585,12 +579,12 @@ export const selfImprover = (opts: SelfImproverOptions) => {
 
   return defineBrain({
     name: 'self',
-    async start (agent) {
+    async start (agent, scope) {
       for (const a of [...actions, interrupt]) if (!agent.getAction(a.name)) agent.registerAction(a)
       const s = new SelfImprover(agent, opts)
       states.set(agent, s)
       await s.start()
-      agent.on('chat', msg => s.onChat(msg))
+      scope.on(agent, 'chat', (msg: ChatMessage) => s.onChat(msg))
     },
     session (agent, bot) {
       return get(agent)?.session(bot)

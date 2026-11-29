@@ -5,7 +5,7 @@
 // fight, flee or heal stays with fight.ts / tactics.ts.
 import type { Bot } from 'mineflayer'
 import type { Entity } from 'prismarine-entity'
-import { sleep, checkAborted, isHostile, FLYING, createLogger } from '../core/index.ts'
+import { sleep, checkAborted, isHostile, FLYING, createLogger, clientScope } from '../core/index.ts'
 import { isRangedMob } from './weapons.ts'
 import {
   planDodge, DODGE_TECHNIQUES, landingProblem, cellOf, unit, yawOf, advanceProjectile, meleeCooldownMs, PROJECTILE_PHYSICS, BOW_USERS, TICK_MS,
@@ -74,12 +74,15 @@ const meleeMob = (e: Entity) => isHostile(e) && !FLYING.has(e.name ?? '') && !is
 function install (bot: Bot, w: Watch): void {
   const client = (bot as any)._client
   const owners = new Map<number, number>()
-  client?.on('spawn_entity', (p: any) => { if (typeof p?.objectData === 'number' && p.objectData > 0) owners.set(p.entityId, p.objectData) })
-  client?.on('entity_velocity', (p: any) => {
+  // the session's scope: a code reload or the session end takes these off (and forgets the watch)
+  const scope = clientScope(bot)
+  scope.add(() => { if (watches.get(bot) === w) watches.delete(bot) })
+  scope.on(client, 'spawn_entity', (p: any) => { if (typeof p?.objectData === 'number' && p.objectData > 0) owners.set(p.entityId, p.objectData) })
+  scope.on(client, 'entity_velocity', (p: any) => {
     const t = w.projectiles.get(p.entityId)
     if (t && p.velocity) { t.vel = { x: p.velocity.x / 8000, y: p.velocity.y / 8000, z: p.velocity.z / 8000 } }
   })
-  bot.on('entitySpawn', (e: Entity) => {
+  scope.on(bot, 'entitySpawn', (e: Entity) => {
     if (!PROJECTILE_PHYSICS[e.name ?? ''] || !e.position) return
     const now = Date.now()
     const owner = owners.get(e.id)
@@ -87,7 +90,7 @@ function install (bot: Bot, w: Watch): void {
     // a pillager that shot has an empty crossbow again
     if (owner !== undefined) w.chargedAt.delete(owner)
   })
-  bot.on('entityMoved', (e: Entity) => {
+  scope.on(bot, 'entityMoved', (e: Entity) => {
     const t = w.projectiles.get(e.id)
     if (!t) return
     const now = Date.now()
@@ -96,13 +99,13 @@ function install (bot: Bot, w: Watch): void {
     t.vel = adv.vel
     t.at = now
   })
-  bot.on('entityGone', (e: Entity) => {
+  scope.on(bot, 'entityGone', (e: Entity) => {
     w.projectiles.delete(e.id); w.swings.delete(e.id); w.drawStart.delete(e.id); w.charging.delete(e.id); w.chargedAt.delete(e.id); owners.delete(e.id)
   })
-  bot.on('entitySwingArm', (e: Entity) => {
+  scope.on(bot, 'entitySwingArm', (e: Entity) => {
     if (e !== bot.entity && bot.entity && meleeMob(e) && e.position.distanceTo(bot.entity.position) < 5) w.swings.set(e.id, Date.now())
   })
-  bot.on('entityUpdate', (e: Entity) => {
+  scope.on(bot, 'entityUpdate', (e: Entity) => {
     const md = (e as any).metadata as unknown[] | undefined
     if (!md) return
     if (BOW_USERS.has(e.name ?? '')) {
@@ -117,7 +120,7 @@ function install (bot: Bot, w: Watch): void {
       w.charging.set(e.id, charging)
     }
   })
-  bot.on('entityHurt', ((e: Entity, source?: Entity) => {
+  scope.on(bot, 'entityHurt', ((e: Entity, source?: Entity) => {
     if (e !== bot.entity) return
     const now = Date.now()
     const me = bot.entity.position

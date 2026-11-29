@@ -7,7 +7,7 @@
 //            -> settings.context, an absolute path or list, or { dirs, memoryFile, caps, watch }
 import { watch, type FSWatcher } from 'node:fs'
 import type { Agent, Logger } from '../core/index.ts'
-import { defineAction, noParams, ok, fail } from '../core/index.ts'
+import { defineAction, noParams, ok, fail, Scope } from '../core/index.ts'
 import { NOTES_KEY, type Note } from '../llm/memory.ts'
 import type { PromptContext } from '../llm/prompt.ts'
 import { layoutPack, loadContextPack, type ContextCaps, type ContextPack, type ContextPackOptions, type Layout } from './pack.ts'
@@ -55,6 +55,8 @@ export class ContextHandle {
   private readonly listeners = new Set<(pack: ContextPack) => void>()
   private watchers: FSWatcher[] = []
   private timer: NodeJS.Timeout | null = null
+  /** Owns the debounce timer: dispose() clears it. */
+  private readonly scope = new Scope('context')
   private readonly catalog: () => string[]
 
   constructor (settings: ContextSettings, log: Logger, catalog: () => string[] = () => [], extra: ContextPackOptions = {}) {
@@ -128,9 +130,8 @@ export class ContextHandle {
       try {
         const w = watch(d, { recursive: true }, (_ev, file) => {
           if (file && /\.tmp$/.test(String(file))) return
-          if (this.timer) clearTimeout(this.timer)
-          this.timer = setTimeout(() => { this.timer = null; this.reload() }, debounceMs)
-          this.timer.unref()
+          this.scope.clear(this.timer)
+          this.timer = this.scope.timeout(() => { this.timer = null; this.reload() }, debounceMs)
         })
         w.unref()
         this.watchers.push(w)
@@ -143,7 +144,7 @@ export class ContextHandle {
   dispose (): void {
     for (const w of this.watchers) w.close()
     this.watchers = []
-    if (this.timer) clearTimeout(this.timer)
+    this.scope.dispose()
   }
 
   status (): Record<string, unknown> {

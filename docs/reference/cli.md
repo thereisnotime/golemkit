@@ -40,8 +40,8 @@ scopeNote: "run, fleet and list are game-agnostic; probes, live tests and benchm
 | docs | `just scope-check [--files]` | which directories import Mineflayer or touch `agent.bot` ([Scope](/concepts/scope)) |
 | docs | `just docs-build` | static HTML in `docs/.vitepress/dist` |
 | deploy | `just image [tag]` | build the container image with podman ([Deployment](/guide/deployment)) |
-| check | `just check` | typecheck + unit tests + adapter lint |
-| check | `just typecheck`, `just test`, `just lint-adapters` | the three parts of `check` on their own |
+| check | `just check` | typecheck + unit tests + adapter lint + reload lint |
+| check | `just typecheck`, `just test`, `just lint-adapters`, `just lint-reload` | the parts of `check` on their own; `lint-reload` fails on listeners and timers outside a Scope in reloadable code ([Hot reload](/guide/hot-reload#writing-code-that-reloads-cleanly)) |
 | check | `just parity [--save-intents]` | offline parity checks: tsc, unit tests (golden snapshots, packet replay), intents bench against its baseline, scope-check counts |
 
 ## Benchmarks
@@ -128,6 +128,7 @@ node src/cli.ts fleet <name|file.yaml>
 node src/cli.ts list
 node src/cli.ts actions <name>
 node src/cli.ts status [name] [--json] [-w|--watch]
+node src/cli.ts reload [name]
 
 logging flags (any command):
   -l, --log-level SPEC     e.g. 'info,McBuddy=debug'
@@ -150,6 +151,10 @@ directory (see [Status and stuck alerts](/guide/status)): with a name (username,
 directory) the bot in detail, without one a line per bot. A file older than 3 intervals reads
 `NOT RUNNING`. `--json` prints the raw file, `-w` redraws every 2 s. Exit code 1 when nothing
 matches.
+
+`reload` sends SIGHUP to the process of every running bot that matches (found the same way as
+`status`, so it needs `status.file` on); the process loads the new code at the next quiet moment
+without leaving the server ([Hot reload](/guide/hot-reload)). Exit code 1 when nothing matches.
 
 ## .env
 

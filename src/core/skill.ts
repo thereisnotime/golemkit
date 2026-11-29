@@ -3,6 +3,7 @@
 import type { GameClient, Capability } from './adapter.ts'
 import type { ActionDef } from './action.ts'
 import type { Agent } from './agent.ts'
+import type { Scope } from './reload/scope.ts'
 
 export interface SkillDef {
   name: string
@@ -12,8 +13,12 @@ export interface SkillDef {
   capabilities?: Capability[]
   /** Mineflayer plugins this skill needs; loaded once per session before setup(). */
   plugins?: ((bot: GameClient, options: any) => void)[]
-  /** Called on every new session after spawn. Return a cleanup function if needed. */
-  setup? (agent: Agent, bot: GameClient): void | (() => void)
+  /**
+   * Called on every new session after spawn, and again after a code reload. Attach listeners and
+   * timers through `scope` (scope.on(bot, ...), scope.interval(...)): it is disposed when the
+   * session ends or the code is reloaded. A returned cleanup function still works.
+   */
+  setup? (agent: Agent, bot: GameClient, scope: Scope): void | (() => void)
   /** Adds JSON-friendly facts to Agent.observe() (used by LLM brains and debugging). */
   observe? (agent: Agent, bot: GameClient): Record<string, unknown>
   /** Short lines for the status view (status.json `notes`, `golem status`): what this skill is stuck on, say. Cheap: no world scans. */

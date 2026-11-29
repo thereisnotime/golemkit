@@ -13,6 +13,7 @@ import {
 import { findToggle, parseToggleValue } from '../src/core/toggles.ts'
 import { parseProfile } from '../src/core/profile.ts'
 import type { ActionResult } from '../src/core/index.ts'
+import { Scope } from '../src/core/reload/scope.ts'
 
 // ------------------------------------------------------------------ parsing
 
@@ -149,7 +150,7 @@ function fake (server: (cmd: string) => string[], opts: { settings?: Record<stri
     _client: new EventEmitter()
   }
   const skill = worldedit()
-  skill.setup!(agent, bot)
+  skill.setup!(agent, bot, new Scope('test'))
   const run = async (name: string, params: Record<string, unknown>, caller: any = { kind: 'player', name: 'boss' }) => {
     const def = skill.actions!.find(a => a.name === name)!
     return await def.run({ agent, bot, caller, player: caller.kind === 'player' ? caller.name : undefined, signal: new AbortController().signal, log } as any, def.params.parse(params)) as ActionResult

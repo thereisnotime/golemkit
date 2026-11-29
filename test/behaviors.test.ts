@@ -12,6 +12,7 @@ import {
 } from './behaviors-helpers.ts'
 import { attachRuntime } from '../src/brains/behaviors/actions.ts'
 import { huntRefusal } from '../src/skills/combat.ts'
+import { Scope } from '../src/core/reload/scope.ts'
 
 const require = createRequire(import.meta.url)
 const mcData = require('minecraft-data')('1.21.1')
@@ -447,7 +448,7 @@ test('NPC mode: arms extra behaviours while the LLM is paused and disarms exactl
     getAction: () => undefined, registerAction () {}
   })
   const brain = behaviorsBrain()
-  brain.start!(agent)
+  brain.start!(agent, new Scope('test'))
   agent.emit('llmPaused', 'quota')
   const armedBy = mem['npcMode.armed'] as string[]
   assert.ok(armedBy.includes('chop_wood_loop') && !armedBy.includes('deposit_when_full'), 'deposit_when_full was already armed: not ours to disarm later')

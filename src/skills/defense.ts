@@ -7,7 +7,7 @@
 import type { Bot } from 'mineflayer'
 import type { Entity } from 'prismarine-entity'
 import type { Agent } from '../core/index.ts'
-import { defineAction, z, ok, fail, goals, sleep, checkAborted, ActionAbortedError } from '../core/index.ts'
+import { defineAction, z, ok, fail, goals, sleep, checkAborted, ActionAbortedError, Scope } from '../core/index.ts'
 import { fightTarget, eatNow, fightFood } from './fight.ts'
 import { weaponFlags } from './weapons.ts'
 import { pvpDecision, pvpRefusal, pvpMode, pvpSettings as readPvp, PVP_CALM_MS } from './pvp.ts'
@@ -61,8 +61,9 @@ function watched (signal: AbortSignal, check: () => string | null): { signal: Ab
   let why: string | null = null
   const onAbort = () => ctl.abort(signal.reason)
   signal.addEventListener('abort', onAbort, { once: true })
-  const timer = setInterval(() => { const w = check(); if (w) { why = w; ctl.abort('pvp stop') } }, 200)
-  return { signal: ctl.signal, stop: () => { clearInterval(timer); signal.removeEventListener('abort', onAbort) }, why: () => why }
+  const watchScope = new Scope('pvp-watch', signal)
+  watchScope.interval(() => { const w = check(); if (w) { why = w; ctl.abort('pvp stop') } }, 200)
+  return { signal: ctl.signal, stop: () => { watchScope.dispose(); signal.removeEventListener('abort', onAbort) }, why: () => why }
 }
 
 export const defendPlayer = defineAction({

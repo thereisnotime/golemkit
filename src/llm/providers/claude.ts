@@ -129,7 +129,7 @@ export class ClaudeSubscriptionProvider implements LlmProvider {
     const abort = new AbortController()
     const onAbort = () => abort.abort()
     turn.signal.addEventListener('abort', onAbort, { once: true })
-    const timer = setTimeout(() => abort.abort(), turn.timeoutMs)
+    const timer = setTimeout(() => abort.abort(), turn.timeoutMs) // reload-ok: one turn's limit, cleared when the turn ends
     const { query } = await import('@anthropic-ai/claude-agent-sdk')
     const mcpServers: Options['mcpServers'] = this.opts.transport === 'http'
       ? { [SERVER]: { type: 'http', url: need(turn).url, headers: { Authorization: `Bearer ${need(turn).token}` } } }

@@ -44,17 +44,15 @@ export const npcBrain = (opts: NpcOptions) => {
     start (agent: Agent) {
       for (const a of [status, interrupt]) if (!agent.getAction(a.name)) agent.registerAction(a)
     },
-    session (agent, bot) {
+    session (agent, bot, scope) {
       const c = new NpcController(agent, bot, opts)
       controller = c
       const unlist = agent.status?.addSource(c.name, () => c.snapshot())
       const tick = () => { c.tick().catch(e => agent.log.warn(`npc tick: ${(e as Error).message}`)) }
       // Give the world a moment to load chunks and entities before the first decision.
-      const first = setTimeout(tick, 3000)
-      const timer = setInterval(tick, tickMs)
+      scope.timeout(tick, 3000)
+      scope.interval(tick, tickMs)
       return () => {
-        clearTimeout(first)
-        clearInterval(timer)
         c.stop('session ended')
         unlist?.()
         if (controller === c) controller = null

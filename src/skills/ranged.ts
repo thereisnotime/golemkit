@@ -15,7 +15,7 @@
 import { enchantsOf } from './enchants.ts'
 import type { Bot } from 'mineflayer'
 import type { Entity } from 'prismarine-entity'
-import { defineAction, z, ok, fail, goals, isHostile, sleep, checkAborted, dangerMemory, fmtPos, type Agent } from '../core/index.ts'
+import { defineAction, z, ok, fail, goals, isHostile, sleep, checkAborted, dangerMemory, fmtPos, type Agent, Scope } from '../core/index.ts'
 import { fightTarget, lineOfSight, eatNow, fightFood, meleeNear } from './fight.ts'
 import { escapeFight } from './escape.ts'
 import { retreatCheck } from './retreat.ts'
@@ -116,6 +116,7 @@ function nearestShooterBehind (bot: Bot, pos: V3, vel: V3): Entity | undefined {
 
 /** Installs the watch for one bot session. Returns the clean-up. */
 export function installRangedWatch (bot: Bot): () => void {
+  const scope = new Scope('ranged-watch')
   const w = watchOf(bot)
   const client = (bot as any)._client
   const onSpawnPacket = (p: any) => {
@@ -138,7 +139,7 @@ export function installRangedWatch (bot: Bot): () => void {
     }
   }
   // arrows in flight: velocity from position samples (relative-move packets don't update it)
-  const timer = setInterval(() => {
+  scope.interval(() => {
     if (!bot.entity) return
     const me = bot.entity.position
     const now = Date.now()
@@ -153,17 +154,11 @@ export function installRangedWatch (bot: Bot): () => void {
       if (judgeProjectile(bot, w, e, vel)) w.judged.add(e.id)
     }
   }, 100)
-  client?.on('spawn_entity', onSpawnPacket)
-  bot.on('entitySpawn', onSpawn)
-  bot.on('entityGone', onGone)
-  bot.on('entityHurt', onHurt as any)
-  return () => {
-    clearInterval(timer)
-    client?.off('spawn_entity', onSpawnPacket)
-    bot.off('entitySpawn', onSpawn)
-    bot.off('entityGone', onGone)
-    bot.off('entityHurt', onHurt as any)
-  }
+  scope.on(client, 'spawn_entity', onSpawnPacket)
+  scope.on(bot, 'entitySpawn', onSpawn)
+  scope.on(bot, 'entityGone', onGone)
+  scope.on(bot, 'entityHurt', onHurt as any)
+  return () => { scope.dispose() }
 }
 
 /** Notes a health drop the damage event didn't explain (it can go missing): blamed on a shooter with a line to the bot, if any. */

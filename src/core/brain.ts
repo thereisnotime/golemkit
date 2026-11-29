@@ -3,14 +3,23 @@
 // action priorities (see PRIORITY in action.ts).
 import type { GameClient } from './adapter.ts'
 import type { Agent } from './agent.ts'
+import type { Scope } from './reload/scope.ts'
 
 export interface BrainDef {
   name: string
-  /** Called once when the agent starts. */
-  start? (agent: Agent): void | Promise<void>
-  /** Called on every new session after spawn. Return a cleanup function if needed. */
-  session? (agent: Agent, bot: GameClient): void | (() => void)
-  /** Called when the agent stops. */
+  /**
+   * Called once when the agent starts, and again on the new code after a code reload. Attach
+   * listeners (agent.on(...)) and timers through `scope` (scope.on(agent, 'chat', fn)): a reload
+   * disposes it after stop().
+   */
+  start? (agent: Agent, scope: Scope): void | Promise<void>
+  /**
+   * Called on every new session after spawn (and after a code reload while in the world). Attach
+   * listeners and timers through `scope`, disposed when the session ends or the code is reloaded.
+   * A returned cleanup function still works.
+   */
+  session? (agent: Agent, bot: GameClient, scope: Scope): void | (() => void)
+  /** Called when the agent stops, and on the old code before a code reload. */
   stop? (agent: Agent): void | Promise<void>
   /** Extra fields for agent.observe() (like a skill's observe), e.g. the LLM brain's usage. */
   observe? (agent: Agent, bot: GameClient): Record<string, unknown>

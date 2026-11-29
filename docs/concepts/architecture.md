@@ -205,20 +205,22 @@ export const farming = () => defineSkill({
   name: 'farming',
   actions: [harvest, plant],
   plugins: [somePlugin],                   // mineflayer plugins, loaded once per session
-  setup (agent, bot) { ...; return cleanup }, // per session
+  setup (agent, bot, scope) { scope.on(bot, ...) }, // per session (and after a hot reload)
   observe (agent, bot) { return { cropsNearby: 12 } }
 })
 ```
 
 Skills are factories so a bot can pass options. `standardSkills()` bundles the common ones.
+Listeners and timers go through the `scope` argument so a [hot reload](../guide/hot-reload) can
+swap the code without leaving the server (the layer boundary is described there).
 
 ## Brains
 
 ```ts
 export const myBrain = (opts) => defineBrain({
   name: 'my-brain',
-  start (agent) { agent.on('chat', ...) },        // once
-  session (agent, bot) { ...; return cleanup },   // every session
+  start (agent, scope) { scope.on(agent, 'chat', ...) }, // once (and after a hot reload)
+  session (agent, bot, scope) { scope.interval(...) },   // every session
   observe (agent, bot) { return { mood: 'ok' } }, // optional, merged into agent.observe()
   stop (agent) { ... }
 })

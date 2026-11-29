@@ -10,7 +10,7 @@
 import type { Bot } from 'mineflayer'
 import type { Entity } from 'prismarine-entity'
 import type { Agent, ActionContext } from '../core/index.ts'
-import { defineAction, z, ok, fail, goals, gotoTimed, sleep, checkAborted, ActionAbortedError, parseDeathMessage } from '../core/index.ts'
+import { defineAction, z, ok, fail, goals, gotoTimed, sleep, checkAborted, ActionAbortedError, parseDeathMessage, Scope } from '../core/index.ts'
 import {
   pvpSettings, pvpMode, aggressive, aggression, addRevenge, pruneRevenge, revengeKill, revengeWorthy, pickPvpTarget,
   duelOdds, engageCheck, spared, modeLine, deescalates, tauntLine, minutesLeft, PVP_MODES,
@@ -206,8 +206,9 @@ function watched (signal: AbortSignal, check: () => string | null): { signal: Ab
   let why: string | null = null
   const onAbort = () => ctl.abort(signal.reason)
   signal.addEventListener('abort', onAbort, { once: true })
-  const timer = setInterval(() => { const w = check(); if (w) { why = w; ctl.abort('pvp stop') } }, 200)
-  return { signal: ctl.signal, stop: () => { clearInterval(timer); signal.removeEventListener('abort', onAbort) }, why: () => why }
+  const watchScope = new Scope('pvp-watch', signal)
+  watchScope.interval(() => { const w = check(); if (w) { why = w; ctl.abort('pvp stop') } }, 200)
+  return { signal: ctl.signal, stop: () => { watchScope.dispose(); signal.removeEventListener('abort', onAbort) }, why: () => why }
 }
 
 export interface EngageResult { killed: boolean, hits: number, crits: number, why: string, extra?: Record<string, number> }
@@ -461,15 +462,15 @@ export const PVP_ACTION_DEFS = [pvpEngage, pvpCommand, attackPlayer, sparePlayer
  * `guarded` names the player the bot guards, if any. Returns the clean-up.
  */
 export function installPvp (agent: Agent, bot: Bot, guarded: () => string | null): () => void {
+  const scope = new Scope('pvp')
   const pos = new Map<string, { pos: { x: number, y: number, z: number }, at: number }>()
   seen.set(agent, pos)
-  const tick = setInterval(() => {
+  scope.interval(() => {
     for (const [name, p] of Object.entries(bot.players ?? {})) {
       if (name === bot.username || !p.entity) continue
       pos.set(name.toLowerCase(), { pos: { x: p.entity.position.x, y: p.entity.position.y, z: p.entity.position.z }, at: Date.now() })
     }
   }, 2000)
-  tick.unref?.()
   const onMessage = (text: string) => {
     try {
       const d = parseDeathMessage(text)
@@ -510,13 +511,8 @@ export function installPvp (agent: Agent, bot: Bot, guarded: () => string | null
       agent.cancelActions(i => i.name === 'pvp_engage' || i.name === 'hunt_player' || (now === 'off' && i.name === 'defend_player'), 'pvp mode')
     }
   }
-  bot.on('messagestr', onMessage)
-  bot.on('entityHurt', onHurt as any)
-  agent.on('settingsChanged', onSettings)
-  return () => {
-    clearInterval(tick)
-    bot.off('messagestr', onMessage)
-    bot.off('entityHurt', onHurt as any)
-    agent.off('settingsChanged', onSettings)
-  }
+  scope.on(bot, 'messagestr', onMessage)
+  scope.on(bot, 'entityHurt', onHurt as any)
+  scope.on(agent, 'settingsChanged', onSettings)
+  return () => { scope.dispose() }
 }

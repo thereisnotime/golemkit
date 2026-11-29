@@ -10,7 +10,8 @@ import {
   defineAction, z, ok, fail, fmtPos, itemName, travel, checkAborted,
   tripSettings, planTripPrep, tripNotReadyText, tripStart, turnBackReason, beginTrip, activeTrip, endTrip, TripTurnBackError, DAYLIGHT_MS,
   type Agent, type ActionContext, type ActionResult, type Caller, type Logger,
-  type TripSettings, type TripKind, type TripKit, type TripSample, type TripPrep, type Trip
+  type TripSettings, type TripKind, type TripKit, type TripSample, type TripPrep, type Trip,
+  Scope
 } from '../core/index.ts'
 import { takeFoodFromOwnChests, knownContainers, knownAt, pantryChests } from './containers.ts'
 import { getHome, sameDimension } from './navigation.ts'
@@ -163,14 +164,15 @@ export function startBudget (bot: Bot, agent: Agent, spec: TripSpec, s: TripSett
   const start = tripStart(tripSample(bot, agent), !!prep?.starving, spec.distance, DAYLIGHT_MS, s.speed)
   const trip = beginTrip(bot, { purpose: spec.purpose, kind: spec.kind, settings: s, start })
   log?.debug('trip started', { purpose: spec.purpose, reserve: start.reserve, dark: start.dark, starving: start.starving })
-  const timer = setInterval(() => {
+  const budgetScope = new Scope('trip-budget')
+  budgetScope.interval(() => {
     if (trip.turnBack || trip.returning) return
     try {
       const why = turnBackReason(trip.start, tripSample(bot, agent), s)
       if (why) { log?.info('trip: turning back', { purpose: spec.purpose, why }); trip.turn(why) }
     } catch {}
   }, CHECK_MS)
-  return { trip, stop: () => { clearInterval(timer); endTrip(bot, trip) } }
+  return { trip, stop: () => { budgetScope.dispose(); endTrip(bot, trip) } }
 }
 
 /** "turned back: <why> (<purpose>)". */

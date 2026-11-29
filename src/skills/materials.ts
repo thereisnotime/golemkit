@@ -9,7 +9,7 @@
 // reuses fellTree, collectBlocks, craftItem, smeltItem and fight.
 import type { Bot } from 'mineflayer'
 import type { ActionContext, ActionResult } from '../core/index.ts'
-import { defineSkill, defineAction, z, ok, fail, checkAborted, sleep, itemName, goals } from '../core/index.ts'
+import { defineSkill, defineAction, z, ok, fail, checkAborted, sleep, itemName, goals, Scope } from '../core/index.ts'
 import { fellTree } from './woodcutting.ts'
 import { collectBlocks } from './gather.ts'
 import { craftItem, smeltItem } from './crafting.ts'
@@ -379,7 +379,8 @@ async function withBudget (ctx: Ctx, ms: number, fn: (c: Ctx) => Promise<ActionR
   const ctl = new AbortController()
   const onAbort = () => ctl.abort()
   ctx.signal.addEventListener('abort', onAbort, { once: true })
-  const timer = setTimeout(() => ctl.abort(), ms)
+  const budgetScope = new Scope('budget', ctx.signal)
+  budgetScope.timeout(() => ctl.abort(), ms)
   try {
     return await fn({ ...ctx, signal: ctl.signal })
   } catch (e) {
@@ -387,7 +388,7 @@ async function withBudget (ctx: Ctx, ms: number, fn: (c: Ctx) => Promise<ActionR
     if (ctl.signal.aborted) return fail(`gave up after ${Math.round(ms / 60_000)} min`)
     throw e
   } finally {
-    clearTimeout(timer)
+    budgetScope.dispose()
     ctx.signal.removeEventListener('abort', onAbort)
     ctx.bot.pathfinder?.setGoal(null)
   }

@@ -10,7 +10,7 @@ scopeNote: "Generated from the skills: most are Minecraft; the journal and confi
 Every action is a chat command (`!name args`), an LLM tool and a typed call (`agent.act(name, params)`).
 Positional chat arguments follow the parameter order below; `key=value` works too.
 
-30 skills, 139 actions.
+30 skills, 142 actions.
 
 ## base_projects
 
@@ -329,6 +329,16 @@ Hunt passive animals (cow, pig, sheep, chicken, rabbit, mooshroom) for food and 
 | `pens` | boolean |  | `false` | also hunt animals inside fences (only your own farm) |
 | `keepAtLeast` | integer (0..32) |  | `0` | leave at least this many adults of each kind alive (sustainable herd) |
 | `reach` | boolean |  | `true` | when an animal is out of reach on foot, bridge, pillar (up to 16 blocks of dirt, cobblestone or planks) or dig to it, never in protected areas or danger zones |
+
+### `creeper`
+
+Deal with the nearest creeper without fighting it: evade (get out of a lit fuse's blast), shield (face a lit fuse too close to outrun behind a shield), bait (make it start its fuse, then stand just out of the blast so it blows up harmlessly) or away (keep it at 7+ blocks). Used by the creeper watch reflex.
+
+*internal*
+
+| param | type | required | default | description |
+|---|---|---|---|---|
+| `mode` | `evade` \| `shield` \| `bait` \| `away` | yes |  | what to do about it |
 
 ### `gear_up`
 
@@ -1506,6 +1516,25 @@ Get air when drowning: swim up, break ice or a roof above the head, or swim to t
 | param | type | required | default | description |
 |---|---|---|---|---|
 | `land` | boolean |  | `true` | get out of the water afterwards |
+
+### `leave_hazard`
+
+Get out of powder snow, fire, a cobweb or another hazard block the bot is standing in, to the nearest safe spot (used by reflexes).
+
+*internal*
+
+No parameters.
+
+### `unstick`
+
+Get unstuck after staying in one spot while everything fails (used by the stuck watchdog): climb_out to the sky, dig_out sideways in the most open direction, swim_up out of water, walk a short random distance, or report to the owner.
+
+*internal*
+
+| param | type | required | default | description |
+|---|---|---|---|---|
+| `step` | `climb_out` \| `dig_out` \| `swim_up` \| `walk` \| `report` | yes |  | which way to try |
+| `why` | string |  |  | what it is stuck on, for the report |
 
 ## woodcutting
 

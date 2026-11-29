@@ -134,7 +134,7 @@ export const waterBucket = defineAction({
           placed = true
           break
         }
-        await new Promise<void>(resolve => bot.once('physicsTick', () => resolve()))
+        await new Promise<void>(resolve => bot.once('physicsTick', () => resolve())) // reload-ok: one physics tick (50 ms), gone once it fires
       }
       if (!placed) return bot.entity.onGround ? fail('landed before the water went down') : ok('landed in water')
       // wait to land in it, then take it back

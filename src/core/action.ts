@@ -69,6 +69,8 @@ export interface ActionDef<S extends z.ZodObject = z.ZodObject> {
   aliases?: string[]
   /** Hide from LLM tool lists. */
   internal?: boolean
+  /** A chat command for people only: never an LLM tool, but still in help and owner chat (reload). */
+  noTool?: boolean
   /**
    * Anyone may send it as a chat command, not only owners. Only for actions that make the bot
    * more peaceful; the action itself refuses whatever else a non-owner asks of it.

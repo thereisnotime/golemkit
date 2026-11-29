@@ -10,6 +10,7 @@ import { standardSkills, extendedSkills, navigation, modsSkill } from '../src/sk
 import { commandBrain, defaultBehaviorRegistry } from '../src/brains/index.ts'
 import { BotTools } from '../src/llm/tools.ts'
 import { Memory } from '../src/llm/memory.ts'
+import { Scope } from '../src/core/reload/scope.ts'
 
 const SERVER = { host: 'caps.invalid', port: 25565, auth: 'offline' as const, version: '1.21.1' }
 const tmp = mkdtempSync(join(tmpdir(), 'golemkit-caps-'))
@@ -41,7 +42,7 @@ const agentOn = (adapter?: () => GameAdapter) => new Agent(variant(), SERVER, { 
 async function help (agent: Agent): Promise<string> {
   const said: string[] = []
   ;(agent as any).reply = (_to: ChatMessage, text: string) => { said.push(text) }
-  await agent.definition.brains[0]!.start?.(agent)
+  await agent.definition.brains[0]!.start?.(agent, new Scope('test'))
   agent.emit('chat', { from: 'Owner', message: '!help', whisper: false })
   await new Promise(r => setImmediate(r))
   return said[0] ?? ''

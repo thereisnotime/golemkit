@@ -175,14 +175,19 @@ blueprint-fetch *args:
 image tag="golemkit":
     podman build -t {{tag}} .
 
-# Typecheck + unit tests + the adapter line
+# Typecheck + unit tests + the adapter line + hot reload ownership
 [group('check')]
-check: typecheck test lint-adapters
+check: typecheck test lint-adapters lint-reload
 
 # No Minecraft imports or agent.bot outside src/adapters and src/skills (an error)
 [group('check')]
 lint-adapters:
     @node scripts/adapter-lint.ts | tail -1
+
+# Reloadable code attaches listeners and timers through a Scope (docs/guide/hot-reload.md)
+[group('check')]
+lint-reload:
+    @node scripts/reload-lint.ts | tail -1
 
 # Offline parity checks for the adapter split: tsc, tests, golden snapshots, replay, intents bench
 [group('check')]

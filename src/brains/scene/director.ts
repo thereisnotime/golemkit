@@ -1,7 +1,7 @@
 // The director runs one scene with one cast: walks the beat tree, sends commands to cast
 // members over the fleet bus, syncs cues, paces chat, pauses for player reactions and recasts
 // roles when a member drops. It lives in the runtime of the elected director bot.
-import { ActionAbortedError, sleep, type Blackboard, type Logger } from '../../core/index.ts'
+import { ActionAbortedError, sleep, Scope, type Blackboard, type Logger } from '../../core/index.ts'
 import { renderParams, renderTemplate, pickVariant, provideLine, typingDelay, type TemplateContext } from './lines.ts'
 import {
   BOARD, TOPIC,
@@ -111,6 +111,8 @@ export class Director {
   private readonly pendingEvents = new Map<string, PlayerMsg[]>()
   private readonly recasting = new Set<string>()
   private readonly cleanups: (() => void)[] = []
+  /** The run's timers (time limit, beat timeouts, awaits); disposed when the run finishes. */
+  private readonly scope = new Scope('director')
   private beatSeq = 0
   private reactions = 0
   private reacting = false
@@ -148,8 +150,7 @@ export class Director {
     const s = this.scene
     for (const user of Object.values(this.cast)) this.host.setBusy(user, this.runId)
     this.publish('starting')
-    const limit = setTimeout(() => this.stop('time limit reached', 'aborted'), s.options.maxDurationMs)
-    this.cleanups.push(() => clearTimeout(limit))
+    this.scope.timeout(() => this.stop('time limit reached', 'aborted'), s.options.maxDurationMs)
     this.cleanups.push(this.host.board.watch(BOARD.actors, () => this.checkCast()))
     this.cleanups.push(this.host.onExternalCue(cue => this.fire(cue, false)))
     try {
@@ -190,6 +191,7 @@ export class Director {
     if (!this.stopped) this.controller.abort(STOPPED)
     this.cancelAll(false)
     for (const c of this.cleanups.splice(0)) { try { c() } catch {} }
+    this.scope.dispose()
     this.pendingEvents.clear()
     for (const user of Object.values(this.cast)) this.host.setBusy(user, undefined)
     const runs = { ...this.host.board.get<Record<string, RunInfo>>(BOARD.runs) }
@@ -236,7 +238,7 @@ export class Director {
   private settle (beatId: number, done: Done): void {
     const f = this.inflight.get(beatId)
     if (!f) return
-    clearTimeout(f.timer)
+    this.scope.clear(f.timer)
     this.inflight.delete(beatId)
     f.resolve(f.interrupted && done.status !== 'ok' ? { status: 'cancelled', message: 'interrupted' } : done)
   }
@@ -424,7 +426,7 @@ export class Director {
     const beatId = ++this.beatSeq
     return new Promise<Done>(resolve => {
       const f: Inflight = { user, resolve, interrupted: false }
-      f.timer = setTimeout(() => {
+      f.timer = this.scope.timeout(() => {
         this.host.send(user, TOPIC.cancel, { runId: this.runId, beatId } satisfies CancelMsg)
         this.settle(beatId, { status: 'timeout', message: `no result after ${Math.round(timeoutMs / 1000)}s` })
       }, timeoutMs)
@@ -448,15 +450,15 @@ export class Director {
   private awaitCue (cue: string, timeoutMs: number): Promise<void> {
     if (this.cues.has(cue)) return Promise.resolve()
     return new Promise((resolve, reject) => {
-      const done = () => { clearTimeout(t); this.signal.removeEventListener('abort', onAbort); resolve() }
-      const t = setTimeout(() => {
+      const done = () => { this.scope.clear(t); this.signal.removeEventListener('abort', onAbort); resolve() }
+      const t = this.scope.timeout(() => {
         this.log.warn('await timed out, carrying on', { cue, secs: Math.round(timeoutMs / 1000) })
         const list = this.cueWaiters.get(cue)
         if (list) this.cueWaiters.set(cue, list.filter(w => w !== done))
         this.signal.removeEventListener('abort', onAbort)
         resolve()
       }, timeoutMs)
-      const onAbort = () => { clearTimeout(t); reject(new ActionAbortedError()) }
+      const onAbort = () => { this.scope.clear(t); reject(new ActionAbortedError()) }
       this.signal.addEventListener('abort', onAbort, { once: true })
       const list = this.cueWaiters.get(cue) ?? []
       list.push(done)
@@ -568,13 +570,12 @@ export class Director {
     const list = this.pendingEvents.get(key)
     if (list) { list.push(evt); return }
     this.pendingEvents.set(key, [evt])
-    const t = setTimeout(() => {
+    this.scope.timeout(() => {
       const events = this.pendingEvents.get(key) ?? []
       this.pendingEvents.delete(key)
       events.sort((a, b) => Number(!!b.mentioned) - Number(!!a.mentioned) || a.distance - b.distance)
       if (events[0]) void this.react(events[0])
     }, 150)
-    this.cleanups.push(() => clearTimeout(t))
   }
 
   private matchInteraction (evt: PlayerMsg): { spec: InteractionSpec, index: number } | undefined {

@@ -4,6 +4,7 @@
 //   node src/cli.ts list
 //   node src/cli.ts actions <profile|variant>
 //   node src/cli.ts status [name] [--json] [--watch]   (reads data/bots/**/status.json)
+//   node src/cli.ts reload [name]                  (hot reload a running bot's process: SIGHUP)
 import { readdirSync, readFileSync, existsSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -15,37 +16,45 @@ import { loadProfile, mergeOptions, PROFILES_DIR, type LoadedProfile } from './c
 import { memlogInterval, startMemLog } from './core/memlog.ts'
 import { validateBehaviorConfig, defaultBehaviorRegistry } from './brains/behaviors/index.ts'
 import { formatStatus, staleAfter, fmtDuration, type BotStatus } from './core/status.ts'
+import { CodeReloader } from './core/reload/reloader.ts'
 
 const ROOT = resolve(import.meta.dirname, '..')
 const VARIANTS_DIR = join(ROOT, 'variants')
 const FLEETS_DIR = join(ROOT, 'fleets')
 const log = createLogger('golemkit')
 
-async function loadVariant (name: string): Promise<BotDefinition> {
+/** Where a variant name points (variants/<name>.ts, variants/<name>/index.ts or a path). */
+function variantFile (name: string): string {
   const candidates = [join(VARIANTS_DIR, `${name}.ts`), join(VARIANTS_DIR, name, 'index.ts'), resolve(name)]
   const file = candidates.find(f => f.endsWith('.ts') && existsSync(f))
   if (!file) throw new Error(`no variant or profile "${name}" (looked in ${VARIANTS_DIR} and ${join(ROOT, PROFILES_DIR)})`)
+  return file
+}
+
+async function loadVariant (name: string): Promise<BotDefinition> {
+  const file = variantFile(name)
   const mod = await import(pathToFileURL(file).href)
   const def = mod.default as BotDefinition
   if (!def?.name || !Array.isArray(def.skills)) throw new Error(`${file} must default-export defineVariant({...})`)
   return def
 }
 
-interface Target { def: BotDefinition, profile: LoadedProfile | null }
+interface Target { def: BotDefinition, profile: LoadedProfile | null, file: string }
 
 /** A name is a profile if profiles/<name>.yaml exists, otherwise a variant. */
 async function resolveTarget (name: string): Promise<Target> {
   const profile = loadProfile(name, join(ROOT, PROFILES_DIR))
   if (profile) {
     const def = await loadVariant(profile.profile.variant)
+    const file = variantFile(profile.profile.variant)
     if (profile.profile.behaviors) {
       // fail before connecting: unknown behaviour names and bad options are config errors
       validateBehaviorConfig(profile.profile.behaviors, defaultBehaviorRegistry(), `${profile.file}: behaviors`)
       if (!def.brains.some(b => b.name === 'behaviors')) log.warn(`${profile.file} sets behaviors but variant ${def.name} has no behaviorsBrain(); they will not run`)
     }
-    return { def, profile }
+    return { def, profile, file }
   }
-  return { def: await loadVariant(name), profile: null }
+  return { def: await loadVariant(name), profile: null, file: variantFile(name) }
 }
 
 function listDir (dir: string, ext: RegExp): string[] {
@@ -61,17 +70,21 @@ function fleetPath (name: string): string {
   throw new Error(`no fleet "${name}" (looked in ${FLEETS_DIR})`)
 }
 
-function runFleet (fleet: Fleet, staggerMs: number | ((server: string) => number)): void {
+function runFleet (fleet: Fleet, staggerMs: number | ((server: string) => number), reloader: CodeReloader): void {
   let stopping = false
   const shutdown = async () => {
     if (stopping) process.exit(1)
     stopping = true
     log.info('shutting down')
+    reloader.stop()
     await fleet.stop()
     setTimeout(() => process.exit(0), 300)
   }
   process.on('SIGINT', shutdown)
   process.on('SIGTERM', shutdown)
+  // hot reload (docs/guide/hot-reload.md): `node src/cli.ts reload` or `kill -HUP <pid>`
+  process.on('SIGHUP', () => { void reloader.request({ reason: 'SIGHUP' }) })
+  reloader.start()
   const memEvery = memlogInterval(process.env.GOLEM_MEMLOG)
   if (memEvery) {
     log.info(`memlog every ${memEvery}s (pid ${process.pid})`)
@@ -131,6 +144,32 @@ function printStatus (name: string | undefined, json: boolean): boolean {
   return true
 }
 
+/** `reload [name]`: SIGHUP to the process of each running bot that matches (by its status file). */
+function signalReload (name: string | undefined): boolean {
+  const now = Date.now()
+  const want = name?.toLowerCase()
+  const live = findStatusFiles().map(f => ({ file: f, s: readStatus(f) }))
+    .filter((x): x is { file: string, s: BotStatus } => !!x.s && now - x.s.updatedAt <= staleAfter(x.s))
+    .filter(x => !want || x.s.bot.toLowerCase() === want || x.s.profile?.toLowerCase() === want || x.file.split(/[\\/]/).at(-2)?.toLowerCase() === want)
+  const pids = [...new Set(live.map(x => x.s.pid))]
+  if (!pids.length) {
+    console.error(want ? `no running bot "${name}" (no fresh data/bots/*/status.json)` : 'no running bots (no fresh data/bots/*/status.json)')
+    return false
+  }
+  let ok = true
+  for (const pid of pids) {
+    const bots = live.filter(x => x.s.pid === pid).map(x => x.s.bot).join(', ')
+    try {
+      process.kill(pid, 'SIGHUP')
+      console.log(`asked pid ${pid} (${bots}) to reload; it reloads at the next quiet moment, see its log`)
+    } catch (e) {
+      ok = false
+      console.error(`pid ${pid} (${bots}): ${(e as Error).message}`)
+    }
+  }
+  return ok
+}
+
 async function main (): Promise<void> {
   const { positionals, values } = parseArgs({
     allowPositionals: true,
@@ -169,7 +208,7 @@ async function main (): Promise<void> {
   switch (cmd) {
     case 'run': {
       if (!arg) throw new Error('usage: run <profile|variant>')
-      const { def, profile } = await resolveTarget(arg)
+      const { def, profile, file } = await resolveTarget(arg)
       const flags: InstanceOptions = {
         username: values.username,
         owners: values.owners?.split(',').map(s => s.trim()).filter(Boolean),
@@ -181,8 +220,11 @@ async function main (): Promise<void> {
       const target: ServerConfig = { ...serverFromEnv(), ...profile?.server, ...serverFlags }
       if (profile) log.info(`profile ${profile.name} (variant ${def.name})`)
       const fleet = new Fleet()
-      fleet.add(new Agent(def, target, mergeOptions(profile?.options, flags)))
-      runFleet(fleet, 0)
+      const reloader = new CodeReloader({ root: ROOT, agents: () => fleet.agents })
+      const agent = new Agent(def, target, mergeOptions(profile?.options, flags))
+      reloader.manage(agent, file)
+      fleet.add(agent)
+      runFleet(fleet, 0, reloader)
       break
     }
     case 'fleet': {
@@ -194,16 +236,19 @@ async function main (): Promise<void> {
       if (plan.logging) configureLogging({ ...plan.logging, file: plan.logging.file ?? undefined, dir: plan.logging.dir ?? undefined })
       configureLogging(cliLogging)
       const fleet = new Fleet()
+      const reloader = new CodeReloader({ root: ROOT, agents: () => fleet.agents })
       for (const p of plan.agents) {
-        const { def, profile } = p.profile ? await resolveTarget(p.profile) : { def: await loadVariant(p.variant!), profile: null }
+        const { def, profile, file } = p.profile ? await resolveTarget(p.profile) : { def: await loadVariant(p.variant!), profile: null, file: variantFile(p.variant!) }
         const merged = mergeOptions(profile?.options, p.options)
         const opts = resolveUsername(p, merged.username ?? def.username ?? def.name, plan.multiServer, merged)
-        fleet.add(new Agent(def, fleetServerConfig(p, profile?.server, serverFlags), opts), p.server)
+        const agent = new Agent(def, fleetServerConfig(p, profile?.server, serverFlags), opts)
+        reloader.manage(agent, file)
+        fleet.add(agent, p.server)
       }
       // the address each bot really connects to (after profiles and flags), grouped
       for (const name of fleet.servers) log.info(`${name}: ${fleetAddresses(fleet.onServer(name))}`)
       // Logins are staggered per server; servers start in parallel.
-      runFleet(fleet, (name) => plan.servers[name]?.staggerMs ?? plan.staggerMs)
+      runFleet(fleet, (name) => plan.servers[name]?.staggerMs ?? plan.staggerMs, reloader)
       break
     }
     case 'list': {
@@ -241,6 +286,10 @@ async function main (): Promise<void> {
       if (!printStatus(arg, !!values.json)) process.exitCode = 1
       break
     }
+    case 'reload': {
+      if (!signalReload(arg)) process.exitCode = 1
+      break
+    }
     default:
       console.log([
         'usage: cli.ts <command> [options]',
@@ -249,6 +298,7 @@ async function main (): Promise<void> {
         '  list                   variants, profiles and fleets',
         '  actions <name>         a profile\'s or variant\'s actions',
         '  status [name]          what a running bot is doing and why (data/bots/**/status.json) [--json] [-w|--watch]',
+        '  reload [name]          load new code into a running bot without leaving the server (sends its process SIGHUP)',
         'logging: [-l|--log-level SPEC] [--log-format pretty|plain|json] [--log-file F] [--log-dir D] [-v|--verbose] [-q|--quiet]'
       ].join('\n'))
       process.exitCode = cmd ? 1 : 0

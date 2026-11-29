@@ -8,7 +8,8 @@ import type { Entity } from 'prismarine-entity'
 import type { Agent, ActionContext, ActionResult } from '../core/index.ts'
 import {
   defineSkill, defineAction, z, ok, fail, goals, travel, sleep, checkAborted, fmtPos, needsSurvival, itemName,
-  surfaceY, parseDeathMessage, dangerMemory, describeZone
+  surfaceY, parseDeathMessage, dangerMemory, describeZone,
+  Scope
 } from '../core/index.ts'
 import { getPlaces, setPlace, sameDimension } from './navigation.ts'
 import { digBlock, DigRefusedError, reachBlock, vec, gotoWithin, findItem } from './world.ts'
@@ -84,15 +85,15 @@ function askerOf (ctx: Ctx, explicit?: string): string | undefined {
 }
 
 function setup (agent: Agent, bot: Bot): () => void {
+  const scope = new Scope('search')
   const seen = new Map<string, { pos: Pos, dim?: string, at: number }>()
   lastSeen.set(agent, seen)
-  const tick = setInterval(() => {
+  scope.interval(() => {
     for (const [name, p] of Object.entries(bot.players ?? {})) {
       if (name === bot.username || !p.entity) continue
       seen.set(name.toLowerCase(), { pos: floorPos(p.entity.position), dim: bot.game?.dimension, at: Date.now() })
     }
   }, 2000)
-  tick.unref?.()
   const onMessage = (text: string) => {
     const d = parseDeathMessage(text)
     if (!d || d.victim === bot.username) return
@@ -104,7 +105,7 @@ function setup (agent: Agent, bot: Bot): () => void {
     if (st) st.set(DEATHS_KEY, [rec, ...recentDeaths(agent)].slice(0, 10))
     agent.log.child('search').info('player died', { player: d.victim, at: pos ? fmtPos(pos) : 'unknown' })
   }
-  agent.on('serverMessage', onMessage)
+  scope.on(agent, 'serverMessage', onMessage)
   // chests and barrels this bot puts down are its own storage
   const orig = bot.placeBlock
   bot.placeBlock = async function (this: Bot, ref: any, face: any, ...rest: any[]) {
@@ -121,8 +122,7 @@ function setup (agent: Agent, bot: Bot): () => void {
     return r
   } as Bot['placeBlock']
   return () => {
-    clearInterval(tick)
-    agent.off('serverMessage', onMessage)
+    scope.dispose()
     if (bot.placeBlock !== orig) bot.placeBlock = orig
   }
 }
@@ -576,7 +576,8 @@ async function deliver (ctx: Ctx, who: string, items: Record<string, number>, fa
       if (it && has(itemName(it))) picked += it.count
     } catch {}
   }
-  bot.on('playerCollect', onCollect)
+  const actScope = new Scope('give', signal)
+  actScope.on(bot, 'playerCollect', onCollect)
   try {
     await bot.lookAt(ent.position.offset(0, 1, 0), true).catch(() => {})
     for (const n of names) {
@@ -599,7 +600,7 @@ async function deliver (ctx: Ctx, who: string, items: Record<string, number>, fa
     const tossed = before - invCount(bot, has)
     for (let i = 0; i < 30 && picked < tossed; i++) await sleep(200, signal)
   } finally {
-    bot.removeListener('playerCollect', onCollect)
+    actScope.dispose()
   }
   const acc = tossAccount({ requested: total, before, after: invCount(bot, has), pickedUp: picked }, label, who)
   return acc

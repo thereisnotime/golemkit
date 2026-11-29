@@ -9,6 +9,7 @@ import { TypedEmitter } from '../src/core/events.ts'
 import { defineAction, ok, z, type ActionDef, type AgentEvents, type ChatMessage } from '../src/core/index.ts'
 import { intentsBrain, type IntentsBrainOptions } from '../src/brains/intents/index.ts'
 import type { LlmProvider, TurnInput, TurnResult } from '../src/llm/types.ts'
+import { Scope } from '../src/core/reload/scope.ts'
 
 class Provider implements LlmProvider {
   readonly name = 'scripted'
@@ -85,7 +86,7 @@ async function setup (opts: IntentsBrainOptions & { llm?: boolean, unavailable?:
     agent.on('chat', m => rt!.onChat(m))
   }
   const brain = intentsBrain({ ackAfterMs: 20, llmBlocked: () => rt ? rt.blockedReason() : undefined, llmHandoff: (_a, m) => { rt?.handoff(m); return !!rt }, ...opts })
-  brain.start!(agent as any)
+  brain.start!(agent as any, new Scope('test'))
   const done = async () => { agent.stopActions(); await rt?.stop() }
   return { agent, provider, rt, done }
 }
@@ -307,7 +308,7 @@ test('non-owners: only the peaceful PvP lines (pvp off, stop attacking, spare), 
     defineAction({ name: 'spare_player', description: 'spare', params: z.object({ player: z.string() }), exclusive: false, anyone: true, run: (_c, p) => { pvpCalls.push(`spare ${p.player}`); return ok(`leaving ${p.player} alone`) } })
   ])
   const brain = intentsBrain({ ackAfterMs: 20, llmBlocked: () => undefined, llmHandoff: () => false })
-  brain.start!(agent as any)
+  brain.start!(agent as any, new Scope('test'))
   for (const line of ['pax follow me', 'pax pvp all', 'pax hunt tester', 'pax pvp off', 'pax stop attacking', 'pax no more pvp', 'pax leave bob alone', 'pax pvp defend']) {
     agent.chat('Stranger', line)
     await settle(30)

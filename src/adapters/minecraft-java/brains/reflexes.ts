@@ -15,7 +15,7 @@
 // a lit fuse in blast range is run from (or blocked with a shield), and one walking up is hit
 // (defend) or baited (the creeper action), whatever else runs. Stuck in powder snow, fire or a
 // cobweb for over a second, it steps out (leave_hazard), whatever runs.
-import { defineBrain, PRIORITY, nearestHostile, isHostile, FLYING, needsSurvival, fmtPos } from '../../../core/index.ts'
+import { defineBrain, PRIORITY, nearestHostile, isHostile, FLYING, needsSurvival, fmtPos, type ActionInfo, type ActionResult } from '../../../core/index.ts'
 import { bestFood, isClimbingOut, keepClimbing, pitHere, surroundingsText, confinedHere } from '../../../skills/survival.ts'
 import { newStuckWatch, noteStuckResult, noteStuckSample, unstickDue, afterUnstick, unstickSettings } from '../../../skills/unstickPlan.ts'
 import { isRangedMob } from '../../../skills/weapons.ts'
@@ -70,7 +70,7 @@ export const reflexes = (defaults: ReflexOptions = {}) => {
 
   return defineBrain({
     name: 'reflexes',
-    session (agent, bot) {
+    session (agent, bot, scope) {
       // Profile `reflexes:` (settings.reflexes) overrides the variant's defaults. Read on every
       // use, so in-game changes (config_set reflexes.*) apply immediately.
       const cfg = () => {
@@ -149,7 +149,7 @@ export const reflexes = (defaults: ReflexOptions = {}) => {
           if (enabled && Date.now() - fireTriedAt > 3000 && burning(bot) && extinguishInputs(bot, true)) { fireTriedAt = Date.now(); water({ reason: 'fire' }) }
         } catch {}
       }
-      bot.on('physicsTick', onTick)
+      scope.on(bot, 'physicsTick', onTick)
 
       // ---- air: head under water and the air running low (airPlan.ts). Before anything else:
       // Pax drowned under the frozen lake by its home while eat and prepare_trip took turns. ----
@@ -163,7 +163,7 @@ export const reflexes = (defaults: ReflexOptions = {}) => {
         agent.log.info(`out of air: ${why}, stopping ${agent.currentAction?.name ?? 'nothing'} to get air`)
         void agent.act('air', {}, { caller, priority: PRIORITY.reflex }).finally(() => { airBusy = false })
       }
-      const airTimer = setInterval(() => { try { airCheck() } catch {} }, 250)
+      scope.interval(() => { try { airCheck() } catch {} }, 250)
 
       // ---- PvP (combat.pvp defend or above): fight back a player who hits the bot or the player it guards ----
       let pvpBusy = false
@@ -182,12 +182,12 @@ export const reflexes = (defaults: ReflexOptions = {}) => {
             .finally(() => { pvpBusy = false })
         })
       }
-      bot.on('entityHurt', onPlayerHit)
+      scope.on(bot, 'entityHurt', onPlayerHit)
 
       // ---- PvP (combat.pvp revenge/targets/all): engage an allowed player in range (policy in pvp.ts) ----
       let engaging = false
       const pvpBusyActions = new Set([...PVP_ACTIONS, 'creeper', 'retreat', 'bunker', 'pillar', 'climb_out', 'eat', 'water_bucket', 'air', 'ranged_defense'])
-      const pvpTimer = setInterval(() => {
+      scope.interval(() => {
         try {
           if (engaging || pvpBusy || !bot.entity || bot.health <= 0 || !needsSurvival(bot) || !agent.getAction('pvp_engage')) return
           if (pvpBusyActions.has(agent.currentAction?.name ?? '')) return
@@ -282,7 +282,7 @@ export const reflexes = (defaults: ReflexOptions = {}) => {
         void reflex('ranged_defense', true)
       }
       const unalarm = onRangedAlarm(bot, () => setImmediate(() => { try { rangedCheck() } catch {} }))
-      const rangedTimer = setInterval(() => { try { rangedCheck() } catch {} }, 500)
+      scope.interval(() => { try { rangedCheck() } catch {} }, 500)
 
       const onHurt = (entity: any) => {
         if (!cfg().selfDefense || entity !== bot.entity || !needsSurvival(bot)) return
@@ -328,7 +328,7 @@ export const reflexes = (defaults: ReflexOptions = {}) => {
         if (cur === 'defend' || cur === 'attack' || cur === 'retreat' || cur === 'protect') return
         void reflex('defend')
       }
-      bot.on('entityHurt', onHurt)
+      scope.on(bot, 'entityHurt', onHurt)
       // Health going down is a hit too. entityHurt for our own entity was seen missing after a
       // respawn (the bot stood idle for 5 s while two mobs hit it), so this is the backstop.
       let lastHealth = bot.health
@@ -346,10 +346,10 @@ export const reflexes = (defaults: ReflexOptions = {}) => {
         if (shot) setImmediate(() => { try { rangedCheck() } catch {} })
         else if (!busy && (bot.food > 0 || nearestHostile(bot, bot.entity.position, 4))) setImmediate(() => { try { onHurtNow() } catch {} })
       }
-      bot.on('health', onHealth)
+      scope.on(bot, 'health', onHealth)
       // respawned: put on whatever armour there is at the next tick instead of up to 10 s later
       const onSpawn = () => { gearTriedAt = 0 }
-      bot.on('spawn', onSpawn)
+      scope.on(bot, 'spawn', onSpawn)
 
       // ---- phantoms (combat.phantoms, skills/phantomPlan.ts): a bed resets their timer and they
       // don't stop sleep; with no bed to use, fight them before the dive instead of after the hit ----
@@ -357,8 +357,8 @@ export const reflexes = (defaults: ReflexOptions = {}) => {
       const noteRest = () => { try { agent.storage.set(REST_KEY, Date.now()) } catch {} }
       // the reflexes, recovery, journal and death report each listen for death: more than Node's default 10
       if (bot.getMaxListeners() < 20) bot.setMaxListeners(20)
-      bot.on('sleep', noteRest)
-      bot.on('death', noteRest) // dying resets the phantom timer too
+      scope.on(bot, 'sleep', noteRest)
+      scope.on(bot, 'death', noteRest) // dying resets the phantom timer too
       let bedFailedAt: number | null = null
       let bedSeen: { at: number, dist: number | null } = { at: 0, dist: null }
       const phantomCheck = (): boolean => {
@@ -452,7 +452,7 @@ export const reflexes = (defaults: ReflexOptions = {}) => {
         creeperBusy = true
         void agent.act('creeper', { mode: w.do }, { caller, priority: PRIORITY.reflex }).finally(() => { creeperBusy = false })
       }
-      const creeperTimer = setInterval(() => { try { creeperCheck() } catch {} }, 250)
+      scope.interval(() => { try { creeperCheck() } catch {} }, 250)
 
       // ---- stuck in a hazard block (powder snow, fire, a cobweb: hazardPlan.ts): step out ----
       let hazardSince = 0
@@ -469,7 +469,7 @@ export const reflexes = (defaults: ReflexOptions = {}) => {
         hazardBusy = true
         void agent.act('leave_hazard', {}, { caller, priority: PRIORITY.reflex }).finally(() => { hazardBusy = false; hazardSince = Date.now() + 2000 }) // a failed try waits 3 s
       }
-      const hazardTimer = setInterval(() => { try { hazardCheck() } catch {} }, 500)
+      scope.interval(() => { try { hazardCheck() } catch {} }, 500)
 
       // ---- stuck watchdog (unstickPlan.ts, settings.unstick): in one spot for unstick.minutes while
       // actions keep failing, climb out, dig out, swim up, walk a bit, then tell the owner ----
@@ -477,13 +477,13 @@ export const reflexes = (defaults: ReflexOptions = {}) => {
       let unstickBusy = false
       const UNSTICK_IGNORE = new Set(['unstick', 'status', 'inventory', 'look', 'say'])
       let lastFail = ''
-      const offEnd = typeof agent.on === 'function'
-        ? agent.on('actionEnd', (info, result) => {
+      if (typeof agent.on === 'function') {
+        scope.on(agent, 'actionEnd', (info: ActionInfo, result: ActionResult) => {
           if (UNSTICK_IGNORE.has(info.name)) return
           stuck = noteStuckResult(stuck, !!result.ok)
           if (!result.ok) lastFail = `${info.name}: ${result.message}`
         })
-        : () => {}
+      }
       const stuckCheck = () => {
         if (!bot.entity || !needsSurvival(bot) || !agent.getAction('unstick')) return
         const s = unstickSettings(agent.settings.unstick)
@@ -511,7 +511,7 @@ export const reflexes = (defaults: ReflexOptions = {}) => {
           .catch(e => agent.log.info(`unstick ${step} threw: ${(e as Error).message}`))
           .finally(() => { unstickBusy = false })
       }
-      const stuckTimer = setInterval(() => { try { stuckCheck() } catch (e) { agent.log.debug(`stuck check failed: ${(e as Error).message}`) } }, 5000)
+      scope.interval(() => { try { stuckCheck() } catch (e) { agent.log.debug(`stuck check failed: ${(e as Error).message}`) } }, 5000)
 
       // one tick: a throw here must never take the bot down (it did once, on a strange item)
       const reflexTick = (): void => {
@@ -558,24 +558,9 @@ export const reflexes = (defaults: ReflexOptions = {}) => {
         // Eat to heal when hurt and safe (food above 17 doesn't heal faster, but saturation helps).
         else if (autoEat && !mob && bot.health < 14 && bot.food < 20 && agent.getAction('eat') && bestFood(bot)) void reflex('eat')
       }
-      const timer = setInterval(() => { try { reflexTick() } catch (e) { agent.log.info(`reflexes: tick failed: ${(e as Error).message}`) } }, 2000)
+      const timer = scope.interval(() => { try { reflexTick() } catch (e) { agent.log.info(`reflexes: tick failed: ${(e as Error).message}`) } }, 2000)
 
       return () => {
-        bot.off('entityHurt', onHurt)
-        bot.off('entityHurt', onPlayerHit)
-        bot.off('physicsTick', onTick)
-        bot.off('health', onHealth)
-        bot.off('sleep', noteRest)
-        bot.off('death', noteRest)
-        bot.off('spawn', onSpawn)
-        clearInterval(timer)
-        clearInterval(rangedTimer)
-        clearInterval(pvpTimer)
-        clearInterval(airTimer)
-        clearInterval(creeperTimer)
-        clearInterval(hazardTimer)
-        clearInterval(stuckTimer)
-        offEnd()
         unalarm()
       }
     }

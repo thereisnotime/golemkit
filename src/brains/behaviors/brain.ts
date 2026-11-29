@@ -128,7 +128,7 @@ export const behaviorsBrain = (opts: BehaviorsBrainOptions = {}) => {
         armed: armed.map(a => { const o = fmtOptions(registry, a.name, a.options); return o ? `${a.name}(${o})` : a.name }).join(' ') || undefined
       })
     },
-    session (agent, bot) {
+    session (agent, bot, scope) {
       const rt = runtimeFor(agent)
       if (!rt) return
       const c = new NpcController(agent, bot, {
@@ -145,11 +145,9 @@ export const behaviorsBrain = (opts: BehaviorsBrainOptions = {}) => {
       rt.controller = c
       const unlist = agent.status?.addSource(c.name, () => c.snapshot())
       const tick = () => { c.tick().catch(e => rt.log.warn(`tick: ${(e as Error).message}`)) }
-      const first = setTimeout(tick, 3000) // let chunks and entities load first
-      const timer = setInterval(tick, tickMs)
+      scope.timeout(tick, 3000) // let chunks and entities load first
+      scope.interval(tick, tickMs)
       return () => {
-        clearTimeout(first)
-        clearInterval(timer)
         c.stop('session ended')
         unlist?.()
         if (rt.controller === c) rt.controller = null

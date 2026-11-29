@@ -4,7 +4,7 @@ import type { Bot } from 'mineflayer'
 import type { Block } from 'prismarine-block'
 import type { Item } from 'prismarine-item'
 import type { Vec3 } from 'vec3'
-import { goals, goto, itemName, isModdedBlock, sleep, checkAborted } from '../core/index.ts'
+import { goals, goto, itemName, isModdedBlock, sleep, checkAborted, Scope } from '../core/index.ts'
 
 /** Survival reach for digging/using blocks, a little under the server limit. */
 export const REACH = 4.3
@@ -73,7 +73,8 @@ export async function gotoWithin (bot: Bot, goal: any, signal: AbortSignal, ms =
   const ctl = new AbortController()
   const onAbort = () => ctl.abort()
   signal.addEventListener('abort', onAbort, { once: true })
-  const timer = setTimeout(() => ctl.abort(), ms)
+  const budgetScope = new Scope('goto-within', signal)
+  budgetScope.timeout(() => ctl.abort(), ms)
   const started = Date.now()
   try {
     try {
@@ -96,7 +97,7 @@ export async function gotoWithin (bot: Bot, goal: any, signal: AbortSignal, ms =
     if (ctl.signal.aborted) throw new GotoTimeoutError()
     throw e
   } finally {
-    clearTimeout(timer)
+    budgetScope.dispose()
     signal.removeEventListener('abort', onAbort)
   }
 }
@@ -210,7 +211,8 @@ export async function digBlock (bot: Bot, block: Block, signal: AbortSignal, set
     const n = bot.registry.blocksByStateId[d.type]?.name
     refused = d.type === 0 || n === 'air' || n === 'cave_air' ? null : d.type
   }
-  bot._client.on('block_change', onChange)
+  const actScope = new Scope('dig', signal)
+  actScope.on(bot._client, 'block_change', onChange)
   try {
     checkAborted(signal)
     const onAbort = () => bot.stopDigging()
@@ -224,7 +226,7 @@ export async function digBlock (bot: Bot, block: Block, signal: AbortSignal, set
     checkAborted(signal)
     await sleep(settleMs, signal)
   } finally {
-    bot._client.removeListener('block_change', onChange)
+    actScope.dispose()
   }
   // A refusal is the old block coming back and staying. Some servers (NeoForge) echo the block
   // when digging starts and then send air, so only the last update counts (onChange resets on air).

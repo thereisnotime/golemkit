@@ -7,7 +7,7 @@
 import type { Bot } from 'mineflayer'
 import type { Block } from 'prismarine-block'
 import type { Entity } from 'prismarine-entity'
-import { defineSkill, defineAction, z, ok, fail, goals, sleep, checkAborted, fmtPos, itemName, type Agent, type ActionResult } from '../core/index.ts'
+import { defineSkill, defineAction, z, ok, fail, goals, sleep, checkAborted, fmtPos, itemName, type Agent, type ActionResult, Scope } from '../core/index.ts'
 import { vec, findItem, isReplaceable, isPlaceFace, reachBlock, gotoWithin } from './world.ts'
 import { placeBlockState } from './placement.ts'
 import { getHome, sameDimension } from './navigation.ts'
@@ -113,6 +113,7 @@ function sessionOf (bot: Bot): Session {
 }
 
 function setup (agent: Agent, bot: Bot): () => void {
+  const scope = new Scope('bed')
   const s = sessionOf(bot)
   let awaitingRespawn = false
   let respawnTimer: ReturnType<typeof setTimeout> | null = null
@@ -143,26 +144,21 @@ function setup (agent: Agent, bot: Bot): () => void {
     if (!awaitingRespawn) return
     awaitingRespawn = false
     // the position packet can come a moment after the respawn
-    if (respawnTimer) clearTimeout(respawnTimer)
-    respawnTimer = setTimeout(() => {
+    scope.clear(respawnTimer)
+    respawnTimer = scope.timeout(() => {
       respawnTimer = null
       if (!bot.entity) return
       const rec = getSpawn(agent)
       saveSpawn(agent, noteRespawn(rec, P(bot.entity.position), dim(), Date.now()))
     }, 1500)
   }
-  bot.on('messagestr', onMessage)
-  bot.on('sleep', onSleep)
-  bot.on('spawnReset' as any, onSpawnReset)
-  bot.on('death', onDeath)
-  bot.on('spawn', onSpawn)
+  scope.on(bot, 'messagestr', onMessage)
+  scope.on(bot, 'sleep', onSleep)
+  scope.on(bot, 'spawnReset' as any, onSpawnReset)
+  scope.on(bot, 'death', onDeath)
+  scope.on(bot, 'spawn', onSpawn)
   return () => {
-    bot.off('messagestr', onMessage)
-    bot.off('sleep', onSleep)
-    bot.off('spawnReset' as any, onSpawnReset)
-    bot.off('death', onDeath)
-    bot.off('spawn', onSpawn)
-    if (respawnTimer) clearTimeout(respawnTimer)
+    scope.dispose()
   }
 }
 

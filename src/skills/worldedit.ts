@@ -13,7 +13,7 @@
 // server already has a schematic of that name (we_build); otherwise the normal build runs.
 import type { Bot } from 'mineflayer'
 import type { ActionContext, ActionResult, Agent } from '../core/index.ts'
-import { defineSkill, defineAction, z, ok, fail, sleep, checkAborted, fmtPos, goals, goto } from '../core/index.ts'
+import { defineSkill, defineAction, z, ok, fail, sleep, checkAborted, fmtPos, goals, goto, Scope } from '../core/index.ts'
 import { serverSignals } from './mods.ts'
 import { buildStructure, SPAWN_KEEP_OUT } from './construction.ts'
 import { libraryDirs, loadLibrary } from './blueprint-library.ts'
@@ -311,7 +311,8 @@ export async function weRun (ctx: Pick<Ctx, 'agent' | 'signal' | 'log'>, cmd: st
   const lines: string[] = []
   let sentAt = 0
   let last = 0
-  const off = agent.on('serverMessage', (t: string) => { if (sentAt) { lines.push(t); last = Date.now() } })
+  const cmdScope = new Scope('worldedit', signal)
+  cmdScope.on(agent, 'serverMessage', (t: string) => { if (sentAt) { lines.push(t); last = Date.now() } })
   try {
     const sent = await agent.command(cmd)
     if (!sent) return { kind: 'error', ok: false, text: `couldn't send ${cmd} (not connected or the chat queue is full)` }
@@ -326,7 +327,7 @@ export async function weRun (ctx: Pick<Ctx, 'agent' | 'signal' | 'log'>, cmd: st
       await sleep(50, signal)
     }
   } finally {
-    off()
+    cmdScope.dispose()
   }
   const r = parseWeReply(lines)
   ctx.log.info('worldedit', { command: cmd, kind: r.kind, reply: r.text.slice(0, 300) })
@@ -758,7 +759,7 @@ export const worldedit = () => defineSkill({
   description: 'WorldEdit commands (mod or plugin, or FAWE) on servers that have it and give me permission; owners only, with a block limit.',
   actions: [weStatus, weSelect, weSet, weReplace, weWalls, weOutline, weHollow, weCopy, weCut, wePaste, weRotate, weFlip, historyAction('we_undo', 'undo'), historyAction('we_redo', 'redo'),
     weSchemList, weSchemLoad, weSchemSave, weRaw, weBuild],
-  setup (_agent: Agent, bot: Bot) {
+  setup (_agent: Agent, bot: Bot, scope: Scope) {
     states.delete(bot)
     const st = state(bot)
     // Bukkit plugins announce their channels with minecraft:register (worldedit:cui)
@@ -766,8 +767,7 @@ export const worldedit = () => defineSkill({
       if (p?.channel !== 'minecraft:register' || !p.data) return
       for (const c of p.data.toString('utf8').split('\0')) if (c) st.registered.add(c)
     }
-    bot._client.on('custom_payload', onPayload)
-    return () => { bot._client.removeListener('custom_payload', onPayload) }
+    scope.on(bot._client, 'custom_payload', onPayload)
   },
   observe (agent: Agent, bot: Bot) {
     const d = states.get(bot)?.detection

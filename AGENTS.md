@@ -26,5 +26,6 @@ Game-agnostic code must not import `mineflayer`, `prismarine-*`, `minecraft-*` o
 - Chat goes through `agent.say/whisper/reply` (rate limited), never `bot.chat` directly.
 - When changing the handshake, check the payload id and codec in the NeoForge source; don't guess channel names.
 - Don't add mineflayer plugins that depend on an old mineflayer (mineflayer-pvp does).
-- `just check` (tsc + unit tests + adapter-lint) before committing; `just parity` adds the golden snapshots, packet replay and intents bench comparison. `just probe`, `just chat-test`, the benches and `scripts/*-test.ts` hit the real server; keep them out of `npm test`.
+- Skills, brains, behaviours and the rest of the reloadable layer attach listeners and timers through a `Scope` (the `scope` argument of `setup`/`start`/`session`, `new Scope(name, signal)` inside an action, `clientScope(bot)` for lazy installs), never `bot.on`/`agent.on`/`setInterval` directly, so [hot reload](docs/guide/hot-reload.md) can swap the code without leaving the server. `scripts/reload-lint.ts` fails on a direct one; the stable/reloadable boundary is `src/core/reload/layers.ts`.
+- `just check` (tsc + unit tests + adapter-lint + reload-lint) before committing; `just parity` adds the golden snapshots, packet replay and intents bench comparison. `just probe`, `just chat-test`, the benches and `scripts/*-test.ts` hit the real server; keep them out of `npm test`.
 - Update `openspec/` when behaviour changes.

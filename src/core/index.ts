@@ -10,6 +10,9 @@ export {
 } from './action.ts'
 export { defineSkill, type SkillDef } from './skill.ts'
 export { defineBrain, type BrainDef } from './brain.ts'
+export { Scope, clientScope, bindClientScope, fmtCounts as fmtScopeCounts, type ScopeCounts, type Listenable, type Timer } from './reload/scope.ts'
+export { quietMoment, QUIET_DEFAULTS, type CalmFacts, type QuietInput, type QuietVerdict } from './reload/quiet.ts'
+export { reloadSettings, RELOAD_DEFAULTS, type ReloadSettings } from './reload/settings.ts'
 export { defineBot, defineVariant, serverFromEnv, expandEnv, envOr, loadDotEnvOnce, type BotDefinition, type VariantDefinition, type ServerConfig, type InstanceOptions } from './definition.ts'
 export {
   createLogger, setLogLevel, configureLogging, loggingFromEnv, getLoggingConfig, recentLogs, subscribeLogs, installCrashHandlers, LEVELS,

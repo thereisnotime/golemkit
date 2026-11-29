@@ -6,7 +6,7 @@
 // Actions run through agent.act() with caller brain:hooks at HOOK_PRIORITY (PRIORITY.hook, 40): above the
 // LLM (30) and NPC loops (20), below player commands (50) and reflexes (60). A hook step can
 // set its own priority (npc | llm | player | number). Chat goes through agent.say/whisper.
-import type { Agent } from '../core/index.ts'
+import type { Agent, ChatMessage, ActionInfo, ActionResult } from '../core/index.ts'
 import { defineBrain, fmtPos, onDeathReport } from '../core/index.ts'
 import { Memory } from '../llm/memory.ts'
 import { contextFor, disposeContext, onLlmBudgetExhausted } from '../context/handle.ts'
@@ -25,9 +25,11 @@ export const hooksBrain = (opts: HooksBrainOptions = {}) => {
 
   return defineBrain({
     name: 'hooks',
-    start (agent) {
+    start (agent, scope) {
       const ctx = contextFor(agent)
       if (!ctx) return
+      // a code reload: the next generation loads the pack again (its own handle and watcher)
+      scope.add(() => { disposeContext(agent); engines.delete(agent) })
       const log = agent.log.child('hooks')
       const host: HookHost = {
         username: agent.username,
@@ -42,23 +44,23 @@ export const hooksBrain = (opts: HooksBrainOptions = {}) => {
       }
       const engine = new HookEngine(host, ctx.pack.hooks)
       engines.set(agent, engine)
-      ctx.onReload(pack => engine.setHooks(pack.hooks))
+      scope.add(ctx.onReload(pack => engine.setHooks(pack.hooks)))
       log.debug(`${engine.list.length} hooks active`, { hooks: engine.list.map(h => `${h.id}:${h.on}`).join(' ') || undefined })
 
       const run = (p: Promise<unknown>) => { p.catch(e => log.warn(`hook error: ${(e as Error).message}`)) }
-      agent.on('chat', msg => {
+      scope.on(agent, 'chat', (msg: ChatMessage) => {
         if (msg.from === agent.username) return
         run(engine.emit({ type: 'chat', player: msg.from, message: msg.message, whisper: msg.whisper }))
       })
-      agent.on('actionEnd', (info, result) => {
+      scope.on(agent, 'actionEnd', (info: ActionInfo, result: ActionResult) => {
         if (result.ok || /^(preempted|replaced|stopped|session ended|cancelled)/.test(result.message)) return
         const own = info.caller.kind === 'brain' && info.caller.name === HOOKS_CALLER.name
         run(engine.emit({ type: 'actionFailed', action: info.name, error: result.message, own, ...(info.player ? { player: info.player } : {}) }))
       })
-      onLlmBudgetExhausted(agent, reason => run(engine.emit({ type: 'llmBudgetExhausted', reason })))
+      scope.add(onLlmBudgetExhausted(agent, reason => run(engine.emit({ type: 'llmBudgetExhausted', reason }))))
     },
 
-    session (agent) {
+    session (agent, _bot, scope) {
       const engine = engines.get(agent)
       if (!engine) return
       const log = agent.log.child('hooks')
@@ -108,40 +110,30 @@ export const hooksBrain = (opts: HooksBrainOptions = {}) => {
           if (n > 0 || Date.now() - carriedAt > 5000) { carried = n; carriedAt = Date.now() } // keep a recent non-empty count: the server empties the inventory just before the death event
         } catch {}
       }
-      const carryTimer = setInterval(countItems, 2000)
+      scope.interval(countItems, 2000)
       // fires once the cause is known (the server's death message, recent damage), a moment after the death
-      const offDeath = onDeathReport(game, (r, p) => {
+      scope.add(onDeathReport(game, (r, p) => {
         const pos = p ? fmtPos(p) : 'unknown position'
         const drops = carried > 0 ? `My stuff (${carried} items) should still be there for 5 minutes.` : 'I had nothing on me.'
         run(engine.emit({
           type: 'death',
           vars: { pos, deathPos: pos, drops, cause: r.cause, killer: r.killer ?? r.recentDamage[0] ?? 'unknown', deathDetail: r.summary, deathMessage: r.message ?? r.cause }
         }))
-      })
+      }))
       const onJoin = (player: string) => {
         if (Date.now() - spawnedAt < 10_000) return // the list is replayed on spawn
         run(engine.emit({ type: 'playerJoined', player }))
       }
       const onLeave = (player: string) => { run(engine.emit({ type: 'playerLeft', player })) }
-      game.on('respawn', onRespawn)
-      game.on('health', onHealth)
-      game.on('hurt', onHurt)
-      game.on('playerJoined', onJoin)
-      game.on('playerLeft', onLeave)
-      const timers = engine.list.filter(h => h.on === 'timer').map(h => setInterval(() => run(engine.emit({ type: 'timer', hookId: h.id })), parseDuration(h.every)))
+      scope.on(game, 'respawn', onRespawn)
+      scope.on(game, 'health', onHealth)
+      scope.on(game, 'hurt', onHurt)
+      scope.on(game, 'playerJoined', onJoin)
+      scope.on(game, 'playerLeft', onLeave)
+      for (const h of engine.list.filter(h => h.on === 'timer')) scope.interval(() => run(engine.emit({ type: 'timer', hookId: h.id })), parseDuration(h.every))
       run(engine.emit({ type: 'spawn' }))
 
-      return () => {
-        game.off('respawn', onRespawn)
-        game.off('health', onHealth)
-        game.off('hurt', onHurt)
-        offDeath()
-        game.off('playerJoined', onJoin)
-        game.off('playerLeft', onLeave)
-        for (const t of timers) clearInterval(t)
-        clearInterval(carryTimer)
-        states.delete(agent)
-      }
+      return () => { states.delete(agent) }
     },
 
     observe (agent) {

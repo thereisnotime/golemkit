@@ -24,8 +24,8 @@ export const commandBrain = (opts: CommandBrainOptions = {}) => {
 
   return defineBrain({
     name: 'command',
-    start (agent) {
-      agent.on('chat', (msg) => { void handle(agent, msg) })
+    start (agent, scope) {
+      scope.on(agent, 'chat', (msg: ChatMessage) => { void handle(agent, msg) })
     },
     session (agent) {
       if (greet) agent.say(`hi! I'm ${agent.username}. Say ${prefix}help for commands`)

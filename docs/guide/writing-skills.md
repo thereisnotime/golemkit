@@ -91,16 +91,21 @@ export const lighting = () => defineSkill({
   capabilities: ['move', 'inventory', 'place'],  // default for its actions
   actions: [bringTorch, placeTorch],
   plugins: [],                                   // mineflayer plugins, loaded once per session
-  setup (agent, bot) {                           // every session, after spawn
+  setup (agent, bot, scope) {                    // every session after spawn, and after a code reload
     const onNight = () => { if (bot.time.timeOfDay > 13000) agent.log.debug('night falls') }
-    bot.on('time', onNight)
-    return () => bot.off('time', onNight)        // cleanup when the session ends
+    scope.on(bot, 'time', onNight)               // removed when the session ends or the code reloads
   },
   observe: (agent, bot) => ({                    // merged into agent.observe()
     torches: bot.inventory.items().filter(i => i.name === 'torch').reduce((n, i) => n + i.count, 0)
   })
 })
 ```
+
+Attach listeners and timers through `scope` (`scope.on(bot, ...)`, `scope.interval(...)`,
+`scope.timeout(...)`), never `bot.on` or `setInterval` directly: a [hot reload](./hot-reload)
+disposes the scope before the new code sets up, and `just check` fails on a direct one. Inside an
+action, a `new Scope('name', signal)` disposed in `finally` does the same for the action's own
+listeners. A returned cleanup function still works.
 
 Export the factory from `src/skills/index.ts` and use it in a bot. Skills are factories so
 bots can pass options (`lighting({ minLight: 7 })`).

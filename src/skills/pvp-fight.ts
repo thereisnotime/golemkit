@@ -14,7 +14,7 @@
 //      too long, or after a pearl out of range.
 import type { Bot } from 'mineflayer'
 import type { Entity } from 'prismarine-entity'
-import { goals, sleep, checkAborted } from '../core/index.ts'
+import { goals, sleep, checkAborted, Scope } from '../core/index.ts'
 import { equipForTarget, hasRanged, shootAt, readyShield, type WeaponFlags } from './weapons.ts'
 import { attackCooldownMs, swingDecision, MELEE_REACH } from './tactics.ts'
 import { hitStyle, SPRINT_LEAD_MS, type HitStyle } from './techniques.ts'
@@ -121,8 +121,9 @@ export async function fightPlayer (bot: Bot, target: Entity, signal: AbortSignal
   const arrows = new Map<number, { x: number, y: number, z: number, at: number }>()
   const onDead = (e: Entity) => { if (e.id === target.id) died = true }
   const onSwing = (e: Entity) => { if (e.id === target.id) enemySwing = Date.now() }
-  bot.on('entityDead', onDead)
-  bot.on('entitySwingArm', onSwing)
+  const actScope = new Scope('pvp-fight', signal)
+  actScope.on(bot, 'entityDead', onDead)
+  actScope.on(bot, 'entitySwingArm', onSwing)
 
   const finish = (end: FightEnd, reason?: string): PvpFightResult => {
     res.end = end
@@ -303,7 +304,7 @@ export async function fightPlayer (bot: Bot, target: Entity, signal: AbortSignal
           if (now > strafeFlip) { strafeDir = strafeDir === 'left' ? 'right' : 'left'; strafeFlip = now + (enemyDrawing ? 350 : STRAFE_FLIP_MS) + Math.random() * 300 }
           press(mv.dir === 'back' ? 'back' : 'forward', mv.sprint)
           if (mv.strafe) bot.setControlState(strafeDir, safeStep(bot, strafeDir))
-          if (tp.y - me.y > 0.6 && bot.entity.onGround) { bot.setControlState('jump', true); setTimeout(() => bot.setControlState('jump', false), 60) }
+          if (tp.y - me.y > 0.6 && bot.entity.onGround) { bot.setControlState('jump', true); actScope.timeout(() => bot.setControlState('jump', false), 60) }
         }
         await sleep(50, signal)
         continue
@@ -354,7 +355,7 @@ export async function fightPlayer (bot: Bot, target: Entity, signal: AbortSignal
         lowerShield()
         bot.setControlState('sprint', false)
         bot.setControlState('jump', true)
-        setTimeout(() => bot.setControlState('jump', false), 60)
+        actScope.timeout(() => bot.setControlState('jump', false), 60)
       } else if (!sprinting) {
         if (shieldCall === 'raise') await raiseShield()
         else lowerShield()
@@ -380,8 +381,7 @@ export async function fightPlayer (bot: Bot, target: Entity, signal: AbortSignal
       await sleep(50, signal)
     }
   } finally {
-    bot.off('entityDead', onDead)
-    bot.off('entitySwingArm', onSwing)
+    actScope.dispose()
     lowerShield()
     clearMoves(bot)
     bot.pathfinder.setGoal(null)

@@ -7,6 +7,7 @@
 // The HTTP endpoint is stateless (a fresh MCP server per request, no sessions) and only
 // listens on loopback. Every request must carry `Authorization: Bearer <token>`, so other
 // local users and processes can't drive the bot.
+// reload-ok-file: listeners only on the HTTP server, requests and responses this file creates and closes (scripts/reload-lint.ts)
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 import { randomBytes, timingSafeEqual } from 'node:crypto'
 import type { AddressInfo } from 'node:net'

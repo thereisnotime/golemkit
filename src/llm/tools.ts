@@ -253,7 +253,7 @@ function fmtResult (r: ActionResult): { ok: boolean, text: string } {
 
 function raceTimeout<T> (p: Promise<T>, ms: number): Promise<T | null> {
   return new Promise((resolve, reject) => {
-    const t = setTimeout(() => resolve(null), ms)
+    const t = setTimeout(() => resolve(null), ms) // reload-ok: settles with the promise it races
     p.then(v => { clearTimeout(t); resolve(v) }, e => { clearTimeout(t); reject(e) })
   })
 }

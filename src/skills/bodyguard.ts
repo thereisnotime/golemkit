@@ -6,7 +6,7 @@
 import type { Bot } from 'mineflayer'
 import type { Entity } from 'prismarine-entity'
 import type { Agent } from '../core/index.ts'
-import { defineSkill, defineAction, z, ok, fail, goals, isHostile, FLYING, sleep, checkAborted, ActionAbortedError } from '../core/index.ts'
+import { defineSkill, defineAction, z, ok, fail, goals, isHostile, FLYING, sleep, checkAborted, ActionAbortedError, Scope } from '../core/index.ts'
 import { fightTarget, creeperFuseLit, eatNow } from './fight.ts'
 import { combatRefusal, recentAttacker } from './combat.ts'
 import { weaponFlags, hasRanged, readyShield, isRangedMob } from './weapons.ts'
@@ -217,13 +217,14 @@ function subFight (signal: AbortSignal, check: () => string | null): { signal: A
   let why: string | null = null
   const onAbort = () => ctl.abort(signal.reason)
   signal.addEventListener('abort', onAbort, { once: true })
-  const timer = setInterval(() => {
+  const watchScope = new Scope('protect-watch', signal)
+  watchScope.interval(() => {
     const w = check()
     if (w) { why = w; ctl.abort('retarget') }
   }, 200)
   return {
     signal: ctl.signal,
-    stop: () => { clearInterval(timer); signal.removeEventListener('abort', onAbort) },
+    stop: () => { watchScope.dispose(); signal.removeEventListener('abort', onAbort) },
     why: () => why
   }
 }
@@ -442,9 +443,8 @@ export const guardSkill = () => defineSkill({
   capabilities: ['move', 'combat'],
   description: 'Protecting a player: stay with them, fight what threatens them, block arrows, feed them.',
   actions: [protect, feedPlayer],
-  setup: (_agent, bot) => {
+  setup: (_agent, bot, scope) => {
     const onHurt = (e: Entity, source?: Entity) => { try { noteHurt(bot, e, source) } catch {} }
-    bot.on('entityHurt', onHurt as any)
-    return () => { bot.off('entityHurt', onHurt as any) }
+    scope.on(bot, 'entityHurt', onHurt as any)
   }
 })

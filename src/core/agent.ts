@@ -28,6 +28,9 @@ import type { DeathReport } from './journal/deathReport.ts'
 import { supports, type GameAdapter, type GameClient, type AdapterEvents, type Capability } from './adapter.ts'
 // The default game until profiles pick one (game-adapters phase 4).
 import { minecraftJava } from '../adapters/minecraft-java/adapter.ts'
+import { Scope, bindClientScope, type ScopeCounts } from './reload/scope.ts'
+import type { CodeReloader } from './reload/reloader.ts'
+import { reloadAction } from './reload/action.ts'
 
 export interface ChatMessage {
   from: string
@@ -117,8 +120,31 @@ export interface ActionCatalogEntry {
 const CHAT_INTERVAL_MS = 1100
 const CHAT_QUEUE_MAX = 8
 
+/** What Agent.reloadCode() did (see docs/guide/hot-reload.md). */
+export interface CodeReloadOutcome {
+  ok: boolean
+  generation: number
+  error?: string
+  ms: number
+  /** What disposing the old generation removed. */
+  disposed: ScopeCounts
+  /** Listener and timer counts (memStats) before the reload and after it. */
+  before: Record<string, number>
+  after: Record<string, number>
+  /** Long-running actions (follow, guard) started again on the new code. */
+  resumed: string[]
+  /** The action that was still running after the wait and got aborted, if any. */
+  aborted?: string
+}
+
+export interface CodeReloadOptions {
+  generation: number
+  /** How long to let a running (not long-running) action finish before aborting it. */
+  actionWaitMs?: number
+}
+
 export class Agent extends TypedEmitter<AgentEvents> {
-  readonly definition: BotDefinition
+  private _definition: BotDefinition
   readonly server: ServerConfig
   readonly username: string
   readonly log: Logger
@@ -128,14 +154,30 @@ export class Agent extends TypedEmitter<AgentEvents> {
   readonly dataDir: string
   readonly owners: string[]
   /** Settings from the variant, profile and fleet entry (without in-game overrides). */
-  private readonly baseSettings: Record<string, unknown>
+  private baseSettings: Record<string, unknown>
+  private readonly instanceOpts: InstanceOptions
   private readonly baseCanDig: boolean
   private mergedSettings: Record<string, unknown> = {}
 
   private readonly actions = new Map<string, ActionDef>()
   private readonly aliases = new Map<string, string>()
-  private readonly skills: SkillDef[]
-  private readonly brains: BrainDef[]
+  private skills: SkillDef[]
+  private brains: BrainDef[]
+  /**
+   * Owns what the current code generation's brains attached at start (listeners on the agent,
+   * timers). Skills and brains get it, or its per-session child, as the `scope` argument of
+   * their hooks; a code reload disposes it (docs/guide/hot-reload.md).
+   */
+  private genScope: Scope = new Scope('gen0')
+  /** Child of genScope for the current session: skill setup and brain session hooks. */
+  private codeSession: Scope | null = null
+  /** Code generation the skills and brains come from (0 = as first loaded). */
+  generation = 0
+  /** Set by the process's CodeReloader when hot reload is available (src/core/reload/reloader.ts). */
+  reloader: CodeReloader | null = null
+  private reloading = false
+  /** When the bot last got hurt (adapter `hurt`), for the quiet-moment check. */
+  lastHurtAt = 0
   /** Retry policies (actions, LLM, reconnect) from env + settings.retry. */
   retry!: RetryConfig
   /** Areas where the server refuses block breaking (learned); the pathfinder won't dig there. */
@@ -166,7 +208,8 @@ export class Agent extends TypedEmitter<AgentEvents> {
 
   constructor (definition: BotDefinition, server: ServerConfig, opts: InstanceOptions = {}) {
     super()
-    this.definition = opts.persona ? { ...definition, persona: opts.persona } : definition
+    this.instanceOpts = opts
+    this._definition = opts.persona ? { ...definition, persona: opts.persona } : definition
     this.server = server
     this.username = opts.username || definition.username || definition.name
     this.log = createLogger(this.username)
@@ -190,10 +233,7 @@ export class Agent extends TypedEmitter<AgentEvents> {
     this.adapter = (opts.adapter ?? definition.adapter ?? minecraftJava)()
     this.adapter.attach(this)
 
-    for (const skill of this.skills) {
-      for (const action of skill.actions ?? []) this.registerAction(action, skill.capabilities)
-    }
-    if (!this.actions.has(statusAction.name)) this.registerAction(statusAction)
+    this.registerSkillActions()
     this.status = new StatusTracker(this)
     if (this.unsupported.length) this.log.debug(`left out (the game lacks what they need): ${this.unsupported.map(u => `${u.name} (${u.missing.join(', ')})`).join(', ')}`)
   }
@@ -205,10 +245,40 @@ export class Agent extends TypedEmitter<AgentEvents> {
    * variant, profile, brains, LLM model and modes, the key toggles and which ones were changed in game.
    * Armed behaviours come from the behaviours brain's own observe field.
    */
+  /** What kind of bot this is: skills, brains, persona, settings (the current code generation's). */
+  get definition (): BotDefinition {
+    return this._definition
+  }
+
+  /** The skills' actions plus the ones every agent has; clears what was there. */
+  private registerSkillActions (): void {
+    this.actions.clear()
+    this.aliases.clear()
+    this.unsupported.length = 0
+    for (const skill of this.skills) {
+      for (const action of skill.actions ?? []) this.registerAction(action, skill.capabilities)
+    }
+    for (const a of [statusAction, reloadAction]) if (!this.actions.has(a.name)) this.registerAction(a)
+  }
+
+  /** The current code generation's scope (brain start level); see docs/guide/hot-reload.md. */
+  get codeScope (): Scope {
+    return this.genScope
+  }
+
+  /** The current session's scope (skill setup, brain session level), null between sessions. */
+  get sessionScope (): Scope | null {
+    return this.codeSession
+  }
+
   /** Cheap counts for GOLEM_MEMLOG (src/core/memlog.ts): the adapter's own, then the agent's stores. */
   memStats (): Record<string, number> {
+    const code = this.genScope.counts()
     return {
       ...(this.adapter.memStats?.() ?? {}),
+      generation: this.generation,
+      codeListeners: code.listeners,
+      codeTimers: code.timers,
       storeKeys: this.storage.keys().length,
       storeKB: Math.round(this.storage.approxBytes() / 1024),
       journalBuf: this.journal.buffered,
@@ -357,7 +427,7 @@ export class Agent extends TypedEmitter<AgentEvents> {
 
   /** Actions as tool definitions (JSON schema), for LLM brains. */
   actionCatalog (): ActionCatalogEntry[] {
-    return this.listActions().filter(a => !a.internal).map(a => ({
+    return this.listActions().filter(a => !a.internal && !a.noTool).map(a => ({
       name: a.name,
       description: a.description,
       inputSchema: z.toJSONSchema(a.params, { io: 'input' }) as Record<string, unknown>,
@@ -670,7 +740,7 @@ export class Agent extends TypedEmitter<AgentEvents> {
   /** Connects and keeps reconnecting until stop(). Resolves when stopped. */
   async start (): Promise<void> {
     this.adapter.start?.()
-    for (const brain of this.brains) await brain.start?.(this)
+    for (const brain of this.brains) await brain.start?.(this, this.genScope)
     this.status.start()
     this.log.info(`starting: ${this.skills.length} skills, ${this.actions.size} actions, brains: ${this.brains.map(b => b.name).join(', ') || 'none'}`)
     let learnRounds = 0
@@ -699,11 +769,158 @@ export class Agent extends TypedEmitter<AgentEvents> {
     for (const brain of this.brains) {
       try { await brain.stop?.(this) } catch (e) { this.log.warn(`brain ${brain.name} stop: ${(e as Error).message}`) }
     }
+    this.genScope.dispose()
     void this.adapter.disconnect('stopped').catch(() => {})
     this.status.stop()
     this.storage.flush()
     this.journal.stop()
     this.emit('stopped')
+  }
+
+  /**
+   * Runs the skills' setup and the brains' session hooks in a fresh child of the generation scope.
+   * `strict` (a code reload): the first failure throws so the reload can roll back; otherwise a
+   * failing skill or brain is logged and the rest still start.
+   */
+  private startCodeSession (bot: GameClient, strict: boolean): void {
+    this.endCodeSession()
+    const scope = this.genScope.child('session')
+    this.codeSession = scope
+    bindClientScope(bot, scope)
+    for (const part of [...this.skills.map(s => ['skill', s] as const), ...this.brains.map(b => ['brain', b] as const)]) {
+      const [kind, def] = part
+      try {
+        const c = kind === 'skill' ? (def as SkillDef).setup?.(this, bot, scope) : (def as BrainDef).session?.(this, bot, scope)
+        if (typeof c === 'function') scope.add(c)
+      } catch (e) {
+        if (strict) throw new Error(`${kind} ${def.name} ${kind === 'skill' ? 'setup' : 'session'}: ${(e as Error).message}`, { cause: e })
+        this.log.error(`${kind} ${def.name} ${kind === 'skill' ? 'setup' : 'session'} failed: ${(e as Error).stack}`)
+      }
+    }
+  }
+
+  /** Disposes the current session's code scope (skill setup and brain session cleanups). */
+  private endCodeSession (): ScopeCounts | null {
+    const s = this.codeSession
+    this.codeSession = null
+    if (!s) return null
+    const errors: unknown[] = []
+    const n = s.dispose(errors)
+    for (const e of errors) this.log.debug(`session cleanup: ${(e as Error)?.message ?? e}`)
+    return n
+  }
+
+  /**
+   * Hot reload: swaps the skills, brains and actions for those of `next` (a definition imported
+   * from a new code generation) without leaving the server. Waits for the running action (up to
+   * actionWaitMs, then aborts it), stops the old brains, disposes everything the old generation
+   * attached, installs the new one and starts its brains (and its session hooks when in the
+   * world). Long-running actions (follow, guard) are started again on the new code. Storage,
+   * journal, settings, the action lock and the connection are untouched. On any error the old
+   * generation (still in memory) is put back and started again. docs/guide/hot-reload.md
+   */
+  async reloadCode (next: BotDefinition, opts: CodeReloadOptions): Promise<CodeReloadOutcome> {
+    const started = Date.now()
+    const before = this.memStats()
+    const empty: ScopeCounts = { listeners: 0, timers: 0, disposers: 0, children: 0 }
+    const outcome = (o: Partial<CodeReloadOutcome> & { ok: boolean }): CodeReloadOutcome => ({
+      generation: this.generation, ms: Date.now() - started, disposed: empty, before, after: this.memStats(), resumed: [], ...o
+    })
+    if (this.reloading) return outcome({ ok: false, error: 'a reload is already running' })
+    if (!next || !Array.isArray(next.skills) || !Array.isArray(next.brains)) return outcome({ ok: false, error: 'the new code has no bot definition (skills, brains)' })
+    this.reloading = true
+    try {
+      // 1. let the running action finish (a long-running one is restarted on the new code instead)
+      let aborted: string | undefined
+      const waitUntil = Date.now() + (opts.actionWaitMs ?? 20_000)
+      while (this.current && !this.current.def.longRunning && Date.now() < waitUntil) await delay(100)
+      const resumable = [...this.suspended, ...(this.current ? [this.current] : [])]
+        .filter(r => r.def.longRunning)
+        .map(r => ({ name: r.def.name, params: r.params, caller: r.caller, priority: r.priority, player: r.player }))
+      if (this.current && !this.current.def.longRunning) aborted = this.current.def.name
+      if (this.current || this.suspended.length) this.stopActions('reloading code')
+
+      // 2. stop the old brains, dispose the old generation
+      const old = { definition: this._definition, skills: this.skills, brains: this.brains, generation: this.generation }
+      await this.stopBrains(old.brains)
+      const errors: unknown[] = []
+      const sessionGone = this.endCodeSession()
+      const genGone = this.genScope.dispose(errors)
+      const disposed: ScopeCounts = sessionGone
+        ? { listeners: genGone.listeners + sessionGone.listeners, timers: genGone.timers + sessionGone.timers, disposers: genGone.disposers + sessionGone.disposers, children: genGone.children + sessionGone.children + 1 }
+        : genGone
+      for (const e of errors) this.log.debug(`reload cleanup: ${(e as Error)?.message ?? e}`)
+
+      // 3. install the new generation; roll back on any error
+      try {
+        await this.installCode(next, opts.generation)
+      } catch (e) {
+        const error = (e as Error).message
+        this.log.warn(`code reload to generation ${opts.generation} failed, back on generation ${old.generation}: ${error}`)
+        await this.stopBrains(this.brains)
+        this.endCodeSession()
+        this.genScope.dispose()
+        try {
+          await this.installCode(old.definition, old.generation, true)
+        } catch (e2) {
+          this.log.error(`rollback to generation ${old.generation} failed too: ${(e2 as Error).stack}`)
+        }
+        this.resume(resumable)
+        return outcome({ ok: false, error, disposed, ...(aborted ? { aborted } : {}) })
+      }
+      const resumed = this.resume(resumable)
+      return outcome({ ok: true, generation: this.generation, disposed, resumed, ...(aborted ? { aborted } : {}) })
+    } finally {
+      this.reloading = false
+    }
+  }
+
+  /** True while reloadCode() runs. */
+  get isReloading (): boolean {
+    return this.reloading
+  }
+
+  private async stopBrains (brains: BrainDef[]): Promise<void> {
+    for (const brain of [...brains].reverse()) {
+      try { await brain.stop?.(this) } catch (e) { this.log.warn(`brain ${brain.name} stop: ${(e as Error).message}`) }
+    }
+  }
+
+  /** Makes `def` the running code: actions, brain start hooks, and session hooks when in the world. */
+  private async installCode (def: BotDefinition, generation: number, lenient = false): Promise<void> {
+    const persona = this.instanceOpts.persona
+    this._definition = persona ? { ...def, persona } : def
+    this.skills = def.skills
+    this.brains = def.brains
+    this.generation = generation
+    this.baseSettings = { ...def.settings, ...this.instanceOpts.settings }
+    this.recomputeSettings()
+    this.genScope = new Scope(`gen${generation}`)
+    this.genScope.onLate = (what) => this.log.debug(`generation ${generation} is gone; dropped a late ${what}`)
+    this.registerSkillActions()
+    for (const brain of this.brains) {
+      try {
+        await brain.start?.(this, this.genScope)
+      } catch (e) {
+        if (!lenient) throw new Error(`brain ${brain.name} start: ${(e as Error).message}`, { cause: e })
+        this.log.error(`brain ${brain.name} start failed: ${(e as Error).stack}`)
+      }
+    }
+    const bot = this.adapter.client as GameClient
+    if (this.sessionController && bot) this.startCodeSession(bot, !lenient)
+  }
+
+  /** Starts long-running actions again (by name, on the current code) after a reload. */
+  private resume (list: { name: string, params: unknown, caller: Caller, priority: number, player?: string }[]): string[] {
+    const out: string[] = []
+    if (!this.sessionController) return out
+    // lowest first: the top one (the last) takes the body, the others wait suspended behind it
+    for (const r of list) {
+      if (!this.getAction(r.name)) continue
+      out.push(r.name)
+      void this.act(r.name, r.params, { caller: r.caller, priority: r.priority, ...(r.player ? { player: r.player } : {}) })
+    }
+    return out
   }
 
   private runSession (): Promise<{ reason: 'learned' | 'ended', detail?: string }> {
@@ -726,6 +943,7 @@ export class Agent extends TypedEmitter<AgentEvents> {
         this.suspended = []
         for (const q of this.chatQueue) q.command?.(false)
         this.chatQueue = []
+        this.endCodeSession()
         for (const c of cleanups.reverse()) { try { c() } catch {} }
         for (const [event, fn] of subs) adapter.off(event, fn as any)
         adapter.endSession()
@@ -753,22 +971,7 @@ export class Agent extends TypedEmitter<AgentEvents> {
           cleanups.push(() => clearInterval(fidget))
         }
 
-        for (const skill of this.skills) {
-          try {
-            const c = skill.setup?.(this, bot)
-            if (c) cleanups.push(c)
-          } catch (e) {
-            this.log.error(`skill ${skill.name} setup failed: ${(e as Error).stack}`)
-          }
-        }
-        for (const brain of this.brains) {
-          try {
-            const c = brain.session?.(this, bot)
-            if (c) cleanups.push(c)
-          } catch (e) {
-            this.log.error(`brain ${brain.name} session failed: ${(e as Error).stack}`)
-          }
-        }
+        this.startCodeSession(bot, false)
         try { this.definition.onSpawn?.(this, bot) } catch (e) { this.log.error(`onSpawn: ${(e as Error).stack}`) }
         this.emit('session', bot)
       })
@@ -793,6 +996,7 @@ export class Agent extends TypedEmitter<AgentEvents> {
         this.lastDeathReport = { ...r, at: Date.now() }
         this.log.info(`death cause: ${r.summary}`)
       })
+      on('hurt', () => { this.lastHurtAt = Date.now() })
       on('kicked', (reason) => this.log.warn(`kicked: ${reason}`))
       on('error', (e) => this.log.warn(`error: ${e.message}`))
       on('end', (reason, detail) => finish(reason, detail))

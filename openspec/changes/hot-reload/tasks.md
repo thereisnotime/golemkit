@@ -1,0 +1,9 @@
+- [x] Scope registrar (listeners, timers, cleanups, children, signal-bound, late registrations dropped) and clientScope
+- [x] layers.ts boundary, resolve hook with generation propagation, import-closure test
+- [x] scope argument on skill setup and brain start/session; agent session and generation scopes
+- [x] convert every listener and timer in reloadable code; reload-lint in just check
+- [x] Agent.reloadCode with action wait/abort, long-running restart, rollback
+- [x] quiet-moment planner and GameAdapter.calm (Minecraft adapter)
+- [x] CodeReloader: request/defer/force, watch, git, logging, memory restart; reload action, SIGHUP, cli reload
+- [x] reload.* toggles and profile key; docs (hot-reload guide, live-config, config, cli, writing skills/brains, architecture, deployment)
+- [x] tests: scope, hook, quiet, rollback, listener counts after N reloads (fake game and Minecraft adapter), reloader, lint

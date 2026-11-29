@@ -6,7 +6,7 @@
 // docs/guide/base-projects.md#where-materials-come-from.
 import type { Bot } from 'mineflayer'
 import type { ActionContext, ActionResult, Agent } from '../core/index.ts'
-import { ok, fail, checkAborted, fmtPos, goals, needsSurvival, materialSourcesSettings, baseSafetySettings, type MaterialSource, type MaterialSourcesSettings } from '../core/index.ts'
+import { ok, fail, checkAborted, fmtPos, goals, needsSurvival, materialSourcesSettings, baseSafetySettings, type MaterialSource, type MaterialSourcesSettings, Scope } from '../core/index.ts'
 import { gotoWithin, vec } from './world.ts'
 import { inventoryCounts, toolTier, bestToolIn } from './toolkit.ts'
 import { gatherMaterials, countWant, MINE_SOURCES, type GatherOptions } from './materials.ts'
@@ -107,7 +107,8 @@ async function budgeted (ctx: Ctx, ms: number, fn: (c: Ctx) => Promise<ActionRes
   const ctl = new AbortController()
   const onAbort = () => ctl.abort()
   ctx.signal.addEventListener('abort', onAbort, { once: true })
-  const timer = setTimeout(() => ctl.abort(), ms)
+  const budgetScope = new Scope('budget', ctx.signal)
+  budgetScope.timeout(() => ctl.abort(), ms)
   try {
     return await fn({ ...ctx, signal: ctl.signal })
   } catch (e) {
@@ -115,7 +116,7 @@ async function budgeted (ctx: Ctx, ms: number, fn: (c: Ctx) => Promise<ActionRes
     if (ctl.signal.aborted) return fail(`out of time after ${Math.round(ms / 1000)}s`)
     return fail((e as Error).message)
   } finally {
-    clearTimeout(timer)
+    budgetScope.dispose()
     ctx.signal.removeEventListener('abort', onAbort)
     ;(ctx.bot as Bot).pathfinder?.setGoal(null)
   }

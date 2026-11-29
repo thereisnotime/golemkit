@@ -19,6 +19,7 @@ import { HELDOUT_CASES } from './fixtures/intents-heldout.ts'
 import { matchGolden } from './golden.ts'
 import { fakeBot, WORLDS } from './fake-world.ts'
 import { attachFakeBot } from './fake-attach.ts'
+import { Scope } from '../src/core/reload/scope.ts'
 
 const ROOT = resolve(import.meta.dirname, '..')
 const SERVER = { host: 'golden.invalid', port: 25565, auth: 'offline' as const, version: '1.21.1' }
@@ -50,7 +51,7 @@ async function helpLine (agent: Agent): Promise<string | null> {
   if (!brain) return null
   const said: string[] = []
   ;(agent as any).reply = (_to: ChatMessage, text: string) => { said.push(text) }
-  await brain.start?.(agent)
+  await brain.start?.(agent, new Scope('test'))
   agent.emit('chat', { from: 'Owner', message: '!help', whisper: false })
   await new Promise(r => setImmediate(r))
   return said[0] ?? null

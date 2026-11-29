@@ -16,14 +16,19 @@ import { defineBrain, PRIORITY } from '../core/index.ts'
 
 export const sentry = (opts: { radius?: number } = {}) => defineBrain({
   name: 'sentry',
-  start (agent) { },                     // once, when the agent starts
-  session (agent, bot) {                 // every session (after spawn)
-    const timer = setInterval(() => { ... }, 1000)
-    return () => clearInterval(timer)    // cleanup when the session ends
+  start (agent, scope) {                 // once when the agent starts (and on the new code after a reload)
+    scope.on(agent, 'chat', msg => { ... })
   },
-  stop (agent) { }                       // when the agent stops
+  session (agent, bot, scope) {          // every session (after spawn, and after a reload)
+    scope.interval(() => { ... }, 1000)  // cleared when the session ends or the code reloads
+  },
+  stop (agent) { }                       // when the agent stops, and on the old code before a reload
 })
 ```
+
+Listeners and timers go through the `scope` argument, not `agent.on`, `bot.on` or `setInterval`
+directly, so a [hot reload](./hot-reload) can take the old generation's off before the new one
+starts (`just check` runs `scripts/reload-lint.ts`, which fails on a direct one).
 
 Brains are factories so bots configure them (`sentry({ radius: 20 })`).
 
@@ -90,7 +95,7 @@ are rate limited (vanilla kicks for chat spam) and split long text. Never call `
 ```ts
 export const greeter = (greeting = 'welcome, {player}!') => defineBrain({
   name: 'greeter',
-  session (agent, bot) {
+  session (agent, bot, scope) {
     const seen = new Set(agent.storage.get<string[]>('greeted', []))
     const onJoin = (p: { username: string }) => {
       if (p.username === bot.username || seen.has(p.username)) return
@@ -99,8 +104,7 @@ export const greeter = (greeting = 'welcome, {player}!') => defineBrain({
       agent.say(greeting.replace('{player}', p.username))
       void agent.act('goto_player', { player: p.username }, { caller: { kind: 'brain', name: 'greeter' }, priority: PRIORITY.idle })
     }
-    bot.on('playerJoined', onJoin)
-    return () => bot.off('playerJoined', onJoin)
+    scope.on(bot, 'playerJoined', onJoin)
   }
 })
 ```

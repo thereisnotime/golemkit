@@ -2,6 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { parseArgs } from '../src/brains/command.ts'
 import { defineAction, z } from '../src/core/index.ts'
+import { Scope } from '../src/core/reload/scope.ts'
 
 const goto = defineAction({ name: 'goto', description: '', params: z.object({ x: z.number(), y: z.number().optional(), z: z.number() }), run: () => {} })
 const say = defineAction({ name: 'say', description: '', params: z.object({ text: z.string() }), run: () => {} })
@@ -46,7 +47,7 @@ test('non-owners: only actions marked anyone, everything else and help silently 
     act: async (name: string, params: Record<string, unknown>, o: any) => { calls.push(`${o.caller.name}:${name}:${JSON.stringify(params)}`); return { ok: true, message: 'done' } },
     reply: (_m: unknown, text: string) => { said.push(text) }
   }
-  commandBrain({ prefix: '!' }).start!(agent as any)
+  commandBrain({ prefix: '!' }).start!(agent as any, new Scope('test'))
   const send = async (from: string, message: string, whisper = false) => { listener({ from, message, whisper }); await new Promise(r => setTimeout(r, 5)) }
   await send('Stranger', '!goto 1 2 3')
   await send('Stranger', '!help')

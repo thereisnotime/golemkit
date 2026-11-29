@@ -3,7 +3,7 @@
 // The pure parts (method choice, block strings, door and bed halves, run merging) are exported
 // for tests; buildWithCommands drives the commands method and reports what it found.
 import type { Agent, Logger } from '../core/index.ts'
-import { checkAborted, sleep } from '../core/index.ts'
+import { checkAborted, sleep, Scope } from '../core/index.ts'
 import { blockNameFor, DIR_VEC, type BlockState, type Facing } from './blockstate.ts'
 
 export type BuildMethod = 'auto' | 'hand' | 'commands'
@@ -162,7 +162,8 @@ export interface CommandRun { ok: boolean, sent: number, errors: string[], noRig
  */
 export async function runCommands (agent: Pick<Agent, 'command' | 'on'>, commands: string[], signal: AbortSignal, log: Logger, firstReplyMs = 3000): Promise<CommandRun> {
   const lines: string[] = []
-  const off = agent.on('serverMessage', (t: string) => { lines.push(t) })
+  const cmdScope = new Scope('commands', signal)
+  cmdScope.on(agent, 'serverMessage', (t: string) => { lines.push(t) })
   const errors: string[] = []
   let sent = 0
   try {
@@ -180,7 +181,7 @@ export async function runCommands (agent: Pick<Agent, 'command' | 'on'>, command
     }
     await sleep(1000, signal) // the last replies
   } finally {
-    off()
+    cmdScope.dispose()
   }
   for (const l of lines) if (COMMAND_ERROR.test(l) && errors.length < 5) errors.push(l.trim())
   log.info('build: commands sent', { sent, errors: errors.length, firstReply: lines[0]?.slice(0, 120) })

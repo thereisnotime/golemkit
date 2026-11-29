@@ -5,7 +5,7 @@
 // OpenAI-compatible endpoints. See docs/llm-brain.md.
 //
 //   brains: [commandBrain(), reflexes(), llmBrain({ provider: 'claude-subscription' })]
-import type { Agent } from '../core/index.ts'
+import type { Agent, ChatMessage, ActionInfo, ActionResult, HelpEventInfo } from '../core/index.ts'
 import { defineBrain, defineAction, noParams, ok, fail, onDeathReport } from '../core/index.ts'
 import type { Price } from '../llm/pricing.ts'
 import { sumBuckets, fmtTotals, type UsageBucket } from '../llm/usage.ts'
@@ -138,7 +138,7 @@ export const llmBrain = (opts: LlmBrainOptions = {}) => {
 
   return defineBrain({
     name: 'llm',
-    async start (agent) {
+    async start (agent, scope) {
       const s = fromSettings(agent)
       const triggerKeys = ['listen', 'aliases', 'conversationMs', 'ownersOnly', 'tickMs', 'mention', 'whisper', 'ambientBatchMs', 'ambientMinGapMs', 'playerCooldownMs']
       const triggersFromProfile = Object.fromEntries(triggerKeys.filter(k => s[k] !== undefined).map(k => [k, s[k]]))
@@ -175,15 +175,15 @@ export const llmBrain = (opts: LlmBrainOptions = {}) => {
       allRuntimes.set(agent, rt)
       for (const a of [llmUsageAction, goalStatusAction, goalCancelAction]) if (!agent.getAction(a.name)) agent.registerAction(a)
       await rt.start()
-      agent.on('chat', msg => rt.onChat(msg))
-      agent.on('settingsChanged', () => rt.applySettings(fromSettings(agent)))
-      agent.on('actionEnd', (info, result) => rt.onActionEnd(info, result))
+      scope.on(agent, 'chat', (msg: ChatMessage) => rt.onChat(msg))
+      scope.on(agent, 'settingsChanged', () => rt.applySettings(fromSettings(agent)))
+      scope.on(agent, 'actionEnd', (info: ActionInfo, result: ActionResult) => rt.onActionEnd(info, result))
       // a behaviour asked the owners for help (settings.askHelp): the model sees it next turn; a turn of its own only with triggers.events.stuck
-      agent.on('askHelp', ask => rt.onEvent('stuck', `your ${ask.behavior} behaviour keeps failing (${ask.reason}) and you asked ${ask.to.join(', ') || 'nobody'} for help: "${ask.text}". Don't repeat the request; help yourself if you can`))
-      agent.on('helpSorted', ask => rt.onEvent('stuck', `${ask.behavior} works again (you had asked for help: ${ask.reason})`))
+      scope.on(agent, 'askHelp', (ask: HelpEventInfo) => rt.onEvent('stuck', `your ${ask.behavior} behaviour keeps failing (${ask.reason}) and you asked ${ask.to.join(', ') || 'nobody'} for help: "${ask.text}". Don't repeat the request; help yourself if you can`))
+      scope.on(agent, 'helpSorted', (ask: HelpEventInfo) => rt.onEvent('stuck', `${ask.behavior} works again (you had asked for help: ${ask.reason})`))
     },
 
-    session (agent) {
+    session (agent, _bot, scope) {
       const rt = runtimes.get(agent)
       if (!rt) return
       const spawnedAt = Date.now()
@@ -197,29 +197,19 @@ export const llmBrain = (opts: LlmBrainOptions = {}) => {
         rt.onEvent('hurt', `you got hurt, health now ${Math.round(health)}/20`)
       }
       // the facts (server death message, who hurt it, what it was doing) so the model reports instead of guessing
-      const offDeath = onDeathReport(game, (r) => rt.onEvent('death', `you died and respawned. Cause, from the server and the damage log: ${r.summary}. Report this cause as it is; don't guess another one`))
+      scope.add(onDeathReport(game, (r) => rt.onEvent('death', `you died and respawned. Cause, from the server and the damage log: ${r.summary}. Report this cause as it is; don't guess another one`)))
       const onJoin = (player: string) => {
         // The player list is replayed on spawn; only count real joins.
         if (Date.now() - spawnedAt < 10_000) return
         rt.onEvent('playerJoined', `${player} joined the game`, player)
       }
       const onLeave = (player: string) => { rt.onEvent('playerLeft', `${player} left the game`, player) }
-      game.on('hurt', onHurt)
-      game.on('playerJoined', onJoin)
-      game.on('playerLeft', onLeave)
+      scope.on(game, 'hurt', onHurt)
+      scope.on(game, 'playerJoined', onJoin)
+      scope.on(game, 'playerLeft', onLeave)
 
       const tickMs = opts.tickMs ?? opts.triggers?.tickMs ?? 0
-      const timer = tickMs > 0
-        ? setInterval(() => { if (Date.now() - rt.lastTurnAt >= tickMs) rt.onTick(`${Math.round(tickMs / 60_000)} min check-in`) }, Math.min(tickMs, 15_000))
-        : null
-
-      return () => {
-        game.off('hurt', onHurt)
-        offDeath()
-        game.off('playerJoined', onJoin)
-        game.off('playerLeft', onLeave)
-        if (timer) clearInterval(timer)
-      }
+      if (tickMs > 0) scope.interval(() => { if (Date.now() - rt.lastTurnAt >= tickMs) rt.onTick(`${Math.round(tickMs / 60_000)} min check-in`) }, Math.min(tickMs, 15_000))
     },
 
     observe (agent) {

@@ -12,7 +12,8 @@ import type { ActionContext, ActionResult, Agent } from '../core/index.ts'
 import {
   defineSkill, defineAction, z, ok, fail, checkAborted, fmtPos, needsSurvival, sleep, goals,
   projectsSettings, normalizeState, projectQueue, nextStep, applyOp, noteSession, restingReason, stuckReason, fmtQueue, goalMentions,
-  PROJECT_OPS, type ProjectInfo, type ProjectState, type ProjectsSettings, type QueueEntry, type NextStep, type ProjectOp
+  PROJECT_OPS, type ProjectInfo, type ProjectState, type ProjectsSettings, type QueueEntry, type NextStep, type ProjectOp,
+  Scope
 } from '../core/index.ts'
 import { GoalStore, type Goal } from '../llm/goals.ts'
 import { vec, gotoWithin, isPlaceFace } from './world.ts'
@@ -488,7 +489,8 @@ async function withTime<T> (ctx: Ctx, ms: number, fn: (c: Ctx) => Promise<T>): P
   const ctl = new AbortController()
   const onAbort = () => ctl.abort()
   ctx.signal.addEventListener('abort', onAbort, { once: true })
-  const timer = setTimeout(() => ctl.abort(), ms)
+  const budgetScope = new Scope('budget', ctx.signal)
+  budgetScope.timeout(() => ctl.abort(), ms)
   try {
     return { value: await fn({ ...ctx, signal: ctl.signal }), timedOut: false }
   } catch (e) {
@@ -496,7 +498,7 @@ async function withTime<T> (ctx: Ctx, ms: number, fn: (c: Ctx) => Promise<T>): P
     if (ctl.signal.aborted) return { timedOut: true }
     throw e
   } finally {
-    clearTimeout(timer)
+    budgetScope.dispose()
     ctx.signal.removeEventListener('abort', onAbort)
     ;(ctx.bot as Bot).pathfinder?.setGoal(null)
   }
@@ -807,12 +809,11 @@ function guardBase (agent: Agent, bot: Bot): () => void {
     attached = m as { exclusionAreasBreak: unknown[] }
   }
   attach()
-  bot.once('spawn', attach)
-  const timer = setInterval(attach, 10_000)
-  timer.unref?.()
+  const scope = new Scope('guard-base')
+  scope.once(bot, 'spawn', attach)
+  scope.interval(attach, 10_000)
   return () => {
-    clearInterval(timer)
-    bot.removeListener('spawn', attach)
+    scope.dispose()
     if (attached) attached.exclusionAreasBreak = attached.exclusionAreasBreak.filter(f => f !== cost)
   }
 }

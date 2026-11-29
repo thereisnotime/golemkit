@@ -3,7 +3,7 @@
 // - coordinator (when elected): handles start/stop requests, casts, runs the scheduler;
 // - director host: runs Director instances for the runs it was given.
 import { randomUUID } from 'node:crypto'
-import { PRIORITY, sleep, distance, type Agent, type Blackboard, type FleetMessage, type Logger } from '../../core/index.ts'
+import { PRIORITY, sleep, distance, type Agent, type ChatMessage, Scope, type Blackboard, type FleetMessage, type Logger } from '../../core/index.ts'
 import { Director, type StageWorld } from './director.ts'
 import {
   BOARD, TOPIC, callerName, castRoles, electCoordinator, electDirector,
@@ -50,7 +50,6 @@ export class SceneRuntime {
   private readonly performing = new Map<string, Map<number, AbortController>>()
   private readonly cleanups: (() => void)[] = []
   private sessionCleanups: (() => void)[] = []
-  private scheduler?: NodeJS.Timeout
   private readonly lastScheduled = new Map<string, number>()
   private readonly nextEvery = new Map<string, number>()
   private readonly firedAt = new Map<string, number>()
@@ -110,11 +109,10 @@ export class SceneRuntime {
   start (): void {
     if (this.started) return
     this.started = true
-    this.cleanups.push(this.agent.fleet.subscribe(this.agent, m => this.onMessage(m)))
-    if (this.opts.schedule !== false || this.opts.ambient !== false) {
-      this.scheduler = setInterval(() => { void this.tick() }, 5000)
-      this.cleanups.push(() => clearInterval(this.scheduler))
-    }
+    const scope = new Scope('scene')
+    this.cleanups.push(() => scope.dispose())
+    scope.add(this.agent.fleet.subscribe(this.agent, m => this.onMessage(m)))
+    if (this.opts.schedule !== false || this.opts.ambient !== false) scope.interval(() => { void this.tick() }, 5000)
   }
 
   /** Every session: mark the bot online and start watching players. */
@@ -226,7 +224,8 @@ export class SceneRuntime {
     const report = (run: RunInfo, evt: Omit<PlayerMsg, 'runId' | 'member'>) =>
       this.send(run.director, TOPIC.player, { runId: run.runId, member: this.self, ...evt } satisfies PlayerMsg)
 
-    const timer = setInterval(() => {
+    const watchScope = new Scope('scene-watch')
+    watchScope.interval(() => {
       const run = myRun()
       if (!run?.approachRadius) { inside.clear(); return }
       const r = run.approachRadius
@@ -241,7 +240,7 @@ export class SceneRuntime {
       for (const name of [...inside]) if (!near.some(p => p.name === name)) inside.delete(name)
     }, 1000)
 
-    const offChat = this.agent.on('chat', (msg) => {
+    watchScope.on(this.agent, 'chat', (msg: ChatMessage) => {
       const run = myRun()
       if (!run?.listens.chat || msg.whisper || this.agent.fleet.get(msg.from, this.agent.serverName)) return
       const text = msg.message.toLowerCase()
@@ -251,7 +250,6 @@ export class SceneRuntime {
       report(run, { trigger: 'chat', player: msg.from, distance: dist, message: msg.message, mentioned })
     })
 
-    let offHurt = () => {}
     const game = (this.agent as Partial<Agent>).adapter
     if (game) {
       const onHurt = () => {
@@ -260,11 +258,10 @@ export class SceneRuntime {
         const p = this.world.playersNear(this.self, 5).sort((a, b) => a.distance - b.distance)[0]
         if (p) report(run, { trigger: 'hit', player: p.name, distance: p.distance })
       }
-      game.on('hurt', onHurt)
-      offHurt = () => game.off('hurt', onHurt)
+      watchScope.on(game, 'hurt', onHurt)
     }
 
-    return () => { clearInterval(timer); offChat(); offHurt() }
+    return () => { watchScope.dispose() }
   }
 
   // ------------------------------------------------------------ requests (any bot)

@@ -183,6 +183,13 @@ can't change their own.
 | `status.alert` | on/off | whisper the online owners when stuck: it wants to do something and made no progress for `status.stuckAlertMs` (default on) |
 | `status.stuckAlertMs` | 60000–86400000 | no progress for this long counts as stuck, ms (default 600000 = 10 min) |
 | `status.alertMaxMs` | 60000–604800000 | repeat alerts double their gap up to this, ms (default 7200000 = 2 h) |
+| `reload.watch` | on/off | [hot reload](./hot-reload): load new code when a `.ts` file under `src/` or `variants/` changes, at a quiet moment, without leaving the server (default off) |
+| `reload.git` | on/off | hot reload: `git pull --ff-only` every `reload.gitIntervalS` and load the new code when HEAD moves (default off) |
+| `reload.gitIntervalS` | 30–86400 | seconds between pulls with `reload.git` (default 300) |
+| `reload.watchDebounceMs` | 100–60000 | with `reload.watch`, wait this long after the last change, ms (default 1500) |
+| `reload.maxGenerations` | 1–1000 | old code stays in memory: after this many reloads the process restarts once at a quiet moment (default 20) |
+| `reload.actionWaitS` | 0–600 | how long a reload lets the running job finish before stopping it, s (default 20; follow and guard start again on the new code) |
+| `reload.restartExitCode` | 1–255 | exit code of that restart, non-zero so `Restart=on-failure` brings it back (default 75) |
 | `trips.enabled` | on/off | [trips](./behaviors#trips) that behaviours start: prepare (food from own chests, weapon, health) and turn back when food or daylight runs short (default on) |
 | `trips.food` | 0–64 | food items to top up to from the pantry (own and configured chests near home) before a trip (default 8) |
 | `trips.minFood` | 0–64 | fewest food items to leave with; food trips are exempt (default 4) |

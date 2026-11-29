@@ -8,6 +8,7 @@ import { shaftExit, boxedIn, floodsIfDug, type AirCell, type V } from '../src/sk
 import { getAir, describePlan, closeWindow } from '../src/adapters/minecraft-java/air.ts'
 import { reflexes } from '../src/adapters/minecraft-java/brains/reflexes.ts'
 import { inWaterAt } from '../src/skills/navigation.ts'
+import { Scope } from '../src/core/reload/scope.ts'
 
 const AIR: AirCell = { kind: 'air', name: 'air' }
 const WATER: AirCell = { kind: 'water', name: 'water' }
@@ -183,12 +184,13 @@ test('air reflex: fires at the threshold while another action holds the body wit
     protectedAreas: { isProtected: () => false }
   }
   const brain = reflexes()
-  const stop = (brain as any).session(agent, bot)
+  const scope = new Scope('test')
+  scope.add((brain as any).session(agent, bot, scope))
   try {
     await new Promise(r => setTimeout(r, 400))
     assert.deepEqual(acted, ['air'])
   } finally {
-    stop?.()
+    scope.dispose()
   }
 })
 
@@ -203,12 +205,13 @@ test('air reflex: no air action above the threshold or with the eyes dry', async
       log: { info () {}, debug () {}, warn () {} },
       protectedAreas: { isProtected: () => false }
     }
-    const stop = (reflexes() as any).session(agent, bot)
+    const scope = new Scope('test')
+    scope.add((reflexes() as any).session(agent, bot, scope))
     try {
       await new Promise(r => setTimeout(r, 400))
       assert.deepEqual(acted, [], JSON.stringify(o))
     } finally {
-      stop?.()
+      scope.dispose()
     }
   }
 })

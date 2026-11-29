@@ -71,7 +71,9 @@ systemctl --user enable --now golemkit
 journalctl --user -u golemkit -f
 ```
 
-The agent already reconnects after disconnects; `Restart=on-failure` only covers crashes.
+The agent already reconnects after disconnects; `Restart=on-failure` covers crashes and the
+occasional restart [hot reload](./hot-reload#memory-why-it-restarts-now-and-then) does to free old
+code generations (exit 75). With podman use `--restart=on-failure` for the same.
 
 ## Resource use
 

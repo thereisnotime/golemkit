@@ -1,7 +1,7 @@
 import type { Bot } from 'mineflayer'
 import type { Entity } from 'prismarine-entity'
 import type { ActionContext } from '../core/index.ts'
-import { defineSkill, defineAction, z, noParams, ok, fail, goals, fmtPos, gotoTimed, playerEntity, nearestHostile, isHostile, FLYING, sleep, checkAborted, reachMovements } from '../core/index.ts'
+import { defineSkill, defineAction, z, noParams, ok, fail, goals, fmtPos, gotoTimed, playerEntity, nearestHostile, isHostile, FLYING, sleep, checkAborted, reachMovements, Scope } from '../core/index.ts'
 import { vec } from './world.ts'
 import { inDangerZone, wayThroughDanger } from './food-danger.ts'
 import { reachEffort, digIntoLiquid, SCAFFOLD_BLOCKS } from './reachPlan.ts'
@@ -589,7 +589,8 @@ async function reachAnimal (ctx: ActionContext, target: Entity): Promise<{ kille
   const before = scaffoldCount(bot)
   let dug = 0
   const onDig = () => { dug++ }
-  bot.on('diggingCompleted', onDig)
+  const actScope = new Scope('hunt-reach')
+  actScope.on(bot, 'diggingCompleted', onDig)
   const restore = reachMovements(bot, {
     ...decision.budget,
     scaffold: SCAFFOLD_BLOCKS,
@@ -608,7 +609,7 @@ async function reachAnimal (ctx: ActionContext, target: Entity): Promise<{ kille
     if (!killed && !why) why = 'still out of reach'
   } finally {
     restore()
-    bot.off('diggingCompleted', onDig)
+    actScope.dispose()
   }
   const placed = Math.max(0, before - scaffoldCount(bot))
   const did = [placed ? `placed ${placed} block${placed === 1 ? '' : 's'}` : '', dug ? `dug ${dug}` : ''].filter(Boolean).join(', ') || 'nothing placed or dug'
@@ -701,14 +702,14 @@ export const combat = () => defineSkill({
   capabilities: ['move', 'combat'],
   description: 'Fighting hostile mobs, guarding players and hunting animals for food.',
   actions: [attack, guard, defend, retreat, hunt, creeperAction, gearUp, rangedDefense, waterBucket, defendPlayer, ...PVP_ACTION_DEFS],
-  setup: (agent, bot) => {
+  setup: (agent, bot, scope) => {
     // remember who hit us: neutral mobs are fought only while they attack; players hitting
     // anyone are logged for combat.pvp defend
     const onHurt = (e: Entity, source?: Entity) => {
       if (e === bot.entity) noteAttacker(bot)
       try { notePlayerHit(bot, e, source) } catch {}
     }
-    bot.on('entityHurt', onHurt as any)
+    scope.on(bot, 'entityHurt', onHurt as any)
     // projectiles flying at the bot and hits from range (ranged.ts)
     const unwatch = installRangedWatch(bot)
     // an axe hit on the raised shield disables it for 5 s (fight.ts reads this)
@@ -717,7 +718,10 @@ export const combat = () => defineSkill({
     const ungaze = installGazeGuard(bot, () => ((agent.settings.combat ?? {}) as { endermanGaze?: boolean }).endermanGaze !== false, id => recentAttacker(bot, id))
     // PvP modes: grudges, kill counts, last-seen positions for hunts, mode-change whispers (pvp-actions.ts)
     const unpvp = installPvp(agent, bot, () => escorting(agent))
-    return () => { bot.off('entityHurt', onHurt as any); unwatch(); unshield(); ungaze(); unpvp() }
+    scope.add(unwatch)
+    scope.add(unshield)
+    scope.add(ungaze)
+    scope.add(unpvp)
   },
   observe: (_agent, bot) => {
     const mob = threats(bot, 16)[0] ?? nearestHostile(bot, bot.entity.position, 16)

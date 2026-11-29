@@ -8,6 +8,7 @@ import type {
   GameAdapter, AdapterEvents, AdapterConnectOptions, Capability, Observation, SelfState, Pos,
   SeenEntity, InventoryStack, WorldTime
 } from '../../core/adapter.ts'
+import type { CalmFacts } from '../../core/reload/quiet.ts'
 import { KNOWN_CAPABILITIES } from '../../core/adapter.ts'
 import type { Agent } from '../../core/agent.ts'
 import type { Logger } from '../../core/log.ts'
@@ -20,7 +21,7 @@ import { holdStill, fidget } from './humanize.ts'
 import { inDanger, deathStepExclusion } from './danger.ts'
 import { JournalCapture } from './journal-capture.ts'
 import { watchDeaths } from './deaths.ts'
-import { waterStepExclusion, trackOwnAir } from './air.ts'
+import { waterStepExclusion, trackOwnAir, headInWater } from './air.ts'
 import { LIQUID_COST } from '../../skills/airPlan.ts'
 import { hazardStepExclusion } from '../../skills/hazard.ts'
 import { sprintAllowed, sprintAbove } from '../../skills/sprintPlan.ts'
@@ -320,6 +321,25 @@ export class MinecraftJavaAdapter implements GameAdapter {
 
   inDanger (): boolean {
     return !!this.bot && inDanger(this.bot)
+  }
+
+  calm (): CalmFacts | null {
+    const bot = this.bot
+    const me = bot?.entity as (Bot['entity'] & { isInWater?: boolean, isInLava?: boolean, isInWeb?: boolean, metadata?: unknown[] }) | undefined
+    if (!bot || !me?.position) return null
+    let hostilesNear = 0
+    for (const e of Object.values(bot.entities ?? {})) {
+      if (e !== me && e.position && isHostile(e) && e.position.distanceTo(me.position) <= 10) hostilesNear++
+    }
+    const flags = typeof me.metadata?.[0] === 'number' ? me.metadata[0] as number : 0
+    let submerged = false
+    try { submerged = headInWater(bot) } catch {}
+    return {
+      airborne: !me.onGround && !me.isInWater && !me.isInLava && !me.isInWeb && !(bot as unknown as { entity: { isCollidedHorizontally?: boolean } }).entity.isCollidedHorizontally,
+      submerged,
+      burning: !!me.isInLava || (flags & 0x01) !== 0,
+      hostilesNear
+    }
   }
 
   memStats (): Record<string, number> {

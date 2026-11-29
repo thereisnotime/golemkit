@@ -109,9 +109,9 @@ export const intentsBrain = (opts: IntentsBrainOptions = {}) => {
 
   return defineBrain({
     name: 'intents',
-    start (agent) {
+    start (agent, scope) {
       const log = agent.log.child('intents')
-      agent.prependListener('chat', msg => {
+      scope.prepend(agent, 'chat', (msg: ChatMessage) => {
         try { onChat(agent, msg, log) } catch (e) { log.warn(`chat: ${(e as Error).message}`) }
       })
       try {

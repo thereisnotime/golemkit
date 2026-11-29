@@ -5,7 +5,7 @@
 // things up, puts the armour and weapon back on and says what came back; the recover_drops
 // behaviour runs it right after a respawn. Decisions are pure in recoverPlan.ts.
 import type { Bot } from 'mineflayer'
-import { defineSkill, defineAction, z, ok, fail, travel, isHostile, checkAborted, fmtPos, itemName, type Agent, type ActionResult } from '../core/index.ts'
+import { defineSkill, defineAction, z, ok, fail, travel, isHostile, checkAborted, fmtPos, itemName, type Agent, type ActionResult, Scope } from '../core/index.ts'
 import { pickupNearby, droppedItemName, unreachableDrop } from './pickup.ts'
 import { vec } from './world.ts'
 import { equipGear } from './gear.ts'
@@ -74,6 +74,7 @@ function hostileCounts (bot: Bot, at: Pos3, radius: number): Record<string, numb
 }
 
 function setup (agent: Agent, bot: Bot): () => void {
+  const scope = new Scope('recover')
   const st = state(agent)
   const snap = () => {
     if (!bot.inventory || !(bot.health > 0)) return
@@ -84,8 +85,7 @@ function setup (agent: Agent, bot: Bot): () => void {
     if (st.snapshot.emptySince === null) st.snapshot.emptySince = now
     else if (now - st.snapshot.emptySince > 3000) st.snapshot = { items: [], at: now, emptySince: st.snapshot.emptySince }
   }
-  const timer = setInterval(snap, 1000)
-  ;(timer as { unref?: () => void }).unref?.()
+  scope.interval(snap, 1000)
   const onHealth = () => { if (bot.health > 0) snap() }
   const onDeath = () => {
     const me = bot.entity
@@ -113,13 +113,9 @@ function setup (agent: Agent, bot: Bot): () => void {
     st.snapshot = { items: [], at: Date.now(), emptySince: Date.now() }
     agent.log.child('recover').info(`died at ${pos ? fmtPos(pos) : 'unknown'} carrying ${lost.reduce((n, i) => n + i.count, 0)} items`)
   }
-  bot.on('health', onHealth)
-  bot.on('death', onDeath)
-  return () => {
-    clearInterval(timer)
-    bot.off('health', onHealth)
-    bot.off('death', onDeath)
-  }
+  scope.on(bot, 'health', onHealth)
+  scope.on(bot, 'death', onDeath)
+  return () => { scope.dispose() }
 }
 
 /** The last own death within the despawn time, with the cause from the death report once it is there. */
@@ -205,7 +201,8 @@ export async function recoverTrip (agent: Agent, bot: Bot, d: OwnDeath, signal: 
     }, o)
     if (!c.go) { why = c.why; ctl.abort() }
   }
-  const timer = setInterval(check, 500)
+  const actScope = new Scope('recover-trip', signal)
+  actScope.interval(check, 500)
   const trip = AbortSignal.any([signal, ctl.signal])
   const log = agent.log.child('recover')
   log.info(`going back for ${sum(Object.fromEntries(d.lost.map(i => [i.name, i.count])))} items at ${fmtPos(at)}`)
@@ -234,7 +231,7 @@ export async function recoverTrip (agent: Agent, bot: Bot, d: OwnDeath, signal: 
       }
     }
   } finally {
-    clearInterval(timer)
+    actScope.dispose()
     if (ctl.signal.aborted) { try { bot.pathfinder?.setGoal(null) } catch {} }
   }
   try { await equipGear(bot) } catch {}

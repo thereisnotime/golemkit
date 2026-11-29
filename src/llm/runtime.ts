@@ -7,7 +7,7 @@ import type { McpHttpBridge } from './mcp.ts'
 import { Memory, type MemoryOptions } from './memory.ts'
 import { backoffMs, isTransientLlmError } from '../core/retry.ts'
 import { buildSystemPrompt, buildUserMessage, chatTrigger, type ChatTriggerOptions, type PromptContext, type Trigger } from './prompt.ts'
-import { PRIORITY } from '../core/index.ts'
+import { PRIORITY, Scope } from '../core/index.ts'
 import type { ProxyMetrics } from './proxyMetrics.ts'
 import { BotTools, LLM_CALLER, inSessionAndDanger, type BotToolsOptions, type ToolAgent } from './tools.ts'
 import type { LlmProvider, ToolCallRecord, TurnResult } from './types.ts'
@@ -210,14 +210,12 @@ export class LlmRuntime {
     this.log.info(`LLM brain ready: ${this.provider.name}${this.unavailable ? ' (unavailable)' : ''}`, { provider: this.provider.name, model: this.provider.model, billing: this.provider.billing })
     const goal = this.goals.active
     if (goal) this.log.info(`active goal: ${goal.text}`, { steps: goal.steps.length, paused: goal.paused })
-    this.goalTimer = setInterval(() => this.goalIdleCheck(), 5000)
-    this.goalTimer.unref()
+    this.goalTimer = this.scope.interval(() => this.goalIdleCheck(), 5000)
   }
 
   async stop (): Promise<void> {
     this.stopped = true
-    if (this.goalTimer) clearInterval(this.goalTimer)
-    if (this.goalWake) clearTimeout(this.goalWake)
+    this.scope.dispose()
     this.queue.length = 0
     this.current?.abort()
     await this.bridge?.close()
@@ -318,7 +316,7 @@ export class LlmRuntime {
     if (gap < cooldown) {
       // Too fast: start the turn once the cooldown has passed (it merges anything said meanwhile).
       const delayed = trigger
-      setTimeout(() => this.enqueue(delayed), cooldown - gap).unref()
+      this.scope.timeout(() => this.enqueue(delayed), cooldown - gap)
       return
     }
     this.enqueue(trigger)
@@ -326,6 +324,8 @@ export class LlmRuntime {
 
   private ambient: string[] = []
   private ambientTimer: NodeJS.Timeout | null = null
+  /** Owns the runtime's timers (goal checks, ambient batching, quota waits); stop() disposes it. */
+  private readonly scope = new Scope('llm-runtime')
   private lastAmbientTurn = 0
 
   /** listen 'all': batch overheard lines and start at most one turn per ambientMinGapMs. */
@@ -335,14 +335,13 @@ export class LlmRuntime {
     if (this.ambient.length > 20) this.ambient.shift()
     if (this.ambientTimer) return
     const wait = Math.max(t.ambientBatchMs ?? 4000, this.lastAmbientTurn + (t.ambientMinGapMs ?? 30_000) - Date.now())
-    this.ambientTimer = setTimeout(() => {
+    this.ambientTimer = this.scope.timeout(() => {
       this.ambientTimer = null
       if (!this.ambient.length || this.stopped) return
       const lines = this.ambient.splice(0).join(' | ')
       this.lastAmbientTurn = Date.now()
       this.enqueue({ kind: 'chat', from: from, message: lines.slice(-800), whisper: false, addressed: false })
     }, wait)
-    this.ambientTimer.unref()
   }
 
   onActionEnd (info: ActionInfo, result: ActionResult): void {
@@ -394,13 +393,12 @@ export class LlmRuntime {
     if (this.stopped || !this.goals.active) return
     const at = Date.now() + delayMs
     if (this.goalWake && this.goalWakeAt <= at) return
-    if (this.goalWake) clearTimeout(this.goalWake)
+    this.scope.clear(this.goalWake)
     this.goalWakeAt = at
-    this.goalWake = setTimeout(() => {
+    this.goalWake = this.scope.timeout(() => {
       this.goalWake = null
       this.tryContinue(reason, detail)
     }, delayMs)
-    this.goalWake.unref()
   }
 
   /** Starts a continuation turn if the guardrails allow it; pauses the goal and tells the owner when one trips. */
@@ -468,8 +466,8 @@ export class LlmRuntime {
       // Only the NPC-mode signal here: the owner was already told when the quota ran out.
       try { (this.agent as unknown as { emit: (ev: string, ...a: unknown[]) => void }).emit('llmPaused', `provider quota used up until ${when}`) } catch {}
     }
-    if (this.quotaTimer) clearTimeout(this.quotaTimer)
-    this.quotaTimer = setTimeout(() => {
+    this.scope.clear(this.quotaTimer)
+    this.quotaTimer = this.scope.timeout(() => {
       this.quotaTimer = null
       this.quotaUntil = 0
       try { this.agent.storage.delete('llm.quotaUntil') } catch {}
@@ -479,7 +477,6 @@ export class LlmRuntime {
       try { this.opts.onResume?.() } catch (e) { this.log.warn(`onResume: ${(e as Error).message}`) }
       if (this.goals.active) this.scheduleGoal('resume', undefined, 5000)
     }, Math.max(1000, this.quotaUntil - Date.now() + 30_000))
-    this.quotaTimer.unref?.()
   }
 
   /** Every few seconds: if a goal is active and nothing has happened for a while, nudge it (backoff grows with stalled turns). */

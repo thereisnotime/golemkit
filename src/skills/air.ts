@@ -6,7 +6,7 @@
 // again on the way out, it goes back up for air.
 import type { Bot } from 'mineflayer'
 import { Vec3 } from 'vec3'
-import { defineAction, z, ok, fail, getAir, headInWater, oxygen, fmtPos, climbOntoLedge, airCells, sleep, checkAborted } from '../core/index.ts'
+import { defineAction, z, ok, fail, getAir, headInWater, oxygen, fmtPos, climbOntoLedge, airCells, sleep, checkAborted, Scope } from '../core/index.ts'
 import { boxedIn, shaftExit, airSettings, noteAirRun, type V, type AirRun } from './airPlan.ts'
 import { reachDryLand } from './navigation.ts'
 import { fillerBlock, pillarUp, climbOutNow } from './survival.ts'
@@ -59,7 +59,8 @@ export const air = defineAction({
       }
       // else to dry land, but back for air if it runs low on the way (the pathfinder walks lake beds)
       const low = new AbortController()
-      const watch = setInterval(() => { if (headInWater(bot) && oxygen(bot) < LOW_ON_THE_WAY) low.abort() }, 250)
+      const watchScope = new Scope('air-watch', signal)
+      watchScope.interval(() => { if (headInWater(bot) && oxygen(bot) < LOW_ON_THE_WAY) low.abort() }, 250)
       let dry = false
       try {
         // out to reflexes.airShoreRadius: in the middle of a lake 12 blocks found nothing and it bobbed up and down for minutes
@@ -67,7 +68,7 @@ export const air = defineAction({
       } catch (e) {
         if (signal.aborted || !low.signal.aborted) throw e
       } finally {
-        clearInterval(watch)
+        watchScope.dispose()
       }
       if (dry) { notes.push('on dry land'); break }
       if (!low.signal.aborted) { notes.push('no dry land close by'); break }
