@@ -18,6 +18,12 @@ export const AUTONOMY_DEFAULTS = {
   agentCommand: 'claude -p --permission-mode acceptEdits --output-format json --no-session-persistence',
   /** The gate, run in the worktree; '' = `node <golemkit>/src/cli.ts check {worktree}`. Same placeholders. */
   check: '',
+  /**
+   * Run the profile step (`cli.ts check {worktree} --only profile`: golem.yaml loaded and its
+   * behaviour options validated the way `run` does) before a custom `check` too. The default
+   * check includes it already.
+   */
+  checkProfile: true,
   /** Commit a change that passed the check (the instance must be a git repo). */
   git: false,
   /** Push that commit to `branch` (pull --rebase first; a conflict aborts and is reported). */
@@ -95,6 +101,7 @@ export const AutonomySettingsSchema = z.object({
   enabled: z.boolean(),
   agentCommand: z.string().min(1),
   check: z.string(),
+  checkProfile: z.boolean(),
   git: z.boolean(),
   push: z.boolean(),
   frameworkPrs: z.boolean(),
@@ -129,7 +136,7 @@ export const AutonomySettingsSchema = z.object({
 }).partial()
 
 /** Keys only a profile can set (commands and prompt text). */
-export const AUTONOMY_PROFILE_ONLY = ['agentCommand', 'check', 'frameworkRepo', 'rules', 'branch', 'remote'] as const
+export const AUTONOMY_PROFILE_ONLY = ['agentCommand', 'check', 'checkProfile', 'frameworkRepo', 'rules', 'branch', 'remote'] as const
 
 /** settings.autonomy with defaults; the toggles' keys go through their schemas, the profile-only ones through this file's. */
 export function autonomySettings (settings: Record<string, unknown> | undefined): AutonomySettings {

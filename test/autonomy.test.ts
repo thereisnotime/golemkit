@@ -9,7 +9,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import {
   AUTONOMY_DEFAULTS, autonomySettings, detectProblems, manualProblem, recentEvidence, normalize, planRun, planRequest, runNotice, statusLine, buildBrief, cleanCommitMessage, scrubSecrets,
-  STANDING_RULES, runOnce, defaultExec, fillCommand, parseCost, AutonomySupervisor,
+  STANDING_RULES, runOnce, defaultExec, fillCommand, gateCommand, DEFAULT_CHECK, parseCost, AutonomySupervisor,
   type AutonomySettings, type Problem, type RunRecord, type StatusSample, type Exec
 } from '../src/core/autonomy/index.ts'
 import type { JournalEvent } from '../src/core/journal/types.ts'
@@ -258,7 +258,7 @@ function repos (): { remote: string, inst: string, other: string } {
 
 const problem = { ...P('stuck', 'stuck:no planks'), evidence: ['12:00 stuck, blocked: no planks', 'API_KEY=supersecretvalue'] }
 const ctx = (inst: string, settings: Partial<AutonomySettings>, extra: Record<string, unknown> = {}) => ({
-  id: `run${repoN}`, problem, manual: false, settings: S(settings), instance: { name: 'inst', dir: inst }, golemkitRoot: '/nonexistent-golemkit',
+  id: `run${repoN}`, problem, manual: false, settings: S({ checkProfile: false, ...settings }), instance: { name: 'inst', dir: inst }, golemkitRoot: '/nonexistent-golemkit',
   autonomyDir: join(inst, 'data', 'autonomy'), ...extra
 })
 const writeFix = "mkdir -p src && echo 'export const x = 1' > src/fix.ts && printf 'Make planks before sticks \\342\\200\\224 always\\n\\nCo-Authored-By: Bot <b@example.invalid>\\n' > .golem/commit-msg"
@@ -481,4 +481,12 @@ test('run: the scenario gate runs the problem category after the check; a drop k
   assert.equal(off.outcome, 'committed')
   assert.equal(off.scenarios, undefined, 'off by default')
   assert.equal(calls.length, 2)
+})
+
+test('gateCommand: the profile step always runs, before a custom check', () => {
+  assert.equal(gateCommand(''), DEFAULT_CHECK)
+  const g = gateCommand('npm test')
+  assert.match(g, /^node \{golemkit\}\/src\/cli\.ts check \{worktree\} --only profile && \( npm test \)$/)
+  assert.equal(fillCommand(g, { golemkit: '/g', worktree: '/w' }), "node '/g'/src/cli.ts check '/w' --only profile && ( npm test )")
+  assert.equal(gateCommand('npm test', false), 'npm test')
 })

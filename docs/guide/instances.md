@@ -105,16 +105,20 @@ fresh along with golemkit's skills and brains.
 ```bash
 node src/cli.ts check ../golemkit-mc-pax        # or: just check-instance ../golemkit-mc-pax
 node src/cli.ts check ../golemkit-mc-pax --only lint,test
+node src/cli.ts check ../golemkit-mc-pax --only profile   # just the golem.yaml
 ```
 
-Three steps, all against the golemkit checkout that runs the command:
+Four steps, all against the golemkit checkout that runs the command:
 
-1. **lint**: golemkit's reload rule on everything under `src/` (listeners and timers through a
+1. **profile**: `golem.yaml` parsed, its variant and `src/index.ts` loaded and every brain's
+   options validated, as `run` does before it connects: unknown behaviour names and options that
+   no longer exist (say after a behaviour dropped some) fail here instead of at the bot's startup.
+2. **lint**: golemkit's reload rule on everything under `src/` (listeners and timers through a
    Scope); no direct imports of `mineflayer`, `prismarine-*`, `minecraft-*` or `vec3` anywhere; only
    `src/skills/` and `src/adapters/` may touch `agent.bot` / `ctx.bot` (as in golemkit).
-2. **typecheck**: `tsc` with a generated `.golem/tsconfig.check.json` that maps the `golemkit`
+3. **typecheck**: `tsc` with a generated `.golem/tsconfig.check.json` that maps the `golemkit`
    imports to this checkout.
-3. **test**: `node --test test/**/*.test.ts` with the resolve hook, so tests import `golemkit` too.
+4. **test**: `node --test test/**/*.test.ts` with the resolve hook, so tests import `golemkit` too.
 
 It is the default gate of [autonomy](./autonomy) runs. Gitignore `.golem/`.
 

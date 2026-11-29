@@ -72,6 +72,17 @@ export function fillCommand (cmd: string, vars: Record<string, string | number>)
 
 /** The default gate: golemkit's instance check (tsc, the instance's tests, reload and adapter lint). */
 export const DEFAULT_CHECK = 'node {golemkit}/src/cli.ts check {worktree}'
+/** Always part of the gate: golem.yaml loaded and validated the way `run` does (behaviour option schemas, ...). */
+export const PROFILE_CHECK = 'node {golemkit}/src/cli.ts check {worktree} --only profile'
+
+/**
+ * The gate command: the default check (which includes the profile step), or a custom `check`
+ * after the profile step, so a change that would stop the bot from starting never passes.
+ */
+export function gateCommand (check: string, profile = true): string {
+  if (!check) return DEFAULT_CHECK
+  return profile ? `${PROFILE_CHECK} && ( ${check} )` : check
+}
 
 /** The cost an agent reports in its output (Claude Code's JSON `total_cost_usd`, or "Total cost: $x"). */
 export function parseCost (out: string): number | undefined {
@@ -156,7 +167,7 @@ export async function runOnce (ctx: RunContext): Promise<RunRecord> {
     }
 
     const vars = { worktree: wt, golemkit: ctx.golemkitRoot, runDir, maxBudgetUsd: s.maxBudgetUsd, promptFile: join(runDir, 'brief.md') }
-    const checkCmd = fillCommand(s.check || DEFAULT_CHECK, vars)
+    const checkCmd = fillCommand(gateCommand(s.check, s.checkProfile), vars)
     const brief = buildBrief({
       runId: ctx.id, problem: ctx.problem, instance: ctx.instance, golemkitRoot: ctx.golemkitRoot, recentCommits: commits,
       rules: [...STANDING_RULES, ...s.rules], checkCommand: checkCmd, commitMsgFile: COMMIT_MSG_FILE, proposalFile: PROPOSAL_FILE, frameworkWorktree: fw,

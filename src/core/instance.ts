@@ -108,6 +108,18 @@ export function instancePaths (dir: string): InstancePaths {
 }
 
 /**
+ * The variant file a profile's `variant:` names: golemkit's variants/<name>.ts or
+ * variants/<name>/index.ts, else a .ts path relative to `base` (the instance dir).
+ */
+export function variantFileFor (name: string, root: string, base = process.cwd()): string {
+  const dir = join(root, 'variants')
+  const candidates = [join(dir, `${name}.ts`), join(dir, name, 'index.ts'), resolve(base, name)]
+  const file = candidates.find(f => f.endsWith('.ts') && existsSync(f))
+  if (!file) throw new Error(`no variant or profile "${name}" (looked in ${dir} and ${join(root, 'profiles')})`)
+  return file
+}
+
+/**
  * Builds the definition for a code generation: the variant file and the instance entry imported
  * with that generation's tag (so their reloadable imports come in fresh), composed by applyInstance.
  */

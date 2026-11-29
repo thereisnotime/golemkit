@@ -13,7 +13,7 @@ import { parseProfile } from '../src/core/profile.ts'
 import { lintInstance, instanceTsconfig, checkInstance } from '../src/core/instanceCheck.ts'
 import { CodeReloader } from '../src/core/reload/reloader.ts'
 import { behaviorRegistryFor, defaultBehaviorRegistry, defineBehavior } from '../src/brains/behaviors/index.ts'
-import { defineAction, defineSkill, ok, z, type BotDefinition } from '../src/core/index.ts'
+import { defineAction, defineSkill, ok, validateBrains, z, type BotDefinition } from '../src/core/index.ts'
 
 const ROOT = resolve(import.meta.dirname, '..')
 const tmp = mkdtempSync(join(tmpdir(), 'golemkit-instance-'))
@@ -166,4 +166,29 @@ test('check: lint rules on instance code, the generated tsconfig maps golemkit, 
   const steps = await checkInstance(dir, ROOT, ['lint', 'test'])
   assert.equal(steps.find(s => s.name === 'lint')!.ok, false)
   assert.equal(steps.find(s => s.name === 'test')!.ok, true, steps.find(s => s.name === 'test')!.output)
+})
+
+test('checkInstance profile step: validates golem.yaml the way run does, so stale behaviour options fail the check', async () => {
+  const good = makeInstance({ 'golem.yaml': 'variant: companion\nname: okbot\nbehaviors:\n  keep_fed: { below: 12 }\n' })
+  const [okStep] = await checkInstance(good, ROOT, ['profile'])
+  assert.equal(okStep!.name, 'profile')
+  assert.equal(okStep!.ok, true, okStep!.output)
+  // keep_fed's ring options were removed; a profile still setting them only failed at startup before
+  const stale = makeInstance({ 'golem.yaml': 'variant: companion\nname: stale\nbehaviors:\n  keep_fed: { rings: 3, keepBreeders: 2 }\n' })
+  const [bad] = await checkInstance(stale, ROOT, ['profile'])
+  assert.equal(bad!.ok, false)
+  assert.match(bad!.output, /keep_fed: unknown options rings, keepBreeders/)
+  assert.match(bad!.output, /golem\.yaml/)
+  const unknown = makeInstance({ 'golem.yaml': 'variant: companion\nname: unk\nbehaviors:\n  no_such_behaviour: true\n' })
+  assert.equal((await checkInstance(unknown, ROOT, ['profile']))[0]!.ok, false)
+  const noVariant = makeInstance({ 'golem.yaml': 'variant: ./nope.ts\nname: nov\n' })
+  assert.match((await checkInstance(noVariant, ROOT, ['profile']))[0]!.output, /no variant/)
+})
+
+test('validateBrains: every brain validate() runs over the merged settings, errors carry where', () => {
+  const seen: unknown[] = []
+  const def: BotDefinition = { ...base, brains: [{ name: 'b', validate: (_d, s) => { seen.push(s.x); if (s.x === 'bad') throw new Error('x is bad') } }] }
+  validateBrains(def, { x: 1 }, 'p.yaml')
+  assert.deepEqual(seen, [1])
+  assert.throws(() => validateBrains(def, { x: 'bad' }, 'p.yaml'), /p\.yaml: x is bad/)
 })

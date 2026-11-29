@@ -113,14 +113,19 @@ export const behaviorsBrain = (opts: BehaviorsBrainOptions = {}) => {
   const name = opts.name ?? 'behaviors'
   const tickMs = opts.tickMs ?? 1000
 
+  const checkConfig = (def: Pick<BotDefinition, 'name' | 'behaviors'>, settings: Record<string, unknown>) => {
+    const library = opts.registry ?? behaviorRegistryFor(def)
+    // both blocks are checked on their own first, so errors say where they come from
+    validateBehaviorConfig(opts.defaults, library, `variant ${def.name} behaviors`)
+    validateBehaviorConfig(settings.behaviors, library, 'profile behaviors')
+    return { library, merged: validateBehaviorConfig(mergeConfigs(opts.defaults, settings.behaviors as BehaviorConfig | undefined), library) }
+  }
+
   return defineBrain({
     name,
+    validate (def, settings) { checkConfig(def, settings) },
     start (agent: Agent) {
-      const library = opts.registry ?? behaviorRegistryFor(agent.definition)
-      // both blocks are checked on their own first, so errors say where they come from
-      validateBehaviorConfig(opts.defaults, library, `variant ${agent.definition.name} behaviors`)
-      validateBehaviorConfig(agent.settings.behaviors, library, 'profile behaviors')
-      const merged = validateBehaviorConfig(mergeConfigs(opts.defaults, agent.settings.behaviors as BehaviorConfig | undefined), library)
+      const { library, merged } = checkConfig(agent.definition, agent.settings)
       // behaviours the game can't do (capabilities) are left out, config entries for them too
       const caps = (agent as Partial<Agent>).adapter?.capabilities
       const registry = caps ? library.forCapabilities(caps) : library

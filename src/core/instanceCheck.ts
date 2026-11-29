@@ -1,12 +1,19 @@
 // `cli.ts check <instance>` (docs/guide/instances.md): the gate for instance code, and the
-// default autonomy check. Three steps: golemkit's reload and adapter rules over the instance's
-// files, a typecheck against this golemkit checkout (a generated tsconfig maps `golemkit` here),
-// and the instance's tests (node --test with the `golemkit` resolve hook).
+// default autonomy check. Four steps: the profile (golem.yaml parsed and loaded the way `run`
+// does: its schema, the variant and instance code, and every brain's options such as the armed
+// behaviours' option schemas), golemkit's reload and adapter rules over the instance's files, a
+// typecheck against this golemkit checkout (a generated tsconfig maps `golemkit` here), and the
+// instance's tests (node --test with the `golemkit` resolve hook).
 import { execFile } from 'node:child_process'
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { join, relative, sep } from 'node:path'
-import { GOLEMKIT_ALIASES } from './reload/hooks.ts'
+import { GOLEMKIT_ALIASES, addReloadRoot, installReloadHooks } from './reload/hooks.ts'
 import { adapterLintSource, lintSource } from './lint.ts'
+import { parseProfile } from './profile.ts'
+import { instanceLoader, instancePaths, variantFileFor } from './instance.ts'
+import { validateBrains } from './brain.ts'
+import type { BotDefinition } from './definition.ts'
+import type { LoadedProfile } from './profile.ts'
 
 export interface CheckStep { name: string, ok: boolean, output: string, ms: number }
 
@@ -33,6 +40,29 @@ export function lintInstance (dir: string): string[] {
     hits.push(...adapterLintSource(rel, src, { botTouch: !botOk }))
   }
   return hits
+}
+
+/**
+ * Checks a loaded profile against its bot definition the way startup does: every brain's
+ * validate() over the settings the agent would get (definition settings, then the profile's).
+ */
+export function validateProfile (profile: LoadedProfile, def: BotDefinition): void {
+  validateBrains(def, { ...def.settings, ...profile.options.settings }, profile.file)
+}
+
+/**
+ * The profile step: golem.yaml parsed, its variant and instance code loaded (generation 0) and
+ * validated, as `run` does before connecting. Returns a one-line summary; throws on a bad profile.
+ */
+export async function checkInstanceProfile (dir: string, root: string): Promise<string> {
+  const paths = instancePaths(dir)
+  installReloadHooks(root)
+  addReloadRoot(paths.dir)
+  const profile = parseProfile(readFileSync(paths.profileFile, 'utf8'), paths.name, paths.profileFile, { contextDir: paths.contextDir, dataDir: paths.dataDir })
+  const def = await instanceLoader(variantFileFor(profile.profile.variant, root, paths.dir), paths.entry)(0)
+  validateProfile(profile, def)
+  const armed = Object.keys(profile.profile.behaviors ?? {}).length
+  return `${relative(dir, paths.profileFile) || paths.profileFile}: variant ${def.name}, ${def.brains.length} brain(s), ${armed} behaviour entr${armed === 1 ? 'y' : 'ies'}: valid`
 }
 
 /** The tsconfig that checks the instance against this golemkit checkout. */
@@ -68,10 +98,18 @@ const run = (cmd: string, args: string[], cwd: string, timeoutMs: number): Promi
   })
 })
 
-/** Runs the three steps; `only` limits them (lint, typecheck, test). */
+/** Runs the four steps; `only` limits them (profile, lint, typecheck, test). */
 export async function checkInstance (dir: string, root: string, only?: string[]): Promise<CheckStep[]> {
   const want = (n: string) => !only?.length || only.includes(n)
   const steps: CheckStep[] = []
+  if (want('profile')) {
+    const t0 = Date.now()
+    try {
+      steps.push({ name: 'profile', ok: true, output: await checkInstanceProfile(dir, root), ms: Date.now() - t0 })
+    } catch (e) {
+      steps.push({ name: 'profile', ok: false, output: (e as Error).message, ms: Date.now() - t0 })
+    }
+  }
   if (want('lint')) {
     const t0 = Date.now()
     const hits = lintInstance(dir)

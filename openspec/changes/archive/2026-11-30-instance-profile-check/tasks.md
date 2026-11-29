@@ -1,0 +1,4 @@
+- [x] BrainDef.validate and validateBrains; behaviours brain implements it
+- [x] profile step in checkInstance (`--only profile`), used by run/actions through validateProfile
+- [x] autonomy gateCommand: profile step before a custom check, autonomy.checkProfile
+- [x] tests (instance.test.ts, autonomy.test.ts), docs (instances, autonomy, cli, config)

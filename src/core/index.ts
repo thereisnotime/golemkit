@@ -9,7 +9,7 @@ export {
   type ActionDef, type ActionContext, type ActionResult, type Caller
 } from './action.ts'
 export { defineSkill, type SkillDef } from './skill.ts'
-export { defineBrain, type BrainDef } from './brain.ts'
+export { defineBrain, validateBrains, type BrainDef } from './brain.ts'
 export { Scope, clientScope, bindClientScope, fmtCounts as fmtScopeCounts, type ScopeCounts, type Listenable, type Timer } from './reload/scope.ts'
 export { quietMoment, QUIET_DEFAULTS, type CalmFacts, type QuietInput, type QuietVerdict } from './reload/quiet.ts'
 export { reloadSettings, RELOAD_DEFAULTS, type ReloadSettings } from './reload/settings.ts'

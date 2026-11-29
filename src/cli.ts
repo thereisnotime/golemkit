@@ -1,7 +1,7 @@
 // golemkit CLI.
 //   node src/cli.ts run <profile|variant|instance-dir> [--username NAME] [--owners a,b] [--dig]
 //                                                  (no name: $GOLEM_INSTANCE; docs/guide/instances.md)
-//   node src/cli.ts check <instance-dir> [--only lint,typecheck,test]   the instance's gate
+//   node src/cli.ts check <instance-dir> [--only profile,lint,typecheck,test]   the instance's gate
 //   node src/cli.ts fleet <name|file.yaml>        (fleets/<name>.yaml)
 //   node src/cli.ts list
 //   node src/cli.ts actions <profile|variant>
@@ -15,12 +15,11 @@ import { parseArgs } from 'node:util'
 import { Agent, Fleet, serverFromEnv, createLogger, configureLogging, installCrashHandlers, type BotDefinition, type InstanceOptions, type ServerConfig } from './core/index.ts'
 import { parseFleetFile, resolveUsername, fleetServerConfig, fleetAddresses } from './core/fleetFile.ts'
 import { loadProfile, mergeOptions, parseProfile, PROFILES_DIR, type LoadedProfile } from './core/profile.ts'
-import { findInstanceDir, instanceLoader, instancePaths, type InstancePaths } from './core/instance.ts'
-import { checkInstance } from './core/instanceCheck.ts'
+import { findInstanceDir, instanceLoader, instancePaths, variantFileFor, type InstancePaths } from './core/instance.ts'
+import { checkInstance, validateProfile } from './core/instanceCheck.ts'
 import { installReloadHooks, addReloadRoot } from './core/reload/hooks.ts'
 import { AutonomySupervisor } from './core/autonomy/supervisor.ts'
 import { memlogInterval, startMemLog } from './core/memlog.ts'
-import { validateBehaviorConfig, behaviorRegistryFor } from './brains/behaviors/index.ts'
 import { formatStatus, staleAfter, fmtDuration, type BotStatus } from './core/status.ts'
 import { CodeReloader } from './core/reload/reloader.ts'
 
@@ -31,10 +30,7 @@ const log = createLogger('golemkit')
 
 /** Where a variant name points (variants/<name>.ts, variants/<name>/index.ts or a path, relative to `base`). */
 function variantFile (name: string, base = process.cwd()): string {
-  const candidates = [join(VARIANTS_DIR, `${name}.ts`), join(VARIANTS_DIR, name, 'index.ts'), resolve(base, name)]
-  const file = candidates.find(f => f.endsWith('.ts') && existsSync(f))
-  if (!file) throw new Error(`no variant or profile "${name}" (looked in ${VARIANTS_DIR} and ${join(ROOT, PROFILES_DIR)})`)
-  return file
+  return variantFileFor(name, ROOT, base)
 }
 
 async function loadVariant (name: string): Promise<BotDefinition> {
@@ -55,11 +51,10 @@ interface Target {
   instance?: InstancePaths
 }
 
-/** fail before connecting: unknown behaviour names and bad options are config errors */
+/** fail before connecting: unknown behaviour names and bad options are config errors (every brain's validate()) */
 function checkBehaviors (profile: LoadedProfile, def: BotDefinition): void {
-  if (!profile.profile.behaviors) return
-  validateBehaviorConfig(profile.profile.behaviors, behaviorRegistryFor(def), `${profile.file}: behaviors`)
-  if (!def.brains.some(b => b.name === 'behaviors')) log.warn(`${profile.file} sets behaviors but variant ${def.name} has no behaviorsBrain(); they will not run`)
+  validateProfile(profile, def)
+  if (profile.profile.behaviors && !def.brains.some(b => b.name === 'behaviors')) log.warn(`${profile.file} sets behaviors but variant ${def.name} has no behaviorsBrain(); they will not run`)
 }
 
 /** An instance directory: its golem.yaml, the variant, and its src/index.ts on top (docs/guide/instances.md). */

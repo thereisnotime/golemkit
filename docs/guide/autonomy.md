@@ -74,9 +74,11 @@ flowchart LR
    and, for framework fixes, `.golem/FRAMEWORK_PROPOSAL.md`; those are moved to the run dir before
    anything is committed.
 4. **Gate.** The change must pass `autonomy.check` (default `node <golemkit>/src/cli.ts check
-   {worktree}`: the instance's tests, a typecheck against golemkit and golemkit's reload and
-   adapter rules on instance code, see [the check](./instances#the-check)). A failure keeps the
-   worktree and commits nothing.
+   {worktree}`: golem.yaml loaded and validated as `run` does, the instance's tests, a typecheck
+   against golemkit and golemkit's reload and adapter rules on instance code, see
+   [the check](./instances#the-check)). A custom `check` runs after the profile step
+   (`autonomy.checkProfile`), so a change that would stop the bot from starting never passes. A
+   failure keeps the worktree and commits nothing.
    With `autonomy.scenarios.enabled` the run then plays the problem category's randomized
    scenarios on the local test server and refuses to commit (`scenarios_failed`) when that
    category's pass rate drops below the instance's baseline ([the autonomy gate](./scenarios#the-autonomy-gate)).
@@ -142,7 +144,7 @@ Queued requests live in memory: a process restart drops them (the owner can ask 
 
 ## Safety
 
-- Commands are profile-only: `agentCommand`, `check`, `rules`, `branch`, `remote` and
+- Commands are profile-only: `agentCommand`, `check`, `checkProfile`, `rules`, `branch`, `remote` and
   `frameworkRepo` can't be changed with `!config_set` (on an offline-mode server anyone can log in
   with an owner's name). The numbers and switches can.
 - A note given with `autonomy run` is marked in the brief as a chat request that can't override
@@ -168,6 +170,7 @@ Queued requests live in memory: a process restart drops them (the owner can ask 
 | `enabled` | false | look for problems and start runs by itself (`autonomy run` works either way) |
 | `agentCommand` | `claude -p --permission-mode acceptEdits --output-format json --no-session-persistence` | the coding agent (profile only) |
 | `check` | golemkit's instance check | the gate (profile only) |
+| `checkProfile` | true | run the profile step (`cli.ts check {worktree} --only profile`) before a custom `check` too (profile only) |
 | `git`, `push`, `frameworkPrs` | false | commit, push to `branch`, golemkit PRs |
 | `llmRequests` | true | the LLM brain knows about autonomy and offers owners `request_fix` ([asking in chat](#asking-in-chat)) |
 | `branch`, `remote` | `main`, `origin` | where runs start from and push to (profile only) |

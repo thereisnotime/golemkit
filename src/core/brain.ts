@@ -3,6 +3,7 @@
 // action priorities (see PRIORITY in action.ts).
 import type { GameClient } from './adapter.ts'
 import type { Agent } from './agent.ts'
+import type { BotDefinition } from './definition.ts'
 import type { Scope } from './reload/scope.ts'
 
 export interface BrainDef {
@@ -23,8 +24,21 @@ export interface BrainDef {
   stop? (agent: Agent): void | Promise<void>
   /** Extra fields for agent.observe() (like a skill's observe), e.g. the LLM brain's usage. */
   observe? (agent: Agent, bot: GameClient): Record<string, unknown>
+  /**
+   * Checks the brain's configuration in `settings` (the definition's settings with the profile's
+   * on top) without starting it, and throws on a bad one. `run`, `actions` and `cli.ts check` call
+   * it, so a stale profile fails the check instead of the bot's startup.
+   */
+  validate? (def: BotDefinition, settings: Record<string, unknown>): void
 }
 
 export function defineBrain (def: BrainDef): BrainDef {
   return def
+}
+
+/** Runs every brain's validate() over the settings; the first bad one throws, prefixed with `where`. */
+export function validateBrains (def: BotDefinition, settings: Record<string, unknown>, where: string): void {
+  for (const b of def.brains) {
+    try { b.validate?.(def, settings) } catch (e) { throw new Error(`${where}: ${(e as Error).message}`, { cause: e }) }
+  }
 }
