@@ -60,6 +60,14 @@ test('detect: a death loop, deaths of one cause, repeated failures; aborted acti
   assert.deepEqual(detectProblems({ now: NOW, events: [death(25 * 60), death(25 * 60 + 1), death(25 * 60 + 2)], samples: [], crashes: [], commits: [], settings: S() }), [], 'outside windowHours')
 })
 
+test('detect: an action another call took the body from ("replaced", "suspended") is not a failure', () => {
+  const quiet = [1, 3, 5, 8, 12, 15, 20, 25].flatMap(m => [fail(m, 'go_home', 'replaced'), fail(m + 0.5, 'goto', 'suspended')])
+  assert.deepEqual(detectProblems({ now: NOW, events: quiet, samples: [], crashes: [], commits: [], settings: S() }), [])
+  // a message that only mentions the word is still a failure
+  const real = [1, 3, 5, 8, 12, 15].map(m => fail(m, 'craft', 'replaced the table but no planks'))
+  assert.ok(detectProblems({ now: NOW, events: real, samples: [], crashes: [], commits: [], settings: S() }).some(p => p.kind === 'failures'))
+})
+
 test('detect: stuck for long, one spot while working, idle with a blocker; gaps and short runs do not count', () => {
   const stuck = Array.from({ length: 40 }, (_, i) => sample(40 - i, 'stuck', { blocker: 'could not make sticks (no planks)' }))
   const ps = detectProblems({ now: NOW, events: [], samples: stuck, crashes: [], commits: [], settings: S() })

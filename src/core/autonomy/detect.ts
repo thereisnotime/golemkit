@@ -69,8 +69,12 @@ export function normalize (s: string | null | undefined): string {
   return String(s ?? '').toLowerCase().replace(/-?\d+(\.\d+)?/g, '#').replace(/[^\w#:./ -]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80) || 'unknown'
 }
 
-/** Failures that say an action was stopped from outside, not that it went wrong. */
-const NOT_A_FAILURE = /\b(aborted|preempted|interrupted|cancell?ed|stopped|busy:|superseded|replaced by)\b/i
+/**
+ * Failures that say an action was stopped from outside, not that it went wrong. A bare "replaced"
+ * or "suspended" is Agent.act's and the NPC controller's own abort reason (another call took the
+ * body, a behaviour switch sent npc_interrupt), the same as statusTracker's NOT_A_FAILURE.
+ */
+const NOT_A_FAILURE = /\b(aborted|preempted|interrupted|cancell?ed|stopped|busy:|superseded|replaced by)\b|^(replaced|suspended)$/i
 
 export const isFailure = (e: JournalEvent): boolean =>
   e.type === 'action' && e.data?.ok === false && !NOT_A_FAILURE.test(String(e.data?.message ?? ''))
