@@ -35,25 +35,36 @@ const treeTop: Generator = {
   }
 }
 
+/** The tool that digs a lid quickly. */
+const LID_TOOL: Record<string, string> = { dirt: 'wooden_shovel', stone: 'stone_pickaxe', cobblestone: 'stone_pickaxe', oak_planks: 'stone_axe' }
+
 const shaft: Generator = {
   kind: 'shaft',
   category: 'movement',
-  description: 'at the bottom of a 1x1 shaft 6 to 20 deep, open, sealed with a lid (dirt, stone, cobblestone, planks), flooded, or flooded and sealed; walk to a surface point 8 to 14 away',
+  description: 'at the bottom of a 1x1 shaft 6 to 20 deep, open, sealed with a lid (dirt, stone, cobblestone, planks), flooded, or flooded and sealed (6 to 14 deep, with blocks to raise the floor and/or the lid\'s tool, since bare hands under water can\'t get through a lid on one breath); walk to a surface point 8 to 14 away',
   make (rng, c, seed) {
-    const depth = rng.int(6, 20)
     const variant = rng.pick(['open', 'sealed', 'flooded', 'flooded_sealed'] as const)
+    const depth = variant === 'flooded_sealed' ? rng.int(6, 14) : rng.int(6, 20)
     const lid = rng.pick(['dirt', 'stone', 'cobblestone', 'oak_planks'])
     const floorY = G - depth
     const area = around(c, 20)
     const build = [...resetGround(area), ...fill({ x1: c.x, y1: floorY + 1, z1: c.z, x2: c.x, y2: G, z2: c.z }, 'air')]
     if (variant.startsWith('flooded')) build.push(...fill({ x1: c.x, y1: floorY + 1, z1: c.z, x2: c.x, y2: G - 1, z2: c.z }, 'water'))
     if (variant.endsWith('sealed')) build.push(setblock({ x: c.x, y: G, z: c.z }, lid))
+    // flooded and sealed: blocks to stand on while digging the lid, the lid's tool, or both (a
+    // pickaxe alone digs stairs up through the stone, so tool-only is for stone lids)
+    const inventory: string[] = []
+    if (variant === 'flooded_sealed') {
+      const kit = LID_TOOL[lid] === 'stone_pickaxe' ? rng.pick(['blocks', 'tool', 'both'] as const) : rng.pick(['blocks', 'both'] as const)
+      if (kit !== 'tool') inventory.push(`${rng.pick(['dirt', 'cobblestone'])} ${depth + 2}`)
+      if (kit !== 'blocks') inventory.push(LID_TOOL[lid]!)
+    }
     const goal = ground(offset(rng, c, rng.int(8, 14)))
     return {
-      title: `${variant.replace('_', ' ')} 1x1 shaft ${depth} deep${variant.endsWith('sealed') ? ` (${lid} lid)` : ''}`,
+      title: `${variant.replace('_', ' ')} 1x1 shaft ${depth} deep${variant.endsWith('sealed') ? ` (${lid} lid)` : ''}${inventory.length ? `, with ${inventory.join(', ')}` : ''}`,
       timeLimitS: 180,
       pass: 'reach',
-      setup: { origin: c, area, build, bot: { pos: { x: c.x, y: floorY + 1, z: c.z }, inventory: [] }, time: 6000, afterSpawn: [], task: goto(goal), tag: tag(seed) },
+      setup: { origin: c, area, build, bot: { pos: { x: c.x, y: floorY + 1, z: c.z }, inventory }, time: 6000, afterSpawn: [], task: goto(goal), tag: tag(seed) },
       goal: reach(goal)
     }
   }
@@ -114,37 +125,110 @@ const pitWaterLid: Generator = {
   }
 }
 
-const powderSnow: Generator = {
-  kind: 'powder_snow',
+/** Travel along x or z (sign), the other axis across: absolute cells for (along, across). */
+function lane (rng: Rng, c: { x: number, z: number }) {
+  const alongX = rng.chance(0.5)
+  const sign = rng.chance(0.5) ? 1 : -1
+  const P = (a: number, b: number, y: number): P3 => alongX ? { x: c.x + sign * a, y, z: c.z + b } : { x: c.x + b, y, z: c.z + sign * a }
+  const box = (a1: number, a2: number, b1: number, b2: number, y1: number, y2: number): Box => {
+    const p = P(a1, b1, y1); const q = P(a2, b2, y2)
+    return { x1: p.x, y1: p.y, z1: p.z, x2: q.x, y2: q.y, z2: q.z }
+  }
+  return { P, box, alongX }
+}
+
+const gapJump: Generator = {
+  kind: 'gap_jump',
   category: 'movement',
-  description: 'a field of powder snow (4 to 10 wide, 2 deep) between it and the goal: short enough to walk around, or walled in so it has to be crossed or bridged (sometimes with 16 dirt in hand)',
+  description: 'a trench 1 to 3 wide and 6 to 12 deep across the whole cell between it and the goal, nothing to build with: jump it (3 wide needs a sprint jump); walk to a point past it',
   make (rng, c, seed) {
-    const width = rng.int(4, 10)
-    const walled = rng.chance(0.5)
-    const half = walled ? 12 : rng.int(4, 7)
-    const blocks = rng.chance(0.5)
-    const alongX = rng.chance(0.5)
-    const sign = rng.chance(0.5) ? 1 : -1
-    const area = around(c, 26)
-    // travel along `a`; the field spans across it
-    const P = (a: number, b: number, y = G): P3 => alongX ? { x: c.x + sign * a, y, z: c.z + b } : { x: c.x + b, y, z: c.z + sign * a }
-    const box = (a1: number, a2: number, b1: number, b2: number, y1: number, y2: number): Box => {
-      const p = P(a1, b1, y1); const q = P(a2, b2, y2)
-      return { x1: p.x, y1: p.y, z1: p.z, x2: q.x, y2: q.y, z2: q.z }
-    }
-    const build = [...resetGround(area), ...fill(box(0, width - 1, -half, half, G - 1, G), 'powder_snow')]
-    if (walled) {
-      // walls along both sides of the corridor, from start to goal, 3 high
-      build.push(...fill(box(-8, width + 7, -half - 1, -half - 1, G + 1, G + 3), 'stone_bricks'), ...fill(box(-8, width + 7, half + 1, half + 1, G + 1, G + 3), 'stone_bricks'))
-    }
-    const start = P(-6, rng.int(-2, 2), G + 1)
-    const goal = P(width + 5, rng.int(-2, 2), G + 1)
+    const width = rng.int(1, 3)
+    const depth = rng.int(6, 12)
+    const r = 22
+    const area = around(c, r)
+    const { P, box } = lane(rng, c)
+    const build = [...resetGround(area), ...fill(box(0, width - 1, -r, r, G - depth + 1, G), 'air')]
+    const start = P(-rng.int(4, 7), rng.int(-3, 3), G + 1)
+    const goal = P(width + rng.int(5, 8), rng.int(-3, 3), G + 1)
     return {
-      title: `powder snow ${width} wide, ${walled ? 'walled in (cross it)' : `${2 * half + 1} long (go around)`}${blocks ? ', 16 dirt in hand' : ''}`,
+      title: `trench ${width} wide, ${depth} deep`,
+      timeLimitS: 120,
+      pass: 'reach',
+      setup: { origin: c, area, build, bot: { pos: start, inventory: [] }, time: 6000, afterSpawn: [], task: goto(goal), tag: tag(seed) },
+      goal: reach(goal)
+    }
+  }
+}
+
+const bridgeGap: Generator = {
+  kind: 'bridge_gap',
+  category: 'movement',
+  description: 'a chasm 4 to 7 wide and 8 to 14 deep across the whole cell, too wide to jump, with 16 dirt or cobblestone in hand: bridge it (or climb down and dig out the far side); walk to a point past it',
+  make (rng, c, seed) {
+    const width = rng.int(4, 7)
+    const depth = rng.int(8, 14)
+    const r = 22
+    const area = around(c, r)
+    const { P, box } = lane(rng, c)
+    const block = rng.pick(['dirt', 'cobblestone'])
+    const build = [...resetGround(area), ...fill(box(0, width - 1, -r, r, G - depth + 1, G), 'air')]
+    const start = P(-rng.int(3, 6), rng.int(-3, 3), G + 1)
+    const goal = P(width + rng.int(4, 7), rng.int(-3, 3), G + 1)
+    return {
+      title: `chasm ${width} wide, ${depth} deep, 16 ${block}`,
       timeLimitS: 150,
       pass: 'reach',
-      setup: { origin: c, area, build, bot: { pos: start, inventory: blocks ? ['dirt 16'] : [] }, time: 6000, afterSpawn: [], task: goto(goal), tag: tag(seed) },
+      setup: { origin: c, area, build, bot: { pos: start, inventory: [`${block} 16`] }, time: 6000, afterSpawn: [], task: goto(goal), tag: tag(seed) },
       goal: reach(goal)
+    }
+  }
+}
+
+const pillarUp: Generator = {
+  kind: 'pillar_up',
+  category: 'movement',
+  description: 'the goal on top of a sheer block of stone or cobblestone 3 to 6 high (3x3 to 7x7) with no way up, blocks in hand: pillar up beside it and step over (or dig steps); get onto the top',
+  make (rng, c, seed) {
+    const h = rng.int(3, 6)
+    const half = rng.int(1, 3)
+    const area = around(c, 18)
+    const build = [...resetGround(area), ...fill({ x1: c.x - half, y1: G + 1, z1: c.z - half, x2: c.x + half, y2: G + h, z2: c.z + half }, rng.pick(['stone', 'cobblestone']))]
+    const start = ground(offset(rng, c, half + rng.int(3, 6)))
+    const block = rng.pick(['dirt', 'cobblestone', 'oak_planks'])
+    const top = { x: c.x, y: G + h + 1, z: c.z }
+    return {
+      title: `${2 * half + 1}x${2 * half + 1} block ${h} high, ${h + 3} ${block}`,
+      timeLimitS: 120,
+      pass: 'reach',
+      setup: { origin: c, area, build, bot: { pos: start, inventory: [`${block} ${h + 3}`] }, time: 6000, afterSpawn: [], task: goto(top), tag: tag(seed) },
+      goal: { type: 'reach', pos: top, radius: Math.max(1.5, half), maxDy: 1 }
+    }
+  }
+}
+
+const ladderUp: Generator = {
+  kind: 'ladder',
+  category: 'movement',
+  description: 'the goal on top of a deepslate brick block 5 to 12 high (too hard to dig by hand) with a ladder or vines up one face and nothing to build with: climb it; get onto the top',
+  make (rng, c, seed) {
+    const h = rng.int(5, 12)
+    const half = rng.int(1, 3)
+    const area = around(c, 18)
+    const build = [...resetGround(area), ...fill({ x1: c.x - half, y1: G + 1, z1: c.z - half, x2: c.x + half, y2: G + h, z2: c.z + half }, 'deepslate_bricks')]
+    // one face, somewhere along it; ladders face away from the wall, vines name the wall's side
+    const face = rng.pick([[1, 0, 'east', 'west'], [-1, 0, 'west', 'east'], [0, 1, 'south', 'north'], [0, -1, 'north', 'south']] as const)
+    const along = rng.int(-half, half)
+    const at = { x: face[0] ? c.x + face[0] * (half + 1) : c.x + along, z: face[1] ? c.z + face[1] * (half + 1) : c.z + along }
+    const climb = rng.chance(0.7) ? `ladder[facing=${face[2]}]` : `vine[${face[3]}=true]`
+    build.push(...fill({ x1: at.x, y1: G + 1, z1: at.z, x2: at.x, y2: G + h, z2: at.z }, climb))
+    const start = ground(offset(rng, c, half + rng.int(4, 7)))
+    const top = { x: c.x, y: G + h + 1, z: c.z }
+    return {
+      title: `${h} high block with ${climb.startsWith('ladder') ? 'a ladder' : 'vines'} up the ${face[2]} face`,
+      timeLimitS: 120,
+      pass: 'reach',
+      setup: { origin: c, area, build, bot: { pos: start, inventory: [] }, time: 6000, afterSpawn: [], task: goto(top), tag: tag(seed) },
+      goal: { type: 'reach', pos: top, radius: Math.max(1.5, half), maxDy: 1 }
     }
   }
 }
@@ -235,5 +319,5 @@ const cliffWater: Generator = {
   }
 }
 
-export const MOVEMENT: Generator[] = [treeTop, shaft, iceIsland, pitWaterLid, powderSnow, protectedZone, ledgeDrop, cliffWater]
+export const MOVEMENT: Generator[] = [treeTop, shaft, iceIsland, pitWaterLid, protectedZone, ledgeDrop, cliffWater, gapJump, bridgeGap, pillarUp, ladderUp]
 export type { Rng }

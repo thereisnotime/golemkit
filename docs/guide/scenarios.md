@@ -10,7 +10,7 @@ problem the bot runs into belongs to one of three categories, each owned by one 
 
 | category | the problem | examples |
 |---|---|---|
-| movement | can't get from here to there | tree tops, flooded or sealed shafts, frozen lakes, powder snow, protected ground, drops and cliffs |
+| movement | can't get from here to there | tree tops, flooded or sealed shafts, frozen lakes, protected ground, drops and cliffs, gaps, chasms, ladders, sheer blocks |
 | safety | not safe right now | night without gear, mob groups, skeletons in the open, creepers, low health, drowned |
 | needs | missing something it needs | no weapon, wood, tools, food or bed; a gate that waits forever |
 
@@ -108,13 +108,19 @@ stuck time (seconds spent within 1.5 blocks for 15 s or more while the goal was 
 | kind | varies |
 |---|---|
 | `tree_top` | species (oak, birch, spruce, jungle, acacia, dark oak), 5 to 14 tall, canopy 1 to 3, 0 to 3 more trees; walk 10 to 18 blocks |
-| `shaft` | 1x1, 6 to 20 deep; open, sealed (dirt, stone, cobblestone, planks lid), flooded, flooded and sealed |
+| `shaft` | 1x1, 6 to 20 deep; open, sealed (dirt, stone, cobblestone, planks lid), flooded, flooded and sealed (6 to 14 deep, with blocks to raise the floor and/or the lid's tool: bare hands can't get through a lid under water on one breath) |
 | `ice_island` | frozen lake 13 to 21 each way, 0 to 8 holes; walk to the far shore |
 | `pit_water_lid` | 3x3 pit 3 to 5 deep, dirt lid with a 5x5 to 9x9 pool on it |
-| `powder_snow` | field 4 to 10 wide, 2 deep; short (go around) or walled (cross it), 16 dirt or not |
 | `protected_zone` | told (in its protected-area memory; a dig there fails the scenario) or server (the world spawn moved there: real spawn protection refuses digs and placements); walled at 5 to 9 with a gap or steps over |
 | `ledge_drop` | pillar or plateau 1x1 to 5x5, 3 to 24 high, nothing to climb down |
 | `cliff_water` | cliff 10 to 28 high, a water pool at the foot of one face |
+| `gap_jump` | a trench 1 to 3 wide, 6 to 12 deep, across the whole cell, nothing to build with: jump it |
+| `bridge_gap` | a chasm 4 to 7 wide, 8 to 14 deep, across the whole cell, 16 dirt or cobblestone: bridge it |
+| `pillar_up` | the goal on a sheer stone block 3 to 6 high (3x3 to 7x7), blocks in hand: pillar up beside it |
+| `ladder` | the goal on a deepslate brick block 5 to 12 high (too hard to dig by hand), a ladder or vines up one face |
+
+`powder_snow` was dropped: mineflayer's physics walks on powder snow, so the scenario passed
+whatever the planner did and proved nothing.
 
 ### Safety
 
@@ -135,7 +141,7 @@ stuck time (seconds spent within 1.5 blocks for 15 s or more while the goal was 
 | `tools_from_scratch` | empty inventory by day, 3 to 6 trees of one species, stone underground only or a boulder; goal: stone pickaxe and stone sword or better |
 | `wood_behind_drop` | bare plateau 4 to 10 high, trees only below past the edge; goal: logs, planks or a wooden tool |
 | `food_animals` | food 4 to 8, 3 to 6 cows, pigs, sheep, chickens, wooden sword or not; goal: food 6 higher |
-| `bed_needed` | evening; sheep and planks, sheep with shears, or 12 string and planks; goal: a bed held or placed near home |
+| `bed_needed` | evening; sheep and 10 to 12 planks (a table, the bed and a wooden sword), sheep with shears, or 12 string and planks; goal: a bed held or placed near home |
 
 A new generator goes into its category's file and the `GENERATORS` list; the unit tests check
 that every generator is deterministic, its commands are well-formed, its fills fit the server's
