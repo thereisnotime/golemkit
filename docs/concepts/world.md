@@ -293,7 +293,10 @@ Where it is used:
   `flee`, `ranged_defense { cover: true }`, `shelter`, `go_home` (60 s back-off after a failure,
   doubling), `sleep`, `eat`, `creeper`; its score is 40 plus 5 per health point gained, up to 95.
 - **The reflexes** (priority 60) ask it when hit or with a mob within 6: an escape (flee, shelter,
-  go home) starts `retreat`, cover starts `ranged_defense`, otherwise `defend`.
+  go home) starts `retreat`, cover starts `ranged_defense`, otherwise `defend`. When the action
+  running is stay_safe's own pick (`shelter`, `go_home`, `flee`, `sleep`, `eat`, `defend`) and the
+  planner still picks it, they leave it alone: a zombie walking up while it dug in at night made the
+  defend reflex stop the dig half done, and the bot died in its own unsealed hole.
 - **Leaving a fight** (`retreatCheck`, every fight tick): it leaves when an escape scores below
   fighting on. `retreat.enabled: false` keeps the old rule (back off to eat at 4 health).
 - **Escape routes** (`escapeFight`, used by `retreat`, `defend` and `ranged_defense`): the

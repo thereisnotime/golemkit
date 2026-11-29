@@ -27,6 +27,7 @@ import { creeperFuseLit, shieldDisabled } from '../../../skills/fight.ts'
 import { creeperWatch } from '../../../skills/creeperPlan.ts'
 import { creeperSettingsOf, litFor } from '../../../skills/creeper.ts'
 import { safetyNow, readSituation, safetyOf, registerAgent, ESCAPES } from '../../../skills/safety.ts'
+import type { SafetyOption } from '../../../skills/safetyPlan.ts'
 import { creeperHow } from '../../../skills/creeperPlan.ts'
 import { stuckIn } from '../../../skills/hazard.ts'
 import { isEscaping } from '../../../skills/escape.ts'
@@ -61,6 +62,9 @@ export interface ReflexOptions {
 }
 
 /** Actions the ranged reflex never interrupts. */
+/** The actions stay_safe runs for a safety planner option. */
+const SAFETY_OPTION_OF: Record<string, SafetyOption> = { shelter: 'shelter', go_home: 'go_home', flee: 'flee', sleep: 'sleep', eat: 'eat', defend: 'fight' }
+
 const RANGED_KEEP = new Set(['creeper', 'ranged_defense', 'retreat', 'bunker', 'pillar', 'climb_out', 'eat', 'water_bucket', 'air', 'defend_player', 'pvp_engage', 'hunt_player'])
 
 export const reflexes = (defaults: ReflexOptions = {}) => {
@@ -200,6 +204,16 @@ export const reflexes = (defaults: ReflexOptions = {}) => {
       // what the safety planner says about the mobs around (cached 250 ms)
       const plan = () => safetyNow(bot, agent)
       const standing = () => plan().option === 'fight'
+      /**
+       * The running action is the safety planner's own pick and it still picks it (with the usual
+       * stick for the option already running): leave it be. Seen in the scenarios: stay_safe was
+       * digging in at night, a zombie came within 4, the defend reflex stopped the dig half done
+       * and the bot died in its own unsealed hole.
+       */
+      const plannerRunning = (cur: string): boolean => {
+        const opt = SAFETY_OPTION_OF[cur]
+        return !!opt && safetyNow(bot, agent, { current: opt }).option === opt
+      }
       /** Start what the plan says about the mobs around; false when it says nothing to do. */
       const follow = (cur: string): boolean => {
         const d = plan()
@@ -287,6 +301,7 @@ export const reflexes = (defaults: ReflexOptions = {}) => {
         if (!mob) return
         const cur = agent.currentAction?.name
         if (cur === 'bunker' || cur === 'shelter' || cur === 'creeper' || PVP_ACTIONS.has(cur ?? '') || cur === 'water_bucket' || cur === 'air' || isEscaping(bot)) return
+        if (plannerRunning(cur ?? '')) return
         if (climbingAway(mob)) return
         if (undergroundEscape()) return
         // a shooter out of reach: the ranged reflex picks shoot back / shield / cover / back off by health and gear
@@ -496,6 +511,7 @@ export const reflexes = (defaults: ReflexOptions = {}) => {
         if ((mob || Date.now() - lastDropAt < 5000) && undergroundEscape()) return
         const climbing = climbingAway(mob)
         const cur = agent.currentAction?.name ?? ''
+        if (mob && bot.health > 0 && plannerRunning(cur)) return
         if (mob && !climbing && bot.health > 0 && !['retreat', 'ranged_defense', 'bunker', 'shelter', 'creeper'].includes(cur) && follow(cur)) return
         // Don't wait for the first hit: a creeper walking up (its blast is the hit) or a mob at arm's
         // length gets fought now. Same defend action as when hurt.
