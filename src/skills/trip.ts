@@ -14,6 +14,7 @@ import {
 } from '../core/index.ts'
 import { takeFoodFromOwnChests, knownContainers, knownAt, pantryChests } from './containers.ts'
 import { getHome, sameDimension } from './navigation.ts'
+import { ensureTool } from './toolkit.ts'
 
 const BAD_FOOD = new Set(['rotten_flesh', 'spider_eye', 'poisonous_potato', 'pufferfish', 'suspicious_stew', 'chorus_fruit'])
 const WEAPON = /(_sword|_axe)$|^(trident|mace)$/
@@ -139,13 +140,19 @@ export async function prepareTrip (ctx: Pick<ActionContext, 'bot' | 'agent' | 's
     if (r.units) notes.push(`took ${Object.entries(r.took).map(([k, v]) => `${v} ${k}`).join(', ')} from my chest`)
     if (r.notes.length) log.debug('trip top-up', { notes: r.notes })
   }
+  // no weapon: make one from what it carries (a wooden sword is 2 planks of any kind and a stick)
+  if (plan.lacks?.includes('weapon') && !tripKit(bot, agent, s).weapon) {
+    const r = await ensureTool(bot, signal, 'sword').catch(e => { checkAborted(signal); return fail((e as Error).message) })
+    if (r.ok && (r.data as { crafted?: boolean } | undefined)?.crafted) notes.push(r.message)
+    else log.debug('trip: no weapon to make', { why: r.message })
+  }
   const held = await holdWeapon(bot)
   if (held) notes.push(`holding ${held}`)
   // again, with what it carries now (the pantry has been looked into)
   plan = planTripPrep({ ...tripKit(bot, agent, s), pantryItems: 0 }, s, spec.kind, spec.waive)
   if (!plan.go) {
     log.info('not leaving on a trip', { purpose: spec.purpose, missing: plan.missing })
-    return fail(`${tripNotReadyText(plan, spec.purpose)}${notes.length ? ` (${notes.join('; ')})` : ''}`, { notReady: true, trip: true, missing: plan.missing })
+    return fail(`${tripNotReadyText(plan, spec.purpose)}${notes.length ? ` (${notes.join('; ')})` : ''}`, { notReady: true, trip: true, missing: plan.missing, lacks: plan.lacks ?? [] })
   }
   const starving = plan.starving ? ` (starving, so going anyway: ${plan.missing.join(', ')})` : ''
   return ok(`ready for ${spec.purpose}${notes.length ? `: ${notes.join('; ')}` : ''}${starving}`, { prep: plan })

@@ -48,9 +48,9 @@ export { MinecraftJavaAdapter, minecraftJava } from '../adapters/minecraft-java/
 export { JournalCapture } from '../adapters/minecraft-java/journal-capture.ts'
 export { z } from 'zod'
 export {
-  TRIP_DEFAULTS, STARVING_BAR, DAYLIGHT_MS, tripSettings, planTripPrep, tripNotReadyText, tripStart, walkHomeMs, turnBackReason,
+  TRIP_DEFAULTS, STARVING_BAR, DAYLIGHT_MS, tripSettings, planTripPrep, tripNotReadyText, tripStart, walkHomeMs, turnBackReason, tripRemedies,
   beginTrip, activeTrip, endTrip, checkTrip, rethrowTurnBack, TripTurnBackError,
-  type TripSettings, type TripKind, type TripKit, type TripPrep, type TripSample, type TripStart, type Trip
+  type TripSettings, type TripKind, type TripKit, type TripPrep, type TripLack, type TripRemedy, type TripSample, type TripStart, type Trip
 } from './trip.ts'
 export {
   NEED_NAMES, IDLE_MODES, SEARCH_DEFAULTS, IDLE_DEFAULTS, SITES_DEFAULTS, needsSettings, idleSettings, sitesSettings,

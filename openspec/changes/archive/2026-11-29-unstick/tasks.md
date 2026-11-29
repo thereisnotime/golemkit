@@ -1,0 +1,8 @@
+- [x] unstickPlan.ts: pitSituation, inBunker, canStepOut, climbStep, openSide, stuck watchdog, tests
+- [x] climb_out through water (swim up, dig into water above, stair next to water), climbOut.* settings
+- [x] bunker: no spot with water at the opening, bunker mark, exit through climbOutNow
+- [x] escapeBox on pitSituation; go_home and goto fail fast when it can't climb out
+- [x] unstick action (climb_out, dig_out, swim_up, walk, report) and the watchdog in reflexes, unstick.* settings
+- [x] fellTree: climb out first, skip trees out of reach and try the next (woodcutting.*), getWood 32 then 64
+- [x] trips: lacks, sword crafted in prepare_trip, tripRemedies in tripRun
+- [x] toggles, live-config and config docs

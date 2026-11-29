@@ -5,15 +5,18 @@ import { defineSkill, defineAction, z, ok, fail, checkAborted, fmtPos, goals, sl
 import { reachBlock, within, placeAt, findItem, isReplaceable, digBlock, DigRefusedError, gotoWithin } from './world.ts'
 import { pickupNearby } from './pickup.ts'
 import { ensureTool, inventoryCounts, planksFor } from './toolkit.ts'
-import { fillerBlock } from './survival.ts'
+import { fillerBlock, escapeBox, ShelteredError } from './survival.ts'
 import { autoUpgrade } from './progression.ts'
 import { scoutWaypoints, compass, type XZ } from './foodPlan.ts'
 import { actionTrip, isTurnBack } from './trip.ts'
 import {
-  nextTreeStep, mergeTreeSpot, markTreeSpotEmpty, recordTreeSearch, treeRetryInMs, spotKey, DEFAULT_TREE_RINGS,
+  nextTreeStep, mergeTreeSpot, noteUnreachableTree, isUnreachableTree, treeReachSettings, type UnreachableTree, markTreeSpotEmpty, recordTreeSearch, treeRetryInMs, spotKey, DEFAULT_TREE_RINGS,
   type TreeSpot, type SearchRecord
 } from './treePlan.ts'
 import { baseAnchored } from '../core/baseAnchored.ts'
+
+/** Storage key of the trees it couldn't reach lately (treePlan.UnreachableTree). */
+const UNREACHABLE_KEY = 'woodcutting.unreachable'
 
 // ring searches remember only a radius around home
 baseAnchored({ keys: ['woodcutting.searches'] })
@@ -133,7 +136,17 @@ export async function fellTree ({ bot, agent, signal, log }: Pick<ActionContext,
   // Trees in areas where the server refuses breaking (spawn protection) are skipped; if a cut
   // gets refused anyway, the area is remembered and the next tree is tried. Trees in (or past) a
   // remembered danger zone (a skeleton or patrol from a recent fight) are skipped too.
+  // in a hole (its bunker, a flooded shaft, a pit): out first, or no tree is ever reachable from there
+  try {
+    const box = await escapeBox({ bot, agent, signal, log } as ActionContext)
+    if (box && !box.ok) return fail(`couldn't get to any tree: ${box.note}`)
+  } catch (e) {
+    if (e instanceof ShelteredError) return fail(`${e.message}, at ${fmtPos(bot.entity.position)}`)
+    throw e
+  }
   const danger = dangerMemory(agent)
+  const reach = treeReachSettings((agent.settings as { woodcutting?: unknown } | undefined)?.woodcutting)
+  const unreachable = (): UnreachableTree[] => agent.storage?.get<UnreachableTree[]>(UNREACHABLE_KEY, []) ?? []
   const from = bot.entity.position.clone()
   let avoided = 0
   const spawn = (bot as { spawnPoint?: { x: number, z: number } }).spawnPoint
@@ -141,13 +154,18 @@ export async function fellTree ({ bot, agent, signal, log }: Pick<ActionContext,
     if (agent.protectedAreas.isProtected(p)) return true
     if (avoidSpawn > 0 && spawn && Math.hypot(p.x - spawn.x, p.z - spawn.z) < avoidSpawn) return true
     if (danger.isInDanger(p) || danger.crosses(from, p)) { avoided++; return true }
+    // a tree it couldn't get to lately: another one first (treePlan.isUnreachableTree)
+    if (isUnreachableTree(unreachable(), p, Date.now(), reach.ttlMs)) { skippedFar++; return true }
     return false
   }
+  let skippedFar = 0
+  let unreached = 0
   let tree = findTree(bot, radius, skip)
   const logsBefore = logsHeld(bot)
   let firstCut = 0
   let logName = ''
-  for (let attempt = 0; tree && attempt < 3; attempt++) {
+  const missed: string[] = []
+  for (let attempt = 0; tree && attempt < reach.tries + 3; attempt++) {
     const base = bot.blockAt(tree.base)
     if (!base) break
     logName = base.name // read before cutting, the block is air afterwards
@@ -159,15 +177,24 @@ export async function fellTree ({ bot, agent, signal, log }: Pick<ActionContext,
       break // first log came off: this tree can be felled
     } catch (e) {
       checkAborted(signal)
-      if (!(e instanceof DigRefusedError)) break
-      agent.markProtected(tree.base)
-      log.debug('tree is in a protected area, trying another', { at: fmtPos(tree.base) })
+      if (e instanceof DigRefusedError) {
+        agent.markProtected(tree.base)
+        log.debug('tree is in a protected area, trying another', { at: fmtPos(tree.base) })
+      } else {
+        // out of reach (up a cliff, across water, from a hole): remember it and try the next one
+        agent.storage?.set(UNREACHABLE_KEY, noteUnreachableTree(unreachable(), tree.base, Date.now(), reach.ttlMs))
+        missed.push(`${tree.wood} at ${fmtPos(tree.base)}`)
+        log.debug('tree out of reach, trying another', { at: fmtPos(tree.base), error: (e as Error).message })
+        if (++unreached >= reach.tries) return fail(`couldn't reach the ${missed.length} nearest trees (${missed.join(', ')})`, { need: 'wood' })
+      }
       tree = findTree(bot, radius, skip)
     }
   }
+  if (!tree && missed.length) return fail(`couldn't reach the ${missed.length === 1 ? 'only tree' : `${missed.length} trees`} within ${radius} blocks (${missed.join(', ')})`, { need: 'wood' })
   if (!tree) {
     const me = bot.entity.position
     const zoneNear = agent.protectedAreas.zones.some(z => Math.hypot(z.x - me.x, z.z - me.z) < radius + 24)
+    if (skippedFar && !avoided) return fail(`every tree within ${radius} blocks is one I couldn't reach in the last ${Math.round(reach.ttlMs / 60_000)} min`, { need: 'wood' })
     if (avoided && !zoneNear) return fail(`no tree within ${radius} blocks outside the danger zones I remember (${danger.active().map(z => z.kind).join(', ')} nearby)`)
     return fail(zoneNear
       ? `no tree I'm allowed to cut within ${radius} blocks (trees near spawn are protected); try further away`
@@ -207,7 +234,10 @@ export async function fellTree ({ bot, agent, signal, log }: Pick<ActionContext,
     climbed = r.climbed
   }
   skipped = tree.logs.filter(p => bot.blockAt(p)?.name === logName).length
-  if (!cut) return fail(`couldn't reach the ${tree.wood} tree at ${fmtPos(tree.base)}`)
+  if (!cut) {
+    agent.storage?.set(UNREACHABLE_KEY, noteUnreachableTree(unreachable(), tree.base, Date.now(), reach.ttlMs))
+    return fail(`couldn't reach the ${tree.wood} tree at ${fmtPos(tree.base)}`)
+  }
   const picked = await collectTreeDrops(bot, signal)
   const logsGot = logsHeld(bot) - logsBefore
 

@@ -304,14 +304,20 @@ const goHome = defineAction({
     if (!sameDimension(bot, home)) return fail(`home is in ${home.dimension}`)
     // already there (inside the walls, a floor up or down): nothing to walk, and no path to fail
     if (atHome(bot.entity.position, home, range)) return ok(`already home (${fmtPos(home)})`)
-    try { await escapeBox(ctx) } catch (e) { if (e instanceof ShelteredError) return fail(`${e.message}, at ${fmtPos(bot.entity.position)}`); throw e }
+    // in a hole it can't walk out of (its bunker, a flooded shaft, a sealed pit): out first, and if
+    // that fails say so now; the pathfinder can't plan out of it either (Pax spent four hours of
+    // 300 s go_home tries in a flooded bunker shaft, 29 Nov 2026)
+    let box: Awaited<ReturnType<typeof escapeBox>> = null
+    try { box = await escapeBox(ctx) } catch (e) { if (e instanceof ShelteredError) return fail(`${e.message}, at ${fmtPos(bot.entity.position)}`); throw e }
+    if (box && !box.ok) return fail(`couldn't get home: ${box.note}, at ${fmtPos(bot.entity.position)}`)
+    const boxNote = box ? `${box.note}; ` : ''
     // home straight above (a shaft or cave under it): climb up to the sky first, the pathfinder won't
     const climb = climbHomeSettings((agent.settings as { goHome?: unknown } | undefined)?.goHome)
-    let climbed = ''
+    let climbed = boxNote
     const climbUp = async (): Promise<boolean> => {
       if (!agent.canDig || !climbForHome(bot.entity.position, home, climb)) return false
       const r = await climbOutNow(ctx, climb.max).catch((e: Error) => { checkAborted(signal); return fail(e.message) })
-      climbed = r.ok ? `climbed up from under home first (${r.message}); ` : `tried to climb up from under home: ${r.message}; `
+      climbed = boxNote + (r.ok ? `climbed up from under home first (${r.message}); ` : `tried to climb up from under home: ${r.message}; `)
       agent.log.info(`go_home: home is ${Math.round(home.y - bot.entity.position.y)} blocks above, ${climbed}`)
       return r.ok
     }
@@ -335,7 +341,7 @@ const goHome = defineAction({
       checkAborted(signal)
       if (atHome(bot.entity.position, home, range)) return ok(`home at ${fmtPos(home)}`)
       // the walk got it under home (through a cave): climb now, then one more try
-      if (!climbed && await climbUp()) {
+      if (climbed === boxNote && await climbUp()) {
         try { arrived = await gotoWithin(bot, new goals.GoalNear(home.x, home.y, home.z, range), signal, 60000) } catch { checkAborted(signal) }
         if (atHome(bot.entity.position, home, range + 1)) return ok(`${climbed}home at ${fmtPos(home)}`)
       }

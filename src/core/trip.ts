@@ -86,6 +86,9 @@ export interface TripKit {
   bar: number
 }
 
+/** What a trip can be short of. */
+export type TripLack = 'weapon' | 'food' | 'health'
+
 export interface TripPrep {
   /** Leave now. */
   go: boolean
@@ -95,6 +98,8 @@ export interface TripPrep {
   equipWeapon: boolean
   /** What is missing, short ("no weapon", "food 1 of 4 items", "health 8/20 (needs 12)"). */
   missing: string[]
+  /** The same as kinds, for the remedies (tripRemedies). */
+  lacks?: TripLack[]
   /** Starving and the trip is for food: it goes whatever is missing, and the food rule of the budget is off (home has nothing either). */
   starving?: boolean
 }
@@ -116,25 +121,46 @@ export function planTripPrep (kit: TripKit, s: TripSettings, kind: TripKind, wai
   const topUp = Math.max(0, Math.min(s.food - kit.foodItems, kit.pantryItems))
   const after = kit.foodItems + topUp
   const missing: string[] = []
-  if (s.needWeapon && !kit.weapon && !waive.includes('weapon')) missing.push('no weapon')
+  const lacks: TripLack[] = []
+  if (s.needWeapon && !kit.weapon && !waive.includes('weapon')) { missing.push('no weapon'); lacks.push('weapon') }
   // a food trip is how it gets food: it can't take along what it hasn't got (the pantry top-up still runs).
   // Well fed with nothing to take along (no pantry, a bot starting from nothing): the bar is the
   // food it brings, and the budget turns it back at half of it. Seen in the survival bench: a
   // full bar and no food items kept it from ever fetching wood, so it never got tools or food.
   const fedEnough = kit.bar >= FED_ENOUGH_BAR && kit.pantryItems === 0
-  if (after < s.minFood && kind !== 'food' && !fedEnough && !waive.includes('food')) missing.push(after ? `food ${after} of ${s.minFood} items` : 'no food to take along')
+  if (after < s.minFood && kind !== 'food' && !fedEnough && !waive.includes('food')) { missing.push(after ? `food ${after} of ${s.minFood} items` : 'no food to take along'); lacks.push('food') }
   // under 18 food health doesn't regenerate: waiting at home for 12 health never ends, so a food trip
   // goes from foodMinHealth (Pax sat at 6 health and 12 food refusing every food trip, 28 Nov 2026)
   const needHealth = kind === 'food' && kit.bar < 18 ? Math.min(s.minHealth, s.foodMinHealth) : s.minHealth
-  if (kit.health < needHealth && !waive.includes('health')) missing.push(`health ${Math.round(kit.health)}/20 (needs ${needHealth})`)
+  if (kit.health < needHealth && !waive.includes('health')) { missing.push(`health ${Math.round(kit.health)}/20 (needs ${needHealth})`); lacks.push('health') }
   const starving = kind === 'food' && kit.bar <= STARVING_BAR
   return {
     go: missing.length === 0 || starving,
     topUp,
     equipWeapon: kit.weapon,
     missing,
+    ...(lacks.length ? { lacks } : {}),
     ...(starving ? { starving: true } : {})
   }
+}
+
+/** A way to make a refused trip ready: make a weapon from what it carries, get the materials for one, get food. */
+export type TripRemedy = 'make_weapon' | 'materials_for_weapon' | 'get_food'
+
+/**
+ * What to work on when a trip is refused, instead of asking again every half hour with the same
+ * kit: no weapon -> make one when it carries the materials, else get the materials (wood); no
+ * food -> get food when it can (a food behaviour, an action that finds some). Health has no
+ * remedy here (eating is the food reflex's, resting is the time's). Pure.
+ */
+export function tripRemedies (lacks: readonly TripLack[], can: { makeWeapon: boolean, getMaterials: boolean, getFood: boolean }): TripRemedy[] {
+  const out: TripRemedy[] = []
+  if (lacks.includes('weapon')) {
+    if (can.makeWeapon) out.push('make_weapon')
+    else if (can.getMaterials) out.push('materials_for_weapon')
+  }
+  if (lacks.includes('food') && can.getFood) out.push('get_food')
+  return out
 }
 
 /** "not ready for a trip: no weapon, food 1 of 4 items". */

@@ -65,7 +65,10 @@ const gotoAction = defineAction({
       return `couldn't climb out (${last})`
     }
     // sealed in a shallow pit (an interrupted bunker): out through the lid first
-    try { await escapeBox(ctx) } catch (e) { if (e instanceof ShelteredError) return fail(`${e.message}, at ${fmtPos(bot.entity.position)}`); throw e }
+    // (a flooded shaft or a pit with walls at the head too: the pathfinder can't swim up a 1x1 shaft or dig next to water)
+    let box: Awaited<ReturnType<typeof escapeBox>> = null
+    try { box = await escapeBox(ctx) } catch (e) { if (e instanceof ShelteredError) return fail(`${e.message}, at ${fmtPos(bot.entity.position)}`); throw e }
+    if (box && !box.ok) return fail(`${box.note}, at ${fmtPos(bot.entity.position)}`)
     const sy = surfaceY(bot, bot.entity.position.x, bot.entity.position.z)
     if (total > 24 && roofed(bot, 32) && sy !== null && sy - bot.entity.position.y > 8) {
       const err = await climb('starting underground')

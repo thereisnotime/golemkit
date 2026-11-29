@@ -438,7 +438,12 @@ async function getWood (ctx: Ctx, logs: number): Promise<ActionResult> {
   const want = Math.max(2, logs * 4)
   const chest = await takeWoodFromOwnChests(ctx, want).catch(e => { checkAborted(ctx.signal); return { took: {}, units: 0, notes: [(e as Error).message] } })
   if (chest.units >= want) return ok(`took ${fmtTally(chest.took)} from my chest`)
-  const r = await fellTree(ctx, { radius: 32, replant: true, makeAxe: true })
+  // any reachable tree: 32 blocks, then 64 (trees it couldn't reach are skipped for a while, fellTree)
+  let r = await fellTree(ctx, { radius: 32, replant: true, makeAxe: true })
+  if (!r.ok && !/protected|digging is disabled|sheltered|couldn't get to any tree/.test(r.message)) {
+    const wider = await fellTree(ctx, { radius: 64, replant: true, makeAxe: true })
+    r = wider.ok ? wider : fail(`${r.message}; within 64: ${wider.message}`, wider.data)
+  }
   const fromChest = chest.units ? `took ${fmtTally(chest.took)} from my chest, ` : ''
   if (r.ok) return ok(`${fromChest}${r.message}`)
   if (chest.units) return ok(`${fromChest}but ${r.message}`)

@@ -15,8 +15,9 @@
 // a lit fuse in blast range is run from (or blocked with a shield), and one walking up is hit
 // (defend) or baited (the creeper action), whatever else runs. Stuck in powder snow, fire or a
 // cobweb for over a second, it steps out (leave_hazard), whatever runs.
-import { defineBrain, PRIORITY, nearestHostile, isHostile, FLYING, needsSurvival } from '../../../core/index.ts'
-import { bestFood, isClimbingOut, keepClimbing } from '../../../skills/survival.ts'
+import { defineBrain, PRIORITY, nearestHostile, isHostile, FLYING, needsSurvival, fmtPos } from '../../../core/index.ts'
+import { bestFood, isClimbingOut, keepClimbing, pitHere, surroundingsText, confinedHere } from '../../../skills/survival.ts'
+import { newStuckWatch, noteStuckResult, noteStuckSample, unstickDue, afterUnstick, unstickSettings } from '../../../skills/unstickPlan.ts'
 import { isRangedMob } from '../../../skills/weapons.ts'
 import { threats, leftMobs } from '../../../skills/combat.ts'
 import { stillLeft } from '../../../skills/tactics.ts'
@@ -470,6 +471,48 @@ export const reflexes = (defaults: ReflexOptions = {}) => {
       }
       const hazardTimer = setInterval(() => { try { hazardCheck() } catch {} }, 500)
 
+      // ---- stuck watchdog (unstickPlan.ts, settings.unstick): in one spot for unstick.minutes while
+      // actions keep failing, climb out, dig out, swim up, walk a bit, then tell the owner ----
+      let stuck = newStuckWatch()
+      let unstickBusy = false
+      const UNSTICK_IGNORE = new Set(['unstick', 'status', 'inventory', 'look', 'say'])
+      let lastFail = ''
+      const offEnd = typeof agent.on === 'function'
+        ? agent.on('actionEnd', (info, result) => {
+          if (UNSTICK_IGNORE.has(info.name)) return
+          stuck = noteStuckResult(stuck, !!result.ok)
+          if (!result.ok) lastFail = `${info.name}: ${result.message}`
+        })
+        : () => {}
+      const stuckCheck = () => {
+        if (!bot.entity || !needsSurvival(bot) || !agent.getAction('unstick')) return
+        const s = unstickSettings(agent.settings.unstick)
+        const now = Date.now()
+        stuck = noteStuckSample(stuck, bot.entity.position, now, s)
+        const cur = agent.currentAction?.name ?? ''
+        const pit = pitHere(bot, agent)
+        const wet = headInWater(bot) || bot.blockAt(bot.entity.position.floored())?.name === 'water'
+        const confined = confinedHere(bot, agent)
+        const step = unstickDue(stuck, now, s, {
+          sheltering: pit?.act === 'stay' || cur === 'bunker',
+          inWater: wet,
+          confined,
+          busy: unstickBusy || bot.isSleeping || bot.health <= 0 || cur === 'sleep' || cur === 'air'
+        })
+        if (!step) return
+        const mins = Math.round((now - stuck.since) / 60_000)
+        const around = surroundingsText(bot)
+        agent.log.info(`stuck: within ${s.radius} blocks of ${fmtPos(stuck.anchor!)} for ${mins} min, ${stuck.failures} failed actions (${stuck.successes} ok)${pit && pit.act !== 'none' ? `, ${pit.why}` : ''}${wet ? ', in water' : ''}; trying ${step}; around the feet ${around}`)
+        const why = `${mins} min in one spot${pit && pit.act !== 'none' ? `, ${pit.why}` : ''}${lastFail ? `; last failure: ${lastFail.slice(0, 160)}` : ''}`
+        unstickBusy = true
+        stuck = afterUnstick(stuck, step, now, s, wet, confined)
+        void agent.act('unstick', { step, why }, { caller, priority: PRIORITY.reflex })
+          .then(r => agent.log.info(`unstick ${step}: ${r.ok ? 'ok' : 'failed'}: ${r.message}`))
+          .catch(e => agent.log.info(`unstick ${step} threw: ${(e as Error).message}`))
+          .finally(() => { unstickBusy = false })
+      }
+      const stuckTimer = setInterval(() => { try { stuckCheck() } catch (e) { agent.log.debug(`stuck check failed: ${(e as Error).message}`) } }, 5000)
+
       // one tick: a throw here must never take the bot down (it did once, on a strange item)
       const reflexTick = (): void => {
         if (!needsSurvival(bot)) return // creative/spectator: no hunger, no danger
@@ -531,6 +574,8 @@ export const reflexes = (defaults: ReflexOptions = {}) => {
         clearInterval(airTimer)
         clearInterval(creeperTimer)
         clearInterval(hazardTimer)
+        clearInterval(stuckTimer)
+        offEnd()
         unalarm()
       }
     }

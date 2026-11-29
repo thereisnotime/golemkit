@@ -150,3 +150,32 @@ export function woodToTake (contents: Record<string, number>, want: number): Rec
   }
   return out
 }
+
+/** A tree it couldn't get to, remembered for a while so the next try picks another one. */
+export interface UnreachableTree { x: number, y: number, z: number, at: number }
+
+/** How long a tree it couldn't reach is skipped, by default. */
+export const UNREACHABLE_TREE_MS = 20 * 60_000
+
+/**
+ * Notes a tree it couldn't reach (keeps the last 32, drops old ones). Pax asked for "the spruce
+ * tree at 522 108 152" from the bottom of a shaft six times in a row while other trees stood
+ * around (29 Nov 2026). Pure.
+ */
+export function noteUnreachableTree (list: readonly UnreachableTree[], base: { x: number, y: number, z: number }, now: number, ttl = UNREACHABLE_TREE_MS): UnreachableTree[] {
+  const kept = list.filter(t => now - t.at < ttl && !(t.x === base.x && t.y === base.y && t.z === base.z))
+  return [...kept, { x: base.x, y: base.y, z: base.z, at: now }].slice(-32)
+}
+
+/** Whether a log belongs to (is within 4 blocks across of the base of) a tree it couldn't reach lately. Pure. */
+export function isUnreachableTree (list: readonly UnreachableTree[], p: { x: number, y: number, z: number }, now: number, ttl = UNREACHABLE_TREE_MS): boolean {
+  return list.some(t => now - t.at < ttl && Math.abs(p.x - t.x) <= 4 && Math.abs(p.z - t.z) <= 4 && p.y >= t.y - 1 && p.y <= t.y + 32)
+}
+
+/** settings.woodcutting: treeTries (trees tried per felling, default 4), unreachableMinutes (default 20). Pure. */
+export function treeReachSettings (raw: unknown): { tries: number, ttlMs: number } {
+  const r = (raw ?? {}) as { treeTries?: unknown, unreachableMinutes?: unknown }
+  const tries = typeof r.treeTries === 'number' && r.treeTries >= 1 && r.treeTries <= 16 ? Math.round(r.treeTries) : 4
+  const mins = typeof r.unreachableMinutes === 'number' && r.unreachableMinutes >= 0 && r.unreachableMinutes <= 1440 ? r.unreachableMinutes : 20
+  return { tries, ttlMs: mins * 60_000 }
+}

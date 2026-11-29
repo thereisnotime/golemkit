@@ -42,6 +42,16 @@ can't change their own.
 | `reflexes.airLoopRuns` | 0–20 | air runs in the same spot that count as a loop; then it digs out to the sky instead of breathing in the pocket again (default 3, 0 = never) |
 | `reflexes.airLoopMinutes` | 0.5–30 | window for `airLoopRuns`, minutes (default 3) |
 | `reflexes.airLoopRadius` | 1–64 | blocks within which air runs count as the same spot (default 8) |
+| `unstick.enabled` | on/off | stuck watchdog: in one spot for `unstick.minutes` while actions keep failing, it climbs out to the sky, digs out sideways in the most open direction, swims up, walks a few blocks, then whispers an owner; logs the blocks around its feet when it starts (default on) |
+| `unstick.minutes` | 1–240 | minutes within `unstick.radius` before it counts as stuck (default 10) |
+| `unstick.radius` | 1–32 | blocks it may move and still be in the same spot (default 3) |
+| `unstick.failures` | 0–100 | failed actions in that time needed, and more failures than successes (default 3) |
+| `unstick.stepSeconds` | 5–3600 | seconds between two steps of the ladder (default 30) |
+| `unstick.reportMinutes` | 1–1440 | tell an owner at most this often (default 60) |
+| `climbOut.intoWater` | on/off | climb_out digs into water above (a flooded bunker lid) and swims up when no stair sideways is possible (default on; never into lava) |
+| `climbOut.intoWaterAir` | 0–20 | air of 20 needed before digging into water above (default 15) |
+| `woodcutting.treeTries` | 1–16 | trees tried per felling when the nearest ones are out of reach (default 4) |
+| `woodcutting.unreachableMinutes` | 0–1440 | skip a tree it couldn't reach for this long (default 20, 0 = never skip) |
 | `combat.adaptiveWeapon` | on/off | best weapon per target (damage × speed, enchantments, one-hit finishers, axe vs shields; default on) |
 | `combat.ranged` | on/off | bow/crossbow for flyers and targets out of reach, if it has arrows (default on) |
 | `combat.shield` | on/off | raise a shield against ranged mobs between swings (default on) |
