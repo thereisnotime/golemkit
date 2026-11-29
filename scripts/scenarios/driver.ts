@@ -132,6 +132,8 @@ export class McScenarioDriver implements ScenarioDriver<McSetup, McGoal> {
       void agent.act(t.action, t.params, { caller: { kind: 'player', name: OWNER_NAME }, priority: PRIORITY.player, player: OWNER_NAME })
         .then(r => {
           log(`  task ${t.action} #${issued}: ${r.ok ? 'ok' : 'failed'}: ${r.message.slice(0, 160)}`)
+          // refused because a reflex holds the body (getting air, a fight) or the bot is reconnecting: not a try, ask again shortly
+          if (!r.ok && /^(busy|not connected)\b/.test(r.message)) issued--
           if (!stopped) setTimeout(giveTask, 3000)
         })
         .catch(e => log(`  task ${t.action}: ${(e as Error).message}`))

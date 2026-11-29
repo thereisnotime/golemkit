@@ -86,7 +86,7 @@ A generator (`scripts/scenarios/generators/<category>.ts`) turns a seed into a `
   a rerun of the same seed starts clean), the bot's start, kit, armour, health, food, respawn
   point and home, the time of day, mobs to summon once it is in (tagged, persistent, helmeted
   where the sun would burn them), the task (an action given as an owner would, with player
-  priority, given again up to 3 times while the goal is open) and an optional no-dig zone;
+  priority, given again up to 3 times while the goal is open; a "busy" refusal while a reflex holds the body, or "not connected" while it reconnects, is not counted) and an optional no-dig zone;
 - `goal`: `reach` (a point within a radius), `items` (every group of alternatives held),
   `food` (at least), `tagGone` (the scenario's mobs dead), `bed` (held or placed near home),
   `all`/`any`, or `never`;
