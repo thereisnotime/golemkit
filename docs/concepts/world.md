@@ -217,8 +217,8 @@ flowchart TB
   bodyguard's player is in the line); otherwise it hits once and steps back. A lit fuse within 5
   blocks sends it 7 blocks away until the fizzle (`creeperMove` in `tactics.ts`).
 - **Outnumbered** (3+ melee mobs within 6, health under half): it leaves by an escape route, see
-  the [safety planner](#safety-planner). With `retreat.enabled` off: pillar 2 blocks and fight from
-  the top; without blocks, go home if it is within 48 blocks, else back off.
+  the [safety planner](#safety-planner), also with `retreat.enabled` off or its escapes used up.
+  Backing off to eat, or out of an archer's line of fire, is `flee`.
 - **Sustain**: in a lull (nothing within 4 blocks) it eats when hunger blocks regeneration
   (food < 18), or a golden apple when health ≤ 10. With `combat.disengageToHeal` (default on)
   it leaves a fight when the [safety planner](#safety-planner) scores an escape below fighting on.
@@ -296,11 +296,14 @@ Where it is used:
   go home) starts `retreat`, cover starts `ranged_defense`, otherwise `defend`.
 - **Leaving a fight** (`retreatCheck`, every fight tick): it leaves when an escape scores below
   fighting on. `retreat.enabled: false` keeps the old rule (back off to eat at 4 health).
-- **Escape routes** (`escapeFight`, used by `retreat`, `defend` and `ranged_defense`): the routes
-  are tried in the planner's order: `home` (then shuts doors, `closeDoors`), `bunker`, `enclose`,
-  `pillar` (`pillarHeight` 2, fights from the top) and `sprint` (steered by hand around drops and
-  water until `sprintDistance`, 24, off). With a melee mob within 3 blocks the pillar, bunker and
-  enclose routes sprint a few blocks off first, or the hits knock the bot off its spot.
+- **Escape routes** (`escapeFight`, used by `retreat`, `defend` and `ranged_defense`): the
+  planner's escapes in its order, each run by the action that does it: `home` is `go_home` (then
+  shuts doors, `closeDoors`), `shelter` is the `shelter` action with the planner's method (dig in,
+  wall in, or a `pillarHeight` 2 pillar it fights from until healed), `flee` is the `flee` action
+  (`sprintDistance`, 24). `flee` sprints away from melee mobs steered by hand around drops and
+  water (`sprintAway`, the one hand-steered executor; shooters and flyers get the pathfinder's
+  back-off), and `shelter` sprints a few blocks off a melee mob within 3 blocks before it builds or
+  digs, or the hits knock the bot off its spot. `retreat` runs `flee` when no route worked.
 - **Before a fight** `defend` goes home first when the planner would rather walk home than fight
   here, and eats first (and in a lull inside a fight) when eating then fighting is cheaper
   (`combat.eatBeforeFight`).

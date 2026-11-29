@@ -7,15 +7,16 @@ import type { Agent, ActionContext } from '../core/index.ts'
 import { defineAction, ok, fail, z, fmtPos, goals, goto, sleep, checkAborted } from '../core/index.ts'
 import { safetyPlan, safetySettings, exitPoint, toDawnS, type SafetySituation, type SafetyDecision, type SafetyOption, type SafetySettings } from './safetyPlan.ts'
 import { homeThroughThreats } from './retreatPlan.ts'
-import { threatsAround, defenceOf, difficultyOf, bestCarriedWeapon } from './retreat.ts'
+import { threatsAround, defenceOf, difficultyOf, bestCarriedWeapon, retreatOf } from './retreat.ts'
+import { recoverStep } from './retreatPlan.ts'
 import { fillerBlock, bestFood, roofAbove, shelteredHere } from './survival.ts'
 import { getHome, homeOffset, sameDimension, findStandable, dryLandOffsets } from './navigation.ts'
-import { creeperFuseLit } from './fight.ts'
+import { creeperFuseLit, fightTarget, eatNow, fightFood, eyeReach } from './fight.ts'
 import { creeperSettingsOf, nearBase, litFor } from './creeper.ts'
 import { escorting } from './bodyguard.ts'
 import { pillarRefusalHere } from './hazard.ts'
 import { placeAt } from './world.ts'
-import { runInline } from './escape.ts'
+import { runInline, sprintAway } from './escape.ts'
 import { hasRanged, weaponFlags } from './weapons.ts'
 
 export function safetyOf (agent: Agent): SafetySettings {
@@ -205,6 +206,31 @@ async function enclose (ctx: ActionContext): Promise<{ ok: boolean, note: string
   return left === 0 ? { ok: true, note: `walled in with ${placed} blocks` } : { ok: false, note: `walled in ${placed} of ${cells.length}, ${left} open` }
 }
 
+/** A melee mob within 3 blocks: sprint off a few blocks first, or its hits knock the bot off its spot while it builds or digs. */
+async function breakContact (bot: Bot, signal: AbortSignal): Promise<void> {
+  if (!threatsAround(bot, 4).some(t => !t.ranged && !t.flying && t.dist <= 3)) return
+  await sprintAway(bot, signal, 7, 2500)
+  const settle = Date.now() + 400
+  while (!bot.entity.onGround && Date.now() < settle) await sleep(50, signal)
+}
+
+/** On the pillar: hit what comes into reach (no strafing, no chasing), eat, until healed with no melee mob about, or `maxMs`. */
+async function holdPillar (ctx: ActionContext, maxMs: number): Promise<void> {
+  const { bot, agent, signal } = ctx
+  const s = retreatOf(agent)
+  const flags = { ...weaponFlags(agent), strafe: false, maxChase: 0.5 }
+  const start = Date.now()
+  while (Date.now() - start < maxMs) {
+    checkAborted(signal)
+    const near = threatsAround(bot, 6).map(t => bot.entities[t.id]).find(e => !!e && eyeReach(bot, e) <= 3)
+    const step = recoverStep({ health: bot.health, food: bot.food, hasFood: !!fightFood(bot), mobInReach: false, elapsedMs: Date.now() - start, settings: s })
+    if ((step === 'healed' || step === 'give_up') && !threatsAround(bot, 24).some(t => !t.ranged)) return
+    if (near) await fightTarget(bot, near, signal, { maxMs: 1500, flags, tactical: false })
+    else if (step === 'eat') await eatNow(bot, signal)
+    else await sleep(250, signal)
+  }
+}
+
 /** Walk somewhere first (out of protection, onto land). goto hands over to the local movement planner (localMove.ts) when the pathfinder fails or stalls. */
 async function walkTo (ctx: ActionContext, x: number, y: number | null, z: number): Promise<boolean> {
   try {
@@ -217,7 +243,8 @@ export const shelterAction = defineAction({
   name: 'shelter',
   capabilities: ['move'],
   description: 'Close itself in until morning (or until the mobs leave) by whatever works where it is: walk out of a protected area and off ice or water first, ' +
-    'then dig down and seal the hole, or wall itself in with carried blocks, or pillar up out of melee reach. Used by stay_safe.',
+    'sprint a few blocks off a mob in reach, then dig down and seal the hole, or wall itself in with carried blocks, or pillar up out of melee reach and fight from the top. ' +
+    'Used by stay_safe and the escape routes.',
   params: z.object({
     method: z.enum(['auto', 'dig', 'enclose', 'pillar']).default('auto').describe('how; auto lets the safety planner pick'),
     untilDay: z.boolean().default(true).describe('stay until morning instead of until the mobs leave'),
@@ -248,16 +275,17 @@ export const shelterAction = defineAction({
       }
     }
     log.info(`shelter: ${method}${notes.length ? ` (${notes.join(', ')})` : ''}`)
+    await breakContact(bot, ctx.signal)
     const pre = notes.length ? `${notes.join(', ')}; ` : ''
     if (method === 'dig') {
       const r = await runInline(ctx, 'bunker', { untilDay: p.untilDay, maxMinutes: p.maxMinutes })
       return r?.ok ? ok(pre + r.message) : fail(pre + (r?.message ?? 'no bunker action'))
     }
     if (method === 'pillar') {
-      const r = await runInline(ctx, 'pillar', { height: 2 })
+      const r = await runInline(ctx, 'pillar', { height: retreatOf(agent).pillarHeight })
       if (!r?.ok) return fail(pre + (r?.message ?? 'no pillar action'))
-      await waitItOut(bot, ctx.signal, false, Math.min(p.maxMinutes, 2))
-      return ok(`${pre}${r.message}, waited up there`)
+      await holdPillar(ctx, Math.min(p.maxMinutes, 2) * 60_000)
+      return ok(`${pre}${r.message}, held it at ${Math.ceil(bot.health)} health`)
     }
     const e = await enclose(ctx)
     if (!e.ok) return fail(pre + e.note)

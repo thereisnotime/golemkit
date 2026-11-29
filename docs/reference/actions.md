@@ -319,7 +319,7 @@ Get away from the hostile mobs around by the escape the safety planner rates bes
 
 ### `shelter`
 
-Close itself in until morning (or until the mobs leave) by whatever works where it is: walk out of a protected area and off ice or water first, then dig down and seal the hole, or wall itself in with carried blocks, or pillar up out of melee reach. Used by stay_safe.
+Close itself in until morning (or until the mobs leave) by whatever works where it is: walk out of a protected area and off ice or water first, sprint a few blocks off a mob in reach, then dig down and seal the hole, or wall itself in with carried blocks, or pillar up out of melee reach and fight from the top. Used by stay_safe and the escape routes.
 
 *long-running*
 
@@ -1128,11 +1128,11 @@ Walk to a place remembered with remember_place.
 
 ### `flee`
 
-Run away from the nearest hostile mob until it is a safe distance away.
+Run away from the nearest hostile mob until it is a safe distance away (sprinting, steered around drops and water, from melee mobs).
 
 | param | type | required | default | description |
 |---|---|---|---|---|
-| `distance` | number (4..32) |  | `16` | how far to get from the mob |
+| `distance` | number (4..48) |  | `16` | how far to get from the mob |
 | `entityId` | integer (-9007199254740991..9007199254740991) |  |  | run from this mob instead of the nearest hostile one |
 
 ### `prepare_trip`

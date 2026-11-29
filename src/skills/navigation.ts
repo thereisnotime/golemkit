@@ -4,8 +4,10 @@ import type { Bot } from 'mineflayer'
 import type { Agent } from '../core/index.ts'
 import {
   defineSkill, defineAction, z, noParams, ok, fail, goals, fmtPos, nearestHostile,
-  checkAborted, swimUp, travel, oxygen, dangerMemory, DEATH_ZONE_KIND
+  checkAborted, swimUp, travel, oxygen, dangerMemory, DEATH_ZONE_KIND, FLYING
 } from '../core/index.ts'
+import { sprintAway } from './escape.ts'
+import { isRangedMob } from './weapons.ts'
 import { gotoWithin as walkWithin, GotoTimeoutError } from './world.ts'
 import { prepareTripAction } from './trip.ts'
 import { assertNotSheltered, ShelteredError } from './survival.ts'
@@ -394,15 +396,20 @@ const gotoPlace = defineAction({
 
 const flee = defineAction({
   name: 'flee',
-  description: 'Run away from the nearest hostile mob until it is a safe distance away.',
+  description: 'Run away from the nearest hostile mob until it is a safe distance away (sprinting, steered around drops and water, from melee mobs).',
   params: z.object({
-    distance: z.number().min(4).max(32).default(16).describe('how far to get from the mob'),
+    distance: z.number().min(4).max(48).default(16).describe('how far to get from the mob'),
     entityId: z.number().int().optional().describe('run from this mob instead of the nearest hostile one')
   }),
   async run ({ bot, signal }, { distance, entityId }) {
     const picked = entityId !== undefined ? bot.entities[entityId] : undefined
     const mob = picked && picked.type !== 'player' ? picked : nearestHostile(bot, bot.entity.position, distance)
     if (!mob) return ok('nothing to flee from')
+    // melee mobs: the pathfinder's back-off re-plans under every hit and two zombies kept up with it, so sprint by hand
+    if (!isRangedMob(mob.name) && !FLYING.has(mob.name ?? '')) {
+      const d = await sprintAway(bot, signal, distance, 15_000)
+      return d >= Math.min(12, distance) ? ok(`got away from ${mob.name} (${d === Infinity ? 'none left near' : `${Math.round(d)} blocks`})`) : fail(`couldn't get away from ${mob.name} (${Math.round(d)} blocks)`)
+    }
     const away = new goals.GoalInvert(new goals.GoalFollow(mob, distance))
     const done = await gotoWithin(bot, away, signal, 15000).catch(() => false)
     return done ? ok(`got away from ${mob.name}`) : fail(`couldn't get away from ${mob.name}`)

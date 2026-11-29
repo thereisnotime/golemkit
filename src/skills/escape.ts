@@ -1,14 +1,12 @@
 // Runs the escape routes the safety planner ranks (safetyPlan.ts: go home, shelter by digging,
-// walling in or a pillar, run) and the recovery after them: go home (and shut the door), pillar up
-// and hit down, bunker, wall in, sprint away; then eat and wait to heal (recoverStep), and tell
-// defend whether to come back. Each route is one executor in ROUTE_RUNNERS.
+// walling in or a pillar, run) through the actions that do them (go_home and shut the door,
+// shelter, flee), then eats and waits to heal (recoverStep) and tells defend whether to come back.
+// sprintAway is the one hand-steered executor: flee and shelter's break-contact use it.
 import type { Bot } from 'mineflayer'
-import type { Entity } from 'prismarine-entity'
 import type { ActionContext } from '../core/index.ts'
 import { fmtPos, sleep, checkAborted } from '../core/index.ts'
-import { fightTarget, eatNow, fightFood, eyeReach, safeStep, clearMoves } from './fight.ts'
+import { eatNow, fightFood, safeStep, clearMoves } from './fight.ts'
 import { bestFood } from './survival.ts'
-import { weaponFlags } from './weapons.ts'
 import { threatsAround, noteRetreat } from './retreat.ts'
 import { recoverStep, type RetreatSettings } from './retreatPlan.ts'
 import { safetyNow, ESCAPES } from './safety.ts'
@@ -22,19 +20,21 @@ export async function runInline (ctx: ActionContext, name: string, params: Recor
   return typeof r === 'string' ? { ok: true, message: r } : r
 }
 
-export type RouteId = 'home' | 'pillar' | 'bunker' | 'enclose' | 'sprint'
+export type RouteId = 'home' | 'shelter' | 'flee'
+export interface Route { id: RouteId, /** shelter: dig, enclose or pillar (the planner's pick). */ method?: string }
+const routeName = (r: Route) => r.method ? `${r.id} (${r.method})` : r.id
 
 /**
  * The escape routes in the order the safety planner scores them (go home, shelter by digging,
  * walling in or a pillar, run), best first. Fighting on, holding, eating and sleeping are left
  * out: this is about leaving.
  */
-export function escapeRoutes (ctx: ActionContext): { usable: RouteId[], skipped: string } {
+export function escapeRoutes (ctx: ActionContext): { usable: Route[], skipped: string } {
   const d = safetyNow(ctx.bot, ctx.agent, { allow: { fight: false, hold: false, eat: false, sleep: false, cover: false, creeper: false } })
-  const usable: RouteId[] = []
+  const usable: Route[] = []
   for (const x of d.scores) {
-    const id: RouteId | null = x.option === 'go_home' ? 'home' : x.option === 'flee' ? 'sprint' : x.option === 'shelter' ? (x.params.method === 'dig' ? 'bunker' : x.params.method as RouteId) : null
-    if (id && !usable.includes(id)) usable.push(id)
+    const r: Route | null = x.option === 'go_home' ? { id: 'home' } : x.option === 'flee' ? { id: 'flee' } : x.option === 'shelter' ? { id: 'shelter', method: String(x.params.method ?? 'auto') } : null
+    if (r && !usable.some(u => u.id === r.id)) usable.push(r)
   }
   return { usable, skipped: d.refused.filter(r => ESCAPES.has(r.option)).map(r => `${r.option}: ${r.why}`).join('; ') }
 }
@@ -42,7 +42,8 @@ export function escapeRoutes (ctx: ActionContext): { usable: RouteId[], skipped:
 /**
  * Sprints straight away from the melee mobs around (their centre), steering up to 90 degrees off
  * that line around drops, water and walls (fight.safeStep), jumping when stuck. Seen live: the
- * pathfinder's back-off (GoalInvert) re-planned under every hit and two zombies kept up with it.
+ * pathfinder's back-off (GoalInvert) re-planned under every hit and two zombies kept up with it,
+ * so `flee` runs this for melee mobs, and `shelter` uses it to break contact before it builds.
  * Stops when the nearest melee mob is `distance` blocks off or after `ms`. Returns that distance.
  */
 export async function sprintAway (bot: Bot, signal: AbortSignal, distance: number, ms: number): Promise<number> {
@@ -76,14 +77,6 @@ export async function sprintAway (bot: Bot, signal: AbortSignal, distance: numbe
   return nearest()
 }
 
-/** A melee mob within 3 blocks: sprint off a few blocks before pillaring or digging, or its hits knock the bot off its spot. */
-async function breakContact (bot: Bot, signal: AbortSignal): Promise<void> {
-  if (!threatsAround(bot, 4).some(t => !t.ranged && !t.flying && t.dist <= 3)) return
-  await sprintAway(bot, signal, 7, 2500)
-  const settle = Date.now() + 400
-  while (!bot.entity.onGround && Date.now() < settle) await sleep(50, signal)
-}
-
 const mobInReach = (bot: Bot) => threatsAround(bot, 5).some(t => !t.ranged && t.dist <= 3.5)
 
 /** Shuts open wooden doors within 4 blocks that the bot isn't standing in (mobs then stay out). */
@@ -101,53 +94,26 @@ export async function closeDoors (bot: Bot): Promise<number> {
   return n
 }
 
-export interface RouteResult { ok: boolean, where: string, /** Where the fight is now anchored (home after going home). */ anchorHere?: boolean, /** The route held the bot until healthy itself (pillar). */ recovered?: boolean }
+export interface RouteResult { ok: boolean, where: string, /** Where the fight is now anchored (home after going home). */ anchorHere?: boolean, /** The route held the bot until healthy itself (a pillar). */ recovered?: boolean }
 
-type Runner = (ctx: ActionContext, s: RetreatSettings) => Promise<RouteResult>
+const failed = (e: unknown) => ({ ok: false, message: (e as Error).message })
 
-/** One executor per route id (the safety planner ranks them, escapeRoutes). */
-export const ROUTE_RUNNERS: Record<RouteId, Runner> = {
+/** One executor per route (the safety planner ranks them, escapeRoutes), each an existing action. */
+export const ROUTE_RUNNERS: Record<RouteId, (ctx: ActionContext, s: RetreatSettings, method?: string) => Promise<RouteResult>> = {
   async home (ctx, s) {
-    const r = await runInline(ctx, 'go_home', { range: 2 }).catch(e => ({ ok: false, message: (e as Error).message }))
+    const r = await runInline(ctx, 'go_home', { range: 2 }).catch(failed)
     if (!r?.ok) return { ok: false, where: r?.message ?? 'no go_home' }
     const shut = s.closeDoors ? await closeDoors(ctx.bot) : 0
     return { ok: true, where: `home at ${fmtPos(ctx.bot.entity.position)}${shut ? `, shut ${shut} door${shut > 1 ? 's' : ''}` : ''}`, anchorHere: true }
   },
-  async pillar (ctx, s) {
-    const { bot, signal } = ctx
-    await breakContact(bot, signal)
-    const r = await runInline(ctx, 'pillar', { height: s.pillarHeight }).catch(e => ({ ok: false, message: (e as Error).message }))
-    if (!r?.ok) return { ok: false, where: r?.message ?? 'no pillar action' }
-    const where = `a ${s.pillarHeight}-block pillar at ${fmtPos(bot.entity.position)}`
-    // up there: hit whatever comes into reach (no strafing, no chasing), eat, wait to heal
-    const flags = { ...weaponFlags(ctx.agent), strafe: false, maxChase: 0.5 }
-    const start = Date.now()
-    while (true) {
-      checkAborted(signal)
-      const near = threatsAround(bot, 6).map(t => bot.entities[t.id]).find((e): e is Entity => !!e && eyeReach(bot, e) <= 3)
-      const step = recoverStep({ health: bot.health, food: bot.food, hasFood: !!fightFood(bot), mobInReach: false, elapsedMs: Date.now() - start, settings: s })
-      if (step === 'healed' || step === 'give_up') break
-      if (near) await fightTarget(bot, near, signal, { maxMs: 1500, flags, tactical: false })
-      else if (step === 'eat') await eatNow(bot, signal)
-      else await sleep(250, signal)
-    }
-    return { ok: true, where, recovered: true }
+  async shelter (ctx, s, method = 'auto') {
+    // shelter breaks contact first and, on a pillar, fights from the top until healed
+    const r = await runInline(ctx, 'shelter', { method, untilDay: false, maxMinutes: Math.max(0.5, Math.min(15, s.healSeconds / 60)) }).catch(failed)
+    return r?.ok ? { ok: true, where: r.message, recovered: method === 'pillar' } : { ok: false, where: r?.message ?? 'no shelter action' }
   },
-  async enclose (ctx, s) {
-    await breakContact(ctx.bot, ctx.signal)
-    const r = await runInline(ctx, 'shelter', { method: 'enclose', untilDay: false, maxMinutes: Math.max(0.5, Math.min(15, s.healSeconds / 60)) }).catch(e => ({ ok: false, message: (e as Error).message }))
-    return r?.ok ? { ok: true, where: `walled in: ${r.message}` } : { ok: false, where: r?.message ?? 'no shelter action' }
-  },
-  async bunker (ctx, s) {
-    await breakContact(ctx.bot, ctx.signal)
-    const r = await runInline(ctx, 'bunker', { depth: 3, maxMinutes: Math.max(0.5, Math.min(15, s.healSeconds / 60)), untilDay: false }).catch(e => ({ ok: false, message: (e as Error).message }))
-    return r?.ok ? { ok: true, where: `a bunker: ${r.message}` } : { ok: false, where: r?.message ?? 'no bunker action' }
-  },
-  async sprint (ctx, s) {
-    const d = await sprintAway(ctx.bot, ctx.signal, s.sprintDistance, 12_000)
-    const where = `${Math.round(d === Infinity ? s.sprintDistance : d)} blocks from them, at ${fmtPos(ctx.bot.entity.position)}`
-    // not clear of them, but well ahead: still an escape (they lose track or it outpaces them)
-    return d >= Math.min(12, s.sprintDistance) ? { ok: true, where } : { ok: false, where: `couldn't get away (${where})` }
+  async flee (ctx, s) {
+    const r = await runInline(ctx, 'flee', { distance: s.sprintDistance }).catch(failed)
+    return r?.ok ? { ok: true, where: `${r.message}, at ${fmtPos(ctx.bot.entity.position)}` } : { ok: false, where: r?.message ?? 'no flee action' }
   }
 }
 
@@ -197,13 +163,14 @@ async function runEscape (ctx: ActionContext, why: string, s: RetreatSettings): 
   const { bot, agent, log } = ctx
   const plan = escapeRoutes(ctx)
   const skipped = plan.skipped
-  log.info(`retreat: leaving the fight (${why}); routes ${plan.usable.join(', ') || 'none'}${skipped ? ` (skipped ${skipped})` : ''}`)
-  const failed: string[] = []
-  for (const id of plan.usable) {
+  log.info(`retreat: leaving the fight (${why}); routes ${plan.usable.map(routeName).join(', ') || 'none'}${skipped ? ` (skipped ${skipped})` : ''}`)
+  const fails: string[] = []
+  for (const route of plan.usable) {
     checkAborted(ctx.signal)
+    const id = route.id
     let r: RouteResult
-    try { r = await ROUTE_RUNNERS[id](ctx, s) } catch (e) { checkAborted(ctx.signal); r = { ok: false, where: (e as Error).message } }
-    if (!r.ok) { failed.push(`${id}: ${r.where}`); log.info(`retreat: ${id} failed (${r.where})`); continue }
+    try { r = await ROUTE_RUNNERS[id](ctx, s, route.method) } catch (e) { checkAborted(ctx.signal); r = { ok: false, where: (e as Error).message } }
+    if (!r.ok) { fails.push(`${routeName(route)}: ${r.where}`); log.info(`retreat: ${routeName(route)} failed (${r.where})`); continue }
     const after = r.recovered ? (bot.health >= s.returnAbove ? 'healed' : 'gave_up') : await recover(ctx, s)
     const note = `left the fight (${why}), escaped to ${r.where}; ${after === 'healed' ? `healed to ${Math.ceil(bot.health)}` : after === 'cornered' ? 'cornered there' : `still at ${Math.ceil(bot.health)} health`}`
     log.info(`retreat: ${note}`)
@@ -211,7 +178,7 @@ async function runEscape (ctx: ActionContext, why: string, s: RetreatSettings): 
     noteRetreat(bot, { at: Date.now(), why, route: id, ok: true, detail: note })
     return { ok: true, route: id, note, comeBack: s.comeBack && after !== 'gave_up', anchorHere: !!r.anchorHere }
   }
-  const note = `wanted to leave the fight (${why}) but no route worked${failed.length ? ` (${failed.join('; ')})` : ''}${skipped ? `; skipped ${skipped}` : ''}`
+  const note = `wanted to leave the fight (${why}) but no route worked${fails.length ? ` (${fails.join('; ')})` : ''}${skipped ? `; skipped ${skipped}` : ''}`
   log.info(`retreat: ${note}`)
   agent.status?.noteEvent?.(note)
   noteRetreat(bot, { at: Date.now(), why, route: null, ok: false, detail: note })

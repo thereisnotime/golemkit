@@ -209,7 +209,7 @@ flowchart TB
 ### Reflexes and stay_safe
 
 `reflexes()` reacts to being hit and to mobs close by, and eats when food is carried. Whether to
-fight back, get away (the best escape route: home, dig in, wall in, pillar, sprint) or take cover
+fight back, get away (the best escape route: home, dig in, wall in, pillar, run) or take cover
 is the [safety planner](/concepts/world#safety-planner)'s call, which weighs the damage each
 option is expected to cost against health, gear, the mobs, the night and the ground. The reflexes
 share one priority (60), so a [referee](/concepts/world#reflexes) keeps one from taking the body

@@ -9,8 +9,6 @@ import { pickupNearby } from './pickup.ts'
 import { isRangedMob, weaponFlags, type WeaponFlags } from './weapons.ts'
 import { fightTarget, eyeReach, lineOfSight, creeperFuseLit, eatNow, fightFood, meleeNear, type FightResult } from './fight.ts'
 import { rankTargets, attackRefusal, LEFT_MOB_MS, type ThreatInfo } from './tactics.ts'
-import { fillerBlock, bestFood } from './survival.ts'
-import { getHome } from './navigation.ts'
 import { gearUp, wornArmorPoints } from './gear.ts'
 import { rangedDefense, installRangedWatch } from './ranged.ts'
 import { installShieldWatch } from './fight.ts'
@@ -20,7 +18,7 @@ import { defendPlayer, notePlayerHit, installGazeGuard } from './defense.ts'
 import { PVP_ACTION_DEFS, installPvp } from './pvp-actions.ts'
 import { escorting } from './bodyguard.ts'
 import { runInline, escapeFight, ROUTE_RUNNERS } from './escape.ts'
-import { retreatOf, threatsAround, clearLeaving, noteRetreat } from './retreat.ts'
+import { retreatOf, clearLeaving, noteRetreat } from './retreat.ts'
 import { creeperAction, baitCreeper, creeperSettingsOf, evadeCreeper } from './creeper.ts'
 import { creeperHow } from './creeperPlan.ts'
 import { type RetreatSettings } from './retreatPlan.ts'
@@ -175,46 +173,6 @@ const guard = defineAction({
     return ok(`stopped guarding ${who}`)
   }
 })
-
-/** Back away from a mob for a few seconds (pathfinder), until `dist` blocks or `ms` run out. */
-async function backOff (bot: Bot, mob: Entity, signal: AbortSignal, dist: number, ms: number): Promise<void> {
-  bot.pathfinder.setGoal(new goals.GoalInvert(new goals.GoalFollow(mob, dist)), true)
-  try {
-    const until = Date.now() + ms
-    while (Date.now() < until && (mob as any).isValid !== false && bot.entity.position.distanceTo(mob.position) < dist) await sleep(200, signal)
-  } finally { bot.pathfinder.setGoal(null) }
-}
-
-/**
- * Outnumbered (3+ melee mobs close, under half health): a 2-block pillar puts us above zombie
- * reach while we can still hit their heads; otherwise home if it is close, otherwise back off.
- */
-async function escapeCrowd (ctx: ActionContext): Promise<string> {
-  const { bot, agent, signal } = ctx
-  const flags = weaponFlags(agent)
-  if (agent.settings.canPlace !== false && fillerBlock(bot) && agent.getAction('pillar') && !agent.protectedAreas.isProtected(bot.entity.position)) {
-    const r = await runInline(ctx, 'pillar', { height: 2 }).catch(() => null)
-    if (r?.ok) {
-      // fight from the top: swing at whatever comes into reach, eat when it's quiet
-      const until = Date.now() + 60_000
-      while (Date.now() < until && meleeNear(bot, 8) >= 2) {
-        checkAborted(signal)
-        const near = threats(bot, 6).find(e => eyeReach(bot, e) <= 3)
-        if (near) await fightTarget(bot, near, signal, { maxMs: 1500, flags: { ...flags, strafe: false, maxChase: 0.5 }, tactical: false })
-        else if (bot.health <= 10 && fightFood(bot)) await eatNow(bot, signal)
-        else await sleep(250, signal)
-      }
-      return 'pillared up out of reach'
-    }
-  }
-  const home = getHome(agent)
-  if (home && Math.hypot(home.x - bot.entity.position.x, home.z - bot.entity.position.z) < 48) {
-    const r = await runInline(ctx, 'go_home', { range: 2 }).catch(() => null)
-    if (r?.ok) return 'ran home'
-  }
-  const r = await runInline(ctx, 'retreat', { distance: 20 }).catch(() => null)
-  return r?.ok ? 'backed off' : 'tried to back off'
-}
 
 /**
  * Where the current run of reflex fights started. defend runs again and again while mobs keep
@@ -394,7 +352,7 @@ const defend = defineAction({
       if (r.end === 'heal' && heals < 3) {
         // standing ground doesn't mean dying: step back, eat (or let regeneration work), come back
         heals++
-        await backOff(bot, mob, signal, 10, 5000)
+        await runInline(ctx, 'flee', { distance: 10, entityId: mob.id }).catch(() => null)
         const ate = await eatNow(bot, signal)
         if (ate && bot.health <= 8 && fightFood(bot)) await eatNow(bot, signal)
         if (!ate) {
@@ -404,12 +362,12 @@ const defend = defineAction({
         notes.push(ate ? 'backed off to eat' : `backed off to heal (health ${Math.ceil(bot.health)})`)
         continue
       }
-      if (r.end === 'outnumbered') { notes.push(await escapeCrowd(ctx)); break }
+      if (r.end === 'outnumbered') { notes.push((await escapeFight(ctx, r.reason ?? 'outnumbered', rs)).note); break }
       if (r.end === 'retarget') continue // something worse came close: threats() puts it first
       skip.add(mob.id)
       if (r.end === 'gave_up' && isRangedMob(mob.name) && (mob as any).isValid !== false) {
         // couldn't get to the archer: get out of its line of fire instead of standing there
-        await backOff(bot, mob, signal, 20, 4000)
+        await runInline(ctx, 'flee', { distance: 20, entityId: mob.id }).catch(() => null)
         notes.push(`couldn't reach the ${mob.name} (${r.reason}); backed out of its line of fire`)
       } else if (r.reason) { notes.push(`left the ${mob.name}: ${r.reason}`); leftMobs(bot).set(mob.id, Date.now() + LEFT_MOB_MS) }
     }
@@ -436,25 +394,14 @@ const retreat = defineAction({
   params: z.object({ distance: z.number().min(6).max(32).default(18) }),
   internal: true,
   async run (ctx, { distance }) {
-    const { bot, signal } = ctx
+    const { bot } = ctx
     const mob = nearestHostile(bot, bot.entity.position, distance)
     if (!mob) return ok('nothing to back off from')
     const e = await escapeFight(ctx, `health ${Math.ceil(bot.health)} with a ${mob.name} close`, retreatOf(ctx.agent))
     if (e.ok) return ok(e.note)
-    // no route worked: plain backing off
-    bot.pathfinder.setGoal(new goals.GoalInvert(new goals.GoalFollow(mob, distance)), true)
-    try {
-      const until = Date.now() + 12_000
-      while (Date.now() < until) {
-        checkAborted(signal)
-        if (!(mob as any).isValid || bot.entity.position.distanceTo(mob.position) >= distance) break
-        await sleep(400, signal)
-      }
-    } finally {
-      bot.pathfinder.setGoal(null)
-    }
-    const d = Math.round(bot.entity.position.distanceTo(mob.position))
-    return d >= distance - 2 ? ok(`backed off from ${mob.name}`) : fail(`couldn't get away from ${mob.name} (${d} blocks)`)
+    // no route worked (or none was rated worth it): run anyway
+    const r = await runInline(ctx, 'flee', { distance, entityId: mob.id })
+    return r?.ok ? ok(r.message) : fail(r?.message ?? `couldn't get away from ${mob.name}`)
   }
 })
 

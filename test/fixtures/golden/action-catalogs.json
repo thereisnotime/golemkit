@@ -336,7 +336,7 @@
       },
       {
         "name": "shelter",
-        "description": "Close itself in until morning (or until the mobs leave) by whatever works where it is: walk out of a protected area and off ice or water first, then dig down and seal the hole, or wall itself in with carried blocks, or pillar up out of melee reach. Used by stay_safe.",
+        "description": "Close itself in until morning (or until the mobs leave) by whatever works where it is: walk out of a protected area and off ice or water first, sprint a few blocks off a mob in reach, then dig down and seal the hole, or wall itself in with carried blocks, or pillar up out of melee reach and fight from the top. Used by stay_safe and the escape routes.",
         "inputSchema": {
           "$schema": "https://json-schema.org/draft/2020-12/schema",
           "type": "object",
@@ -1228,7 +1228,7 @@
       },
       {
         "name": "shelter",
-        "description": "Close itself in until morning (or until the mobs leave) by whatever works where it is: walk out of a protected area and off ice or water first, then dig down and seal the hole, or wall itself in with carried blocks, or pillar up out of melee reach. Used by stay_safe.",
+        "description": "Close itself in until morning (or until the mobs leave) by whatever works where it is: walk out of a protected area and off ice or water first, sprint a few blocks off a mob in reach, then dig down and seal the hole, or wall itself in with carried blocks, or pillar up out of melee reach and fight from the top. Used by stay_safe and the escape routes.",
         "inputSchema": {
           "$schema": "https://json-schema.org/draft/2020-12/schema",
           "type": "object",
@@ -1746,7 +1746,7 @@
       },
       {
         "name": "flee",
-        "description": "Run away from the nearest hostile mob until it is a safe distance away.",
+        "description": "Run away from the nearest hostile mob until it is a safe distance away (sprinting, steered around drops and water, from melee mobs).",
         "inputSchema": {
           "$schema": "https://json-schema.org/draft/2020-12/schema",
           "type": "object",
@@ -1756,7 +1756,7 @@
               "description": "how far to get from the mob",
               "type": "number",
               "minimum": 4,
-              "maximum": 32
+              "maximum": 48
             },
             "entityId": {
               "description": "run from this mob instead of the nearest hostile one",
@@ -2161,7 +2161,7 @@
       },
       {
         "name": "shelter",
-        "description": "Close itself in until morning (or until the mobs leave) by whatever works where it is: walk out of a protected area and off ice or water first, then dig down and seal the hole, or wall itself in with carried blocks, or pillar up out of melee reach. Used by stay_safe.",
+        "description": "Close itself in until morning (or until the mobs leave) by whatever works where it is: walk out of a protected area and off ice or water first, sprint a few blocks off a mob in reach, then dig down and seal the hole, or wall itself in with carried blocks, or pillar up out of melee reach and fight from the top. Used by stay_safe and the escape routes.",
         "inputSchema": {
           "$schema": "https://json-schema.org/draft/2020-12/schema",
           "type": "object",
@@ -3157,7 +3157,7 @@
       },
       {
         "name": "shelter",
-        "description": "Close itself in until morning (or until the mobs leave) by whatever works where it is: walk out of a protected area and off ice or water first, then dig down and seal the hole, or wall itself in with carried blocks, or pillar up out of melee reach. Used by stay_safe.",
+        "description": "Close itself in until morning (or until the mobs leave) by whatever works where it is: walk out of a protected area and off ice or water first, sprint a few blocks off a mob in reach, then dig down and seal the hole, or wall itself in with carried blocks, or pillar up out of melee reach and fight from the top. Used by stay_safe and the escape routes.",
         "inputSchema": {
           "$schema": "https://json-schema.org/draft/2020-12/schema",
           "type": "object",
@@ -3868,7 +3868,7 @@
       },
       {
         "name": "flee",
-        "description": "Run away from the nearest hostile mob until it is a safe distance away.",
+        "description": "Run away from the nearest hostile mob until it is a safe distance away (sprinting, steered around drops and water, from melee mobs).",
         "inputSchema": {
           "$schema": "https://json-schema.org/draft/2020-12/schema",
           "type": "object",
@@ -3878,7 +3878,7 @@
               "description": "how far to get from the mob",
               "type": "number",
               "minimum": 4,
-              "maximum": 32
+              "maximum": 48
             },
             "entityId": {
               "description": "run from this mob instead of the nearest hostile one",
@@ -7353,7 +7353,7 @@
       },
       {
         "name": "shelter",
-        "description": "Close itself in until morning (or until the mobs leave) by whatever works where it is: walk out of a protected area and off ice or water first, then dig down and seal the hole, or wall itself in with carried blocks, or pillar up out of melee reach. Used by stay_safe.",
+        "description": "Close itself in until morning (or until the mobs leave) by whatever works where it is: walk out of a protected area and off ice or water first, sprint a few blocks off a mob in reach, then dig down and seal the hole, or wall itself in with carried blocks, or pillar up out of melee reach and fight from the top. Used by stay_safe and the escape routes.",
         "inputSchema": {
           "$schema": "https://json-schema.org/draft/2020-12/schema",
           "type": "object",
@@ -7871,7 +7871,7 @@
       },
       {
         "name": "flee",
-        "description": "Run away from the nearest hostile mob until it is a safe distance away.",
+        "description": "Run away from the nearest hostile mob until it is a safe distance away (sprinting, steered around drops and water, from melee mobs).",
         "inputSchema": {
           "$schema": "https://json-schema.org/draft/2020-12/schema",
           "type": "object",
@@ -7881,7 +7881,7 @@
               "description": "how far to get from the mob",
               "type": "number",
               "minimum": 4,
-              "maximum": 32
+              "maximum": 48
             },
             "entityId": {
               "description": "run from this mob instead of the nearest hostile one",
@@ -11201,7 +11201,7 @@
       },
       {
         "name": "shelter",
-        "description": "Close itself in until morning (or until the mobs leave) by whatever works where it is: walk out of a protected area and off ice or water first, then dig down and seal the hole, or wall itself in with carried blocks, or pillar up out of melee reach. Used by stay_safe.",
+        "description": "Close itself in until morning (or until the mobs leave) by whatever works where it is: walk out of a protected area and off ice or water first, sprint a few blocks off a mob in reach, then dig down and seal the hole, or wall itself in with carried blocks, or pillar up out of melee reach and fight from the top. Used by stay_safe and the escape routes.",
         "inputSchema": {
           "$schema": "https://json-schema.org/draft/2020-12/schema",
           "type": "object",
@@ -11719,7 +11719,7 @@
       },
       {
         "name": "flee",
-        "description": "Run away from the nearest hostile mob until it is a safe distance away.",
+        "description": "Run away from the nearest hostile mob until it is a safe distance away (sprinting, steered around drops and water, from melee mobs).",
         "inputSchema": {
           "$schema": "https://json-schema.org/draft/2020-12/schema",
           "type": "object",
@@ -11729,7 +11729,7 @@
               "description": "how far to get from the mob",
               "type": "number",
               "minimum": 4,
-              "maximum": 32
+              "maximum": 48
             },
             "entityId": {
               "description": "run from this mob instead of the nearest hostile one",
@@ -12134,7 +12134,7 @@
       },
       {
         "name": "shelter",
-        "description": "Close itself in until morning (or until the mobs leave) by whatever works where it is: walk out of a protected area and off ice or water first, then dig down and seal the hole, or wall itself in with carried blocks, or pillar up out of melee reach. Used by stay_safe.",
+        "description": "Close itself in until morning (or until the mobs leave) by whatever works where it is: walk out of a protected area and off ice or water first, sprint a few blocks off a mob in reach, then dig down and seal the hole, or wall itself in with carried blocks, or pillar up out of melee reach and fight from the top. Used by stay_safe and the escape routes.",
         "inputSchema": {
           "$schema": "https://json-schema.org/draft/2020-12/schema",
           "type": "object",
@@ -13130,7 +13130,7 @@
       },
       {
         "name": "shelter",
-        "description": "Close itself in until morning (or until the mobs leave) by whatever works where it is: walk out of a protected area and off ice or water first, then dig down and seal the hole, or wall itself in with carried blocks, or pillar up out of melee reach. Used by stay_safe.",
+        "description": "Close itself in until morning (or until the mobs leave) by whatever works where it is: walk out of a protected area and off ice or water first, sprint a few blocks off a mob in reach, then dig down and seal the hole, or wall itself in with carried blocks, or pillar up out of melee reach and fight from the top. Used by stay_safe and the escape routes.",
         "inputSchema": {
           "$schema": "https://json-schema.org/draft/2020-12/schema",
           "type": "object",
@@ -13841,7 +13841,7 @@
       },
       {
         "name": "flee",
-        "description": "Run away from the nearest hostile mob until it is a safe distance away.",
+        "description": "Run away from the nearest hostile mob until it is a safe distance away (sprinting, steered around drops and water, from melee mobs).",
         "inputSchema": {
           "$schema": "https://json-schema.org/draft/2020-12/schema",
           "type": "object",
@@ -13851,7 +13851,7 @@
               "description": "how far to get from the mob",
               "type": "number",
               "minimum": 4,
-              "maximum": 32
+              "maximum": 48
             },
             "entityId": {
               "description": "run from this mob instead of the nearest hostile one",

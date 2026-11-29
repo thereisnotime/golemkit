@@ -123,8 +123,8 @@ can't change their own.
 | `retreat.comeBack` | on/off | after healing, fight the mobs still around: at home after going home, where it left otherwise (default on) |
 | `retreat.maxEscapes` | 0–10 | escapes per `defend` run before it fights where it stands (default 2) |
 | `retreat.closeDoors` | on/off | shut open wooden doors next to it once home (default on) |
-| `retreat.pillarHeight` | 1–4 | pillar height for the pillar route (default 2: above zombie reach, still able to hit down) |
-| `retreat.sprintDistance` | 6–48 | how far the sprint route runs (default 24) |
+| `retreat.pillarHeight` | 1–4 | pillar height when `shelter` pillars up (default 2: above zombie reach, still able to hit down) |
+| `retreat.sprintDistance` | 6–48 | how far the flee route runs (default 24) |
 | `safety.enabled` | on/off | the [safety planner](/concepts/world#safety-planner) picks what keeps the bot alive: fight, run, cover, shelter, go home, sleep, rest, eat (stay_safe, the reflexes, escape routes, creeper technique); off leaves only the hard rules (default on) |
 | `safety.horizon` | 10–600 | seconds ahead each option is scored over by day (default 60) |
 | `safety.nightHorizon` | 30–900 | at night: until dawn, at most this many seconds (default 300) |
