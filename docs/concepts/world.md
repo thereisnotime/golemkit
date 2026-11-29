@@ -256,9 +256,9 @@ horizon (`safety.horizon`, 60 s by day; at night until dawn, at most `nightHoriz
 
 | option | how it is scored |
 |---|---|
-| `fight` | kill the threats nearest first with the best weapon (its damage and cooldown, never faster than the mob's invulnerability frames); each mob hits from when it arrives until it dies, melee at `landed` (0.5) of its swings, shooters while they see the bot; a creeper adds its blast times the chance it swells in reach (more hits, more chance) |
+| `fight` | kill the threats nearest first with the best weapon (its damage and cooldown, never faster than the mob's invulnerability frames); each mob hits from when it arrives until it dies, melee at `landed` (0.5) of its swings, shooters while they see the bot; a creeper adds its blast times the chance it swells in reach (more hits, more chance); shooters and flyers 5+ blocks off are shot with a bow and arrows when that is quicker, a raised shield stops 90% of the arrows while it walks up to a shooter, a ghast without a bow is refused |
 | `flee` | `turnHits` (2) per mob within 3 blocks as it turns, one more each when too hungry to sprint, arrows until out of range, a hit per mob that follows; refused when a mob that outruns it (vindicator, ravager, flyers, babies, a drowned in water) is within 12 |
-| `cover` | shooters with a line to it: arrows until behind a block (cover found, a wall, digging in or backing off), the melee mobs that keep hitting it there, then what is left with the shooters still there (nothing by day for skeletons, strays and bogged, which burn) |
+| `cover` | shooters with a line to it: arrows until behind a block (the quickest of the cover spot `coverDist`, a wall `wallS` and digging in `digInS`, else backing off; `params.how`), the melee mobs that keep hitting it there, then what is left with the shooters still there (nothing by day for skeletons, strays and bogged, which burn) |
 | `shelter` | close itself in: dig down and seal (`bunker`), wall itself in with carried blocks (`enclose`, only when it may dig its way out again) or a pillar (melee mobs only, no archers, spiders or flyers); on ice or in water it walks to land first (or walls in where it is with blocks), in a protected area it walks out first (at most `maxExitWalk`, 56); costs `shelterCost` (3); refused by day with nothing around |
 | `go_home` | the walk (`walkFactor` 1.4 x the distance) exposed to the night, plus mobs in reach as for flee |
 | `sleep` | at night with a bed within 32 blocks and no mob within 8 |
@@ -705,48 +705,34 @@ Every bot with the combat skill now keeps a ranged watch (`skills/ranged.ts`):
 - **Patrols**: pillagers, vindicators, evokers and ravagers within 24 are counted.
 
 The `ranged_defense` action (reflex priority, so it preempts whatever job runs: find_food,
-[find_target](/guide/search), chop_wood_loop; they resume afterwards) answers with `rangedResponse` in
-`ranged-plan.ts`:
+[find_target](/guide/search), chop_wood_loop; they resume afterwards) does what the [safety
+planner](#safety-planner) picks among `fight`, `cover` and `flee`. ranged.ts finds the inputs the
+planner can't see from the snapshot alone: the nearest cover spot (`findCover`), a wall that fits
+where it stands (`planWall`, `wallSeconds`), whether it can dig in (`digInRefusal`, `digInSeconds`),
+and whether backing off still gains distance inside the retreat cap. The planner adds a bow or
+crossbow with arrows (with `combat.ranged` on) to the snapshot: shooters and flyers 5+ blocks off
+are shot from where it stands when that kills them sooner than walking up; walking up to a shooter
+behind a raised shield stops most of its arrows; a ghast without a bow is out of reach. The pick is
+carried out like this:
 
-```mermaid
-flowchart TB
-  A(["shot at, arrow on course,<br/>or a shooter aiming"]) --> L{"health ≤ 8?"}
-  L -- yes --> H["hide"]
-  L -- no --> O{"3+ shooters or a patrol of 3+,<br/>gear score below<br/>what that many need?"}
-  O -- yes --> H
-  O -- no --> B{"bow or crossbow<br/>and arrows?"}
-  B -- yes --> S["shoot back"]
-  B -- no --> SH{"shield?"}
-  SH -- yes --> C["shield up, close in"]
-  SH -- no --> CH{"weapon, health ≥ 14,<br/>≤ 2 shooters?"}
-  CH -- yes --> Z["charge in a zig-zag"]
-  CH -- no --> H
-  H --> CV{"cover within 8?"}
-  CV -- yes --> CO["walk behind the block,<br/>eat there, fight what walks up"]
-  CV -- no --> BL{"blocks to place<br/>and a wall that fits?"}
-  BL -- yes --> W["build a 1x2 wall<br/>(or pillar + wall),<br/>hide behind it"]
-  BL -- no --> DI{"may dig, and a safe<br/>floor to dig out?"}
-  DI -- yes --> D["dig in: stand in a<br/>1-block hole, a block<br/>toward the shooters"]
-  DI -- no --> CF{"cover within 14?"}
-  CF -- yes --> CO
-  CF -- no --> R["back off, towards home<br/>when that is away from them,<br/>at most 24 blocks from<br/>where it started"]
-  classDef a fill:#e0f2fe,stroke:#0284c7,color:#0c4a6e
-  classDef d fill:#fef3c7,stroke:#d97706,color:#78350f
-  classDef g fill:#dcfce7,stroke:#16a34a,color:#14532d
-  classDef r fill:#fee2e2,stroke:#dc2626,color:#7f1d1d
-  class A a
-  class L,O,B,SH,CH,CV,BL,DI,CF d
-  class S,C,Z g
-  class H,CO,W,D,R r
-```
+| pick | ranged_defense does |
+|---|---|
+| `fight` with a bow (`params.bow`), nearest 5+ blocks off | shoot back |
+| `fight`, a shield | raise it and close in on the nearest |
+| `fight` | charge the nearest in a zig-zag |
+| `cover`, `how: spot` | walk behind the block, eat there, fight what walks up |
+| `cover`, `how: wall` | build a 1x2 wall (or pillar + wall) where it stands and hide behind it |
+| `cover`, `how: dig` | dig in: stand in a 1-block hole, a block toward the shooters |
+| `cover`, `how: away`, or `flee` | back off, towards home when that is away from them |
 
-- **Gear score** (`gearScore`, 0-100): armour points (35 for a full 20), a shield (20), the best
-  melee weapon's damage (15 at 8+, slow weapons count a little less), a bow or crossbow with arrows
-  (15 at 16+ arrows, nothing without arrows) and health (15 at 20). Against 3 shooters (or a patrol
-  of 3) it needs 65, and 5 more for each one beyond (`gearNeeded`). Iron armour, a shield and an
-  iron sword at full health score 72.5, so they take on 4 but not 5; with a bow and arrows (87.5)
-  up to 7. The same gear at 14 health (68) takes on only 3. With 1 or 2 shooters the gear isn't
-  scored; the rest of the chart decides.
+The planner's `cover` takes the quickest of the spot (walked at 5 blocks a second), the wall and
+digging in, so under heavy fire a 2-block wall beats cover 15 blocks off. With `cover: true` (stay_safe
+asked for cover) or after a fight that went badly (`hideMs`) fighting is left out. A choice is kept
+at least 2 s while it still works (`holdDecision`), and the running option counts `safety.stick`
+cheaper, so it doesn't flap between backing off and a cover spot. `gearScore` (0-100: armour,
+shield, weapon, bow and arrows, health) is no longer part of this decision; recovery and the
+requirements driver still read it.
+
 - **Cover** (`findCover`): a standable spot within 8 blocks (2 up or down) where a solid block
   is on the line from the bot's head and chest to every shooter's eyes, cheapest first by walking
   distance, with a penalty for walking towards them or ending within 4 blocks of one. If a
@@ -771,20 +757,11 @@ flowchart TB
   at 16+ health, 6 s at 12+, 10 s above 8 and 15 s below (`hideMs`), and stops hiding early when
   healthy and no shooter has a line to it.
 - **Retreat cap**: backing off goes straight away from the shooters, but never more than 24 blocks
-  (`RETREAT_CAP`) from where the shooting started (a run that ended less than a minute ago counts
-  as the same spell). At the cap it stands its ground with a bow, shield or weapon; with none of
-  those, or at 8 health or less, it may go 16 blocks further. Before backing off at all it looks for cover up to 14 blocks
-  out, so cover wins over distance.
-- **Heavy fire** (`heavyFire`: outnumbered for its gear score, or 8 health or less) changes the
-  order in the chart: every second in sight is a hit from each shooter, so it takes whichever of
-  cover, a wall where it stands or digging in (`digInRefusal`, `digInSeconds`) leaves it the
-  shortest time in the open (`exposureHits`), as long as that is under 3 expected hits
-  (`SLOW_HITS`). Only when nothing is that quick does it get out of sight, up to 48 blocks
-  (`FLEE_CAP`) from where the shooting started, towards home when home lies roughly away from the
-  shooters, blocking an arrow with a shield on the way when it has one. The slowest way of hiding
-  is the fallback when it can't back off any further. A choice is kept at least 2 s while it still
-  works (`holdDecision`), so it doesn't flap between backing off and a cover spot. The numbers and
-  the benchmark are under [Ranged safety](../guide/behaviors#ranged-safety).
+  (`RETREAT_CAP`; 48, `FLEE_CAP`, at 8 health or less) from where the shooting started (a run that
+  ended less than a minute ago counts as the same spell). At the cap `flee` is off and the planner
+  picks between fighting and hiding; with nowhere to hide it may go 16 blocks further. Before
+  backing off at all it looks for cover up to 14 blocks out, so cover wins over distance. On the
+  way it blocks an arrow with a shield when one is on its way (`shieldWhileFleeing`).
 - **Danger zones** (`core/danger.ts`): every shooter it deals with is remembered where it was seen,
   with a radius of its range + 8 (24 for a skeleton), for 5 minutes after the last sighting; a
   patrol of 3+ is remembered at its middle with a radius of 32 for 10 minutes. Killing the only
@@ -797,13 +774,11 @@ flowchart TB
   memory per agent, not saved, so they are gone after a restart.
 - **Eating**: only out of every shooter's sight with nothing in flight at it (`canEatUnderFire`),
   never standing in the open.
-- **Ghasts** without a bow, and **blazes** without a bow or shield: cover.
 - A melee mob within 3 blocks is fought first; a `defend` already running is only taken over to
   hide, and a bodyguard's `protect` only at 6 health or less.
-- `stay_safe` adds a `ranged` danger (score 91, above a starving [keep_fed](/guide/behaviors)'s 90) when a shooter
-  has a line to the bot and it is at 12 health or less, or outnumbered for its gear score: it runs
-  `ranged_defense` in cover mode. Option `ranged` (default on); reflexes have `rangedDefense`.
-  `ranged_defense` takes `build: false` to never place blocks.
+- `stay_safe` runs `ranged_defense` in cover mode when the planner picks `cover` (option `ranged`,
+  default on); reflexes have `rangedDefense`. `ranged_defense` takes `build: false` to never place
+  blocks and `digIn: false` to never dig in.
 
 ## Reflexes
 

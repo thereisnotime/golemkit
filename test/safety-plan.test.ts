@@ -164,6 +164,41 @@ test('skeleton without a shield: no hiding in cover with a zombie on it; cover b
   assert.notEqual(safetyPlan(sit({ threats: [{ name: 'skeleton', dist: 12, los: false }] })).option, 'cover', 'no line of sight: nothing to hide from')
 })
 
+test('shooters: a bow shoots from range, a raised shield stops arrows on the way in, a ghast needs a bow', () => {
+  const bow = { damage: 6, cooldownMs: 1200 }
+  const fightOf = (o: Partial<SafetySituation>) => safetyPlan(sit(o)).scores.find(x => x.option === 'fight')
+  const r = rng(12)
+  for (let i = 0; i < 200; i++) {
+    const threats = Array.from({ length: 1 + Math.floor(r() * 3) }, () => ({ name: pick(r, ['skeleton', 'stray', 'pillager']), dist: between(r, 6, 16) }))
+    const plain = fightOf({ threats })!
+    const shot = fightOf({ threats, bow })!
+    assert.ok(shot.damage <= plain.damage, `a bow never makes the fight worse: ${shot.damage} vs ${plain.damage}`)
+    const shield = fightOf({ threats, defence: { ...bare, shield: true } })!
+    assert.ok(shield.damage < plain.damage, `a shield helps: ${shield.damage} vs ${plain.damage}`)
+  }
+  assert.equal(fightOf({ threats: [{ name: 'skeleton', dist: 16 }], bow })!.params.bow, true, 'far off: shoot it')
+  assert.equal(fightOf({ threats: [{ name: 'skeleton', dist: 3 }], bow })!.params.bow, undefined, 'too close to draw')
+  const ghast = safetyPlan(sit({ threats: [{ name: 'ghast', dist: 14 }] }))
+  assert.match(ghast.refused.find(x => x.option === 'fight')!.why, /ghast/)
+  assert.ok(fightOf({ threats: [{ name: 'ghast', dist: 14 }], bow }), 'with a bow it can fight a ghast')
+})
+
+test('cover: the quickest of a cover spot, a wall here and digging in; backing off without any', () => {
+  const sk = [{ name: 'skeleton', dist: 10 }, { name: 'skeleton', dist: 12 }, { name: 'skeleton', dist: 14 }]
+  const how = (o: Partial<SafetySituation>) => safetyPlan(sit({ threats: sk, ...o })).scores.find(x => x.option === 'cover')!.params.how
+  assert.equal(how({ coverDist: 3, wallS: 2, digInS: 2 }), 'spot')
+  assert.equal(how({ coverDist: 15, wallS: 0.9, digInS: 2 }), 'wall', 'Pax, 25 Nov 2026: a 2-block wall beats cover 15 blocks off')
+  assert.equal(how({ coverDist: 15, wallS: null, digInS: 0.8 }), 'dig')
+  assert.equal(how({ coverDist: null, wallS: null, digInS: null }), 'away')
+  // Pax, 23 Nov 2026: stone sword, no armour, food 12, 3 skeletons: never stand and trade shots
+  const pax = safetyPlan(sit({ food: 12, threats: sk, coverDist: 8, wallS: null, digInS: 1.2 }))
+  assert.notEqual(pax.option, 'fight', pax.why)
+  // 3 pillagers on snowy ground with a 2-block wall possible: hide, not run
+  const pillagers = safetyPlan(sit({ health: 14, threats: sk.map(t => ({ ...t, name: 'pillager' })), coverDist: 7, wallS: 0.9, digInS: null, allow: { shelter: false } }))
+  assert.equal(pillagers.option, 'cover', pillagers.why)
+  assert.equal(pillagers.params.how, 'wall')
+})
+
 test('mobs that outrun the bot: never run from them', () => {
   for (const name of ['vindicator', 'phantom', 'ravager']) {
     for (const health of [4, 10, 20]) {

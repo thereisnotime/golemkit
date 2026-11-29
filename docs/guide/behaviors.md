@@ -231,14 +231,12 @@ pillagers, witches, blazes, ghasts, drowned with tridents); the details are unde
   range (also a health drop at food 0 when a shooter has a line to it), or when a shooter in
   range with a line to the bot looks at it. That preempts `find_food`, `find_target`,
   `chop_wood_loop` or whatever job runs, so the bot no longer walks on through crossbow fire.
-- It answers by health and gear: shoot back with a bow or crossbow and arrows, raise a shield
-  and close in, charge a lone shooter when healthy with a weapon, or hide. At 8 health or less, or
-  against 3+ shooters or a pillager patrol of 3+ when its gear score is too low for that many, it
-  hides instead of fighting.
-- **Gear** is a score from 0 to 100: armour points, a shield, the best weapon's damage, a bow with
-  arrows, and health. 3 shooters need 65 and each one more 5 more, so iron armour, a shield and an
-  iron sword at full health (72.5) take on 4 pillagers but hide from 5, and hide from 4 once down to
-  14 health; with a bow and arrows they take on more.
+- What to do comes from the [safety planner](/concepts/world#safety-planner), which weighs
+  fighting back, hiding and backing off by the damage each is expected to cost: it knows armour, a
+  shield (raised while closing in on a shooter it stops most arrows), the best weapon, a bow with
+  arrows (shooters 5+ blocks off are shot from where it stands when that is quicker) and health,
+  and a ghast without a bow can't be fought. `ranged_defense` carries the pick out: shoot back,
+  shield up and close in, or charge; the quickest way of hiding; or back off.
 - **Hiding** means walking behind a block within 8 blocks; with none there, **building cover**: a
   1x2 wall between itself and the shooters (or a 1-2 block pillar with a wall on it, when that is
   quicker), if it may place blocks and the cells aren't protected. It builds with cobblestone or
@@ -252,24 +250,20 @@ pillagers, witches, blazes, ghasts, drowned with tridents); the details are unde
   the shooters around it, so arrows from the side hit the ground. Never ice, ores, base blocks or a
   protected floor, never over a drop, lava or water, and not with water or lava beside the hole.
   Only then cover up to 14 blocks out, and only then backing off, at most 24 blocks from where the
-  shooting started, towards home when home lies roughly away from the shooters. At that cap it
-  stands its ground with a bow, shield or weapon (at 8 health or less it keeps going, up to 16
-  blocks more).
-- **Heavy fire** (outnumbered with too little gear, or 8 health or less) changes the order:
-  every second in sight is a hit from each shooter (0.3 hits per shooter per second, 5 blocks a
-  second walking, 0.45 s per wall block, 0.6 s per pillar block, the dig time plus 0.35 s for
-  digging in). It takes whichever of cover, a wall where it stands or digging in leaves it the
-  shortest time in the open, as long as that is under 3 expected hits; against 3 pillagers a
-  2-block wall here (about 0.8 hits) beats cover 7 blocks off (1.3) or 15 blocks off (2.7). Only
-  when nothing is that quick does it get out of sight: it sprints away, up to 48 blocks from where
-  the shooting started instead of 24, towards home when home lies roughly away from the shooters,
-  and with a shield it blocks an arrow on the way when hurt or when at most 2 shoot. The log says
-  which (`build (3 shooting at me, gear 24 of 65 needed; heavy fire, building here (cover 15
-  blocks off is too slow))`). A cover spot where it gets hit anyway (a flank, arrows over the top)
-  is left at once and not used again. Pax died twice this way: on 23 Nov 2026 it walked to cover
-  and held it for 12 s while being shot by three skeletons, and on 25 Nov 2026 against three
-  pillagers in the snow its pillar wall failed and it flapped between "cover 7 blocks off is too
-  slow" and "cover 15 blocks off is too slow" retreats until it was shot.
+  shooting started, towards home when home lies roughly away from the shooters. At that cap
+  backing off is off the planner's list (with nowhere to hide it keeps going, up to 16 blocks
+  more).
+- **The quickest way out of sight**: the planner's cover takes whichever of cover, a wall where
+  it stands or digging in leaves it the shortest time in the open (5 blocks a second walking, 0.45 s
+  per wall block, 0.6 s per pillar block, the dig time plus 0.35 s for digging in); against 3
+  pillagers a 2-block wall here beats cover 7 or 15 blocks off. With none of them it sprints away,
+  up to 24 blocks from where the shooting started (48 at 8 health or less), towards home when home
+  lies roughly away from the shooters, and with a shield it blocks an arrow on the way when hurt or
+  when at most 2 shoot. A cover spot where it gets hit anyway (a flank, arrows over the top) is left
+  at once and not used again. Pax died twice before this: on 23 Nov 2026 it walked to cover and held
+  it for 12 s while being shot by three skeletons, and on 25 Nov 2026 against three pillagers in the
+  snow its pillar wall failed and it flapped between "cover 7 blocks off is too slow" and "cover 15
+  blocks off is too slow" retreats until it was shot.
 - It keeps a way of hiding for at least `commitSeconds` (2) before switching to another while it
   still works, and logs a change of plan once rather than every pass. `ranged_defense` takes
   `build` (on), `digIn` (on, still needs `canDig`) and `commitSeconds`.

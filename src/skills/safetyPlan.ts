@@ -9,12 +9,16 @@
 //
 //   fight    kill the threats one after the other with the best weapon carried; each mob hits
 //            from when it arrives until it dies (melee: `landed` of its swings land; ranged: when
-//            it has a line of sight); a creeper adds its blast times the chance it swells in reach
+//            it has a line of sight); a creeper adds its blast times the chance it swells in reach;
+//            shooters and flyers 5+ blocks off are shot with a bow and arrows when it has them,
+//            else walked up to (behind a raised shield, which stops most arrows); a ghast without
+//            a bow is out of reach
 //   flee     the hits mobs in reach land as it turns (`turnHits`), one more each when too hungry to
 //            sprint, arrows until out of range; refused when a mob that outruns it is close
-//   cover    (shooters with a line to it) the arrows until it is behind a block, the melee mobs
-//            that keep hitting it there, then what is left once the shooters are still there
-//            (nothing by day for undead that burn)
+//   cover    (shooters with a line to it) the arrows until it is behind a block (the quickest of a
+//            cover spot, a wall where it stands and digging in: params.how), the melee mobs that
+//            keep hitting it there, then what is left once the shooters are still there (nothing
+//            by day for undead that burn)
 //   shelter  enclose itself until morning (or until the mobs leave): dig down and seal, wall
 //            itself in with carried blocks, or a pillar against melee mobs only; walks to land
 //            first on ice or water and out of a protected area first; costs `shelterCost`
@@ -91,6 +95,8 @@ export interface SafetySituation {
   defence: Defence
   /** Best melee weapon carried: damage per hit (1 bare-handed) and full cooldown, ms. */
   weapon: { name: string | null, damage: number, cooldownMs: number }
+  /** A bow or crossbow with arrows (and ranged combat on): damage per arrow and seconds per shot. */
+  bow?: { damage: number, cooldownMs: number } | null
   hasFood: boolean
   /** Filler blocks carried (dirt, cobblestone, planks...). */
   blocks: number
@@ -133,6 +139,10 @@ export interface SafetySituation {
   escorting?: boolean
   /** Walk to the nearest block between it and the shooters, blocks (null: none known). */
   coverDist?: number | null
+  /** Seconds to build a wall against the shooters where it stands (null: none fits). Unknown: 1.4 with 2+ blocks. */
+  wallS?: number | null
+  /** Seconds to dig in where it stands (null: it can't). Unknown: 1.8 when the floor can be dug. */
+  digInS?: number | null
   /** Within the creeper baseRadius of home: no baiting there. */
   nearBase?: boolean
   /** Shelter attempts that failed in a row. */
@@ -181,6 +191,10 @@ const RANGED_REACH = 16
 const RANGED_ACC = 0.7
 const EAT_S = 1.6
 const SPRINT_FOOD = 6
+/** A bow is drawn at 5+ blocks; closer it is melee. */
+const BOW_MIN = 5
+/** Share of arrows a shield raised while closing in on a shooter stops. */
+const SHIELD_RAISED = 0.9
 const FLYERS = new Set(['phantom', 'ghast', 'vex', 'blaze', 'breeze', 'bee'])
 /** Mobs a pillar doesn't keep off: they climb, teleport or reach up. */
 const CLIMBERS = new Set(['spider', 'cave_spider', 'enderman', 'ravager', 'slime', 'magma_cube'])
@@ -272,26 +286,42 @@ function fight (c: Ctx, threats = c.s.threats): Cost {
   const { s, o, H } = c
   const close = threats.filter(t => t.dist <= RANGED_REACH && !t.lit && !(ranged(t) && t.los === false))
   if (!close.length) return 'nothing to fight'
+  const canShoot = (m: SafetyThreat) => !!s.bow && (ranged(m) || FLYERS.has(m.name)) && m.dist >= BOW_MIN
+  const ghast = close.find(m => m.name === 'ghast' && !canShoot(m))
+  if (ghast) return 'a ghast and nothing to shoot it with'
   const swing = Math.max(s.weapon.cooldownMs, 500) / 1000 * (s.inWater ? 1.5 : 1)
   const hit = Math.max(0.5, s.weapon.damage)
   let t = 0
   let damage = 0
   const ends: number[] = []
+  const walks: number[] = []
+  const shot = new Set<SafetyThreat>()
   const order = close.slice().sort((a, b) => a.dist - b.dist)
   for (const m of order) {
+    const hp = m.health && m.health > 0 ? m.health : MOB_HP[m.name] ?? 20
+    // a shooter is walked up to, a melee mob walks up itself; a bow shoots from here when that is quicker
     const reach = ranged(m) ? Math.max(0, m.dist - 3) / WALK : arrival(m)
-    const hits = Math.ceil((m.health && m.health > 0 ? m.health : MOB_HP[m.name] ?? 20) / hit)
-    t = Math.max(t, reach) + hits * swing * (FLYERS.has(m.name) ? 2 : 1)
+    const melee = Math.max(t, reach) + Math.ceil(hp / hit) * swing * (FLYERS.has(m.name) ? 2 : 1)
+    const bowEnd = canShoot(m) ? t + Math.ceil(hp / s.bow!.damage) * s.bow!.cooldownMs / 1000 : Infinity
+    if (bowEnd < melee) shot.add(m)
+    walks.push(ranged(m) && !shot.has(m) ? Math.max(0, reach - t) : 0)
+    const hits = shot.has(m) ? Math.ceil(hp / s.bow!.damage) : Math.ceil(hp / hit)
+    t = Math.min(melee, bowEnd)
     ends.push(t)
     if (m.name === 'creeper') damage += swellChance(hits) * blast(2.5, s.defence, s.difficulty)
   }
+  const shield = !!s.defence.shield
   order.forEach((m, i) => {
     const landed = ranged(m) || s.inWater ? 1 : o.landed * (m.baby ? 1.4 : 1)
-    damage += dps(m, c) * Math.min(1, landed) * Math.max(0, Math.min(ends[i]!, H) - arrival(m))
+    // walking up to a shooter behind a raised shield: most of its arrows hit the shield
+    const raised = shield ? Math.min(walks[i]!, H) * SHIELD_RAISED : 0
+    damage += dps(m, c) * Math.min(1, landed) * Math.max(0, Math.min(ends[i]!, H) - arrival(m) - raised)
   })
   damage += exposure(c, here(s)) * Math.max(0, H - t)
   const what = [...new Set(order.map(m => m.name))].join(', ')
-  return { damage, params: {}, why: `fight ${order.length > 1 ? `${order.length}: ` : ''}${what} with ${s.weapon.damage <= 1 ? 'bare hands' : `a ${s.weapon.name ?? 'weapon'}`} (about ${Math.round(t)} s)` }
+  const bowed = shot.size > 0
+  const arms = s.weapon.damage <= 1 ? 'bare hands' : `a ${s.weapon.name ?? 'weapon'}`
+  return { damage, params: bowed ? { bow: true } : {}, why: `fight ${order.length > 1 ? `${order.length}: ` : ''}${what} with ${bowed ? `a bow${shot.size === order.length ? '' : ` and ${arms}`}` : arms}${shield && walks.some(w => w > 0) ? ', shield up' : ''} (about ${Math.round(t)} s)` }
 }
 
 function flee (c: Ctx, threats = c.s.threats): Cost {
@@ -316,8 +346,14 @@ function cover (c: Ctx): Cost {
   const { s, o, H } = c
   const shooters = s.threats.filter(t => shooting(t) || (ranged(t) && t.los !== false && t.dist <= 24))
   if (!shooters.length) return 'no shooter with a line to it'
-  const hide = s.coverDist != null ? s.coverDist / 5 : s.canPlace && s.blocks >= 2 ? 1.4 : s.canDig && s.diggable && !s.onIce ? 1.8 : 4
-  const how = s.coverDist != null ? `cover ${Math.round(s.coverDist)} blocks off` : hide === 1.4 ? 'a wall where it stands' : hide === 1.8 ? 'digging in' : 'backing out of range'
+  // the quickest way out of sight: a cover spot, a wall where it stands, digging in; else backing out of range
+  const ways: [string, number | null, string][] = [
+    ['spot', s.coverDist != null ? s.coverDist / 5 : null, `cover ${Math.round(s.coverDist ?? 0)} blocks off`],
+    ['wall', s.wallS !== undefined ? s.wallS : s.canPlace && s.blocks >= 2 ? 1.4 : null, 'a wall where it stands'],
+    ['dig', s.digInS !== undefined ? s.digInS : s.canDig && s.diggable && !s.onIce ? 1.8 : null, 'digging in']
+  ]
+  const way = ways.filter((w): w is [string, number, string] => w[1] !== null).sort((a, b) => a[1] - b[1])[0] ?? ['away', 4, 'backing out of range']
+  const [mode, hide, how] = way
   let damage = shooters.reduce((a, t) => a + dps(t, c) * hide, 0)
   const melee = s.threats.filter(t => !ranged(t) && !t.lit && t.dist <= RANGED_REACH)
   damage += melee.reduce((a, t) => a + dps(t, c) * o.landed * Math.max(0, H - arrival(t)), 0)
@@ -331,7 +367,7 @@ function cover (c: Ctx): Cost {
     const next = Math.min(typeof f === 'string' ? Infinity : f.damage, typeof r === 'string' ? Infinity : r.damage / 2)
     damage += Number.isFinite(next) ? next : exposure(c, here(s)) * H
   }
-  return { damage, extra: s.escorting ? o.escortCost : 0, params: { cover: true }, why: `hide from ${shooters.length > 1 ? `${shooters.length} shooters` : `a ${shooters[0]!.name}`} (${how})${burn ? ' until they burn' : ''}` }
+  return { damage, extra: s.escorting ? o.escortCost : 0, params: { cover: true, how: mode }, why: `hide from ${shooters.length > 1 ? `${shooters.length} shooters` : `a ${shooters[0]!.name}`} (${how})${burn ? ' until they burn' : ''}` }
 }
 
 function shelter (c: Ctx): Cost {

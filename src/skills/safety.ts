@@ -16,6 +16,7 @@ import { escorting } from './bodyguard.ts'
 import { pillarRefusalHere } from './hazard.ts'
 import { placeAt } from './world.ts'
 import { runInline } from './escape.ts'
+import { hasRanged, weaponFlags } from './weapons.ts'
 
 export function safetyOf (agent: Agent): SafetySettings {
   return safetySettings((agent.settings as { safety?: unknown }).safety)
@@ -25,6 +26,9 @@ const agents = new WeakMap<Bot, Agent>()
 /** Remembers which agent drives a bot, for code that only has the bot (the fight loop). */
 export function registerAgent (bot: Bot, agent: Agent): void { agents.set(bot, agent) }
 export function agentFor (bot: Bot): Agent | undefined { return agents.get(bot) }
+
+/** A fully drawn bow (or a crossbow): about 6 damage a shot, one shot every 1.2 s with aiming. */
+const BOW = { damage: 6, cooldownMs: 1200 }
 
 const HAND_DROPS = /^(dirt|grass_block|coarse_dirt|rooted_dirt|mud|clay|sand|red_sand|snow_block|podzol|mycelium|gravel)$/
 const SIDES = [[1, 0], [-1, 0], [0, 1], [0, -1]] as const
@@ -128,6 +132,7 @@ export function readSituation (bot: Bot, agent: Agent, o: SituationOpts = {}): S
     food: bot.food,
     defence: defenceOf(bot),
     weapon: bestCarriedWeapon(items.map(i => i.name)),
+    bow: weaponFlags(agent).ranged && hasRanged(bot) ? BOW : null,
     hasFood: !!bestFood(bot),
     blocks,
     difficulty: difficultyOf(bot),

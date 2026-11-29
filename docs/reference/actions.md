@@ -364,7 +364,7 @@ Put on the best armour in the inventory and put a totem of undying or a shield i
 
 ### `ranged_defense`
 
-Deal with mobs shooting at the bot (skeletons, strays, bogged, pillagers, witches, blazes, ghasts, drowned with tridents): shoot back with a bow or crossbow, raise a shield and close in, take cover behind a block (and eat there), or back out of range, depending on health, gear and how many there are. Used by the reflexes and stay_safe.
+Deal with mobs shooting at the bot (skeletons, strays, bogged, pillagers, witches, blazes, ghasts, drowned with tridents): shoot back with a bow or crossbow, raise a shield and close in, take cover behind a block (and eat there), or back out of range, whichever the safety planner expects to cost the least health. Used by the reflexes and stay_safe.
 
 *internal*
 

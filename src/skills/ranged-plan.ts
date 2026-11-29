@@ -1,9 +1,9 @@
 // Pure decisions about mobs that shoot at the bot (no bot, unit-tested): which mobs shoot, whether
-// a projectile in flight will hit the bot, how big a pillager patrol is, what to do about the
-// shooters given health and a graded gear score (shoot back, shield up and close in, take cover,
-// build cover, back off), where the nearest cover is (a spot with a solid block between it and every
-// shooter), where to put blocks for cover on open ground, how long to hide and how far to back off.
-// ranged.ts reads the world into these and runs the response; nothing here touches the world.
+// a projectile in flight will hit the bot, how big a pillager patrol is, a graded gear score, where
+// the nearest cover is (a spot with a solid block between it and every shooter), where to put blocks
+// for cover on open ground, whether it can dig in, how long hiding takes and lasts, and how far to
+// back off. Whether to fight, hide or back off is the safety planner's call (safetyPlan.ts);
+// ranged.ts reads the world into these and runs the pick; nothing here touches the world.
 
 export interface V3 { x: number, y: number, z: number }
 
@@ -87,7 +87,7 @@ export function patrolCount (mobs: readonly { name: string, pos: V3 }[], center:
   return n
 }
 
-// ---- the response ----
+// ---- what ranged_defense does (the safety planner picks, safetyPlan.ts) ----
 
 export interface ShooterView {
   id: number
@@ -100,59 +100,12 @@ export interface ShooterView {
   hurtMe?: boolean
 }
 
-export interface RangedState {
-  health: number
-  /** Armour points worn (iron set = 15). */
-  armor: number
-  /** A bow or crossbow and arrows. */
-  bow: boolean
-  shield: boolean
-  /** A sword or an axe. */
-  melee: boolean
-  /** Damage of its best melee weapon (iron sword 6). Default 6 with `melee`, else 1 (fist). */
-  weaponDamage?: number
-  /** Arrows carried (with `bow`). Default 16 when `bow`. */
-  arrows?: number
-  shooters: readonly ShooterView[]
-  /** Pillager-patrol mobs around (patrolCount). */
-  patrol: number
-  /** A spot behind a block was found nearby. */
-  coverNear: boolean
-  /** How far that spot is (blocks). Unknown counts as right here. */
-  coverDist?: number
-  /** No cover, but it can build some here (blocks in the inventory, placing allowed, a wall plan fits). */
-  canBuild?: boolean
-  /** The wall plan's size: blocks to place and how many of them are a pillar under the bot. Unknown counts as one block. */
-  wallBlocks?: number
-  wallPillar?: number
-  /** It can dig the block under its feet and stand in the hole (digging allowed, safe floor below, no liquid around, not protected): seconds that takes, with the blocks it places after (digInSeconds). Unknown means it can't. */
-  digInSeconds?: number
-  /** Backing off would still gain distance without passing the retreat cap. Default true. */
-  canRetreat?: boolean
-  /** Backing off heads for home (it lies roughly away from the shooters), not just straight away. */
-  home?: boolean
-  /** Combat flags: combat.ranged and combat.shield (default on). */
-  useBow?: boolean
-  useShield?: boolean
-  /** Hide whatever the gear, with this reason (asked for cover, or a charge that just failed). */
-  hide?: string
-}
-
 export type RangedAct = 'shoot' | 'shield_close' | 'charge' | 'cover' | 'build' | 'dig_in' | 'retreat'
 export interface RangedDecision {
   act: RangedAct
   target: number | null
   why: string
-  /** For a retreat: towards home, or straight away from the shooters. */
-  toward?: 'home' | 'away'
 }
-
-/** Health at or below which the bot stops trading shots and hides or backs off. */
-export const RANGED_LOW_HEALTH = 8
-/** Shooters (or patrol mobs) from which the gear score decides between fighting and hiding. */
-export const RANGED_OUTNUMBERED = 3
-/** Armour points of a full iron set. Kept for callers of the old single threshold; the decision now uses gearScore. */
-export const GOOD_ARMOR = 15
 
 // ---- gear score ----
 
@@ -188,83 +141,20 @@ export function gearScore (g: GearView): number {
   return Math.round((armor + shield + weapon + bow + health) * 10) / 10
 }
 
-/**
- * The gear score needed to stand and fight `n` shooters (or patrol mobs). Below RANGED_OUTNUMBERED
- * nothing is needed (the rest of rangedResponse decides); 3 need 65, and each one more 5 more,
- * so iron, a shield and a sword at full health (72) take on 4, and need a bow for 5 or 6.
- */
-export function gearNeeded (n: number): number {
-  if (n < RANGED_OUTNUMBERED) return 0
-  return 65 + 5 * (n - RANGED_OUTNUMBERED)
-}
-
-/** The gear view of a RangedState (filling in the defaults). */
-export function gearOf (s: Pick<RangedState, 'armor' | 'shield' | 'bow' | 'melee' | 'weaponDamage' | 'arrows' | 'health' | 'useBow' | 'useShield'>): GearView {
-  const bow = s.bow && s.useBow !== false
-  return {
-    armor: s.armor,
-    shield: s.shield && s.useShield !== false,
-    weaponDamage: s.weaponDamage ?? (s.melee ? 6 : 1),
-    bow,
-    arrows: bow ? (s.arrows ?? 16) : 0,
-    health: s.health
-  }
-}
-
 /** The shooters that matter now: those with a line to the bot and those that just hurt it. */
 export function activeShooters<T extends ShooterView> (list: readonly T[], range = 24): T[] {
   return list.filter(s => (s.los && s.dist <= range) || s.hurtMe).sort((a, b) => a.dist - b.dist)
 }
 
-// ---- heavy fire: how long each way of hiding leaves the bot in the open ----
+// ---- how long each way of hiding leaves the bot in the open (safetyPlan's cover inputs) ----
 
-/** Hits per second one shooter with a line lands on a bot in the open (a skeleton draws about every 1.5 s and misses some). */
-export const HITS_PER_SHOOTER_S = 0.3
-/** Blocks a second walking (sprinting is faster, but the path bends and starts slowly). */
-export const COVER_WALK_BPS = 5
 /** Seconds to place one cover block (equip, look, click, the server's answer), and one pillar block (jump and place). */
 export const WALL_BLOCK_S = 0.45
 export const PILLAR_BLOCK_S = 0.6
-/** Expected hits under which a way of hiding counts as quick enough under heavy fire. */
-export const QUICK_HITS = 1
-
-/** Hits it expects to take while `seconds` in the open with `shooters` shooting at it. */
-export function exposureHits (seconds: number, shooters: number): number {
-  return Math.max(0, seconds) * Math.max(0, shooters) * HITS_PER_SHOOTER_S
-}
-
-/**
- * Heavy fire: outnumbered (RANGED_OUTNUMBERED+ shooters or patrol mobs) with a gear score under
- * what that many need, or health at RANGED_LOW_HEALTH or less. Building cover in the open or
- * walking far to a spot loses then: each second in sight is hits from every shooter.
- */
-export function heavyFire (s: Pick<RangedState, 'health' | 'shooters' | 'patrol' | 'armor' | 'shield' | 'bow' | 'melee' | 'weaponDamage' | 'arrows' | 'useBow' | 'useShield'>): boolean {
-  if (s.health <= RANGED_LOW_HEALTH) return true
-  const many = Math.max(activeShooters(s.shooters).length, s.patrol)
-  const need = gearNeeded(many)
-  return need > 0 && gearScore(gearOf(s)) < need
-}
-
-/** Cover that far can be reached before taking a hit, more or less (under heavy fire). */
-export function quickCover (dist: number, shooters: number): boolean {
-  return exposureHits(dist / COVER_WALK_BPS, shooters) < QUICK_HITS
-}
-
-/** A wall of `blocks` (`pillar` of them under the bot) can be finished before taking a hit, more or less. */
-export function quickWall (blocks: number, pillar: number, shooters: number): boolean {
-  return exposureHits(wallSeconds(blocks, pillar), shooters) < QUICK_HITS
-}
-
 /** Seconds in the open to build a wall of `blocks` (`pillar` of them under the bot). */
 export function wallSeconds (blocks: number, pillar: number): number {
   return Math.max(0, blocks - pillar) * WALL_BLOCK_S + Math.max(0, pillar) * PILLAR_BLOCK_S
 }
-
-/**
- * Expected hits under which a slow way of hiding (far cover, a bigger wall, digging in) still beats
- * running: backing off is time in the open too, with the shooters following, and Pax died that way.
- */
-export const SLOW_HITS = 3
 
 /** Digging in: the longest dig of the block under its feet worth trying under fire (ms). */
 export const DIG_IN_MAX_MS = 1500
@@ -366,82 +256,6 @@ export function shieldWhileFleeing (s: { shield: boolean, incoming: boolean, sin
   return s.health <= 12 || s.shooters <= 2
 }
 
-/**
- * What to do about mobs shooting at the bot, or null when none has a line to it. In order:
- *  - at RANGED_LOW_HEALTH or less: hide (below);
- *  - 3+ shooters (or a patrol of 3+) and a gear score under gearNeeded for that many: hide;
- *  - a ghast or blaze it can't shoot: hide (or a shield against a blaze);
- *  - a bow or crossbow with arrows: shoot back (the nearest shooter, from 5+ blocks);
- *  - a shield: raise it and close in on the nearest;
- *  - a weapon, health 14+ and at most 2 shooters: charge the nearest in a zig-zag;
- *  - otherwise hide.
- * Hiding means cover when there is some nearby, else building cover when it can, else digging in
- * (standing in a 1-block hole, digInSeconds), else backing off (towards home when home lies away
- * from the shooters); when backing off would pass the retreat cap (canRetreat false) it stands its
- * ground with the bow, shield or weapon it has, except at RANGED_LOW_HEALTH or less, where it backs
- * off anyway.
- * Under heavy fire (heavyFire) every second in sight counts: it takes whichever of cover, a wall
- * where it stands or digging in leaves it the shortest time in the open (exposureHits), as long as
- * that is under SLOW_HITS expected hits; walking to far cover loses to a 2-block wall here. Only
- * when none of them is that quick does it get out of sight by backing off, and the slowest way of
- * hiding is the fallback when it can't back off any further.
- */
-export function rangedResponse (s: RangedState): RangedDecision | null {
-  const active = activeShooters(s.shooters)
-  if (!active.length) return null
-  const nearest = active[0]!
-  const bow = s.bow && s.useBow !== false
-  const shield = s.shield && s.useShield !== false
-  const heavy = heavyFire(s)
-  const n = Math.max(active.length, s.patrol)
-  // each way of hiding with its time in the open (stable order: cover, build, dig in)
-  const ways: { act: 'cover' | 'build' | 'dig_in', s: number, what: string }[] = []
-  if (s.coverNear) ways.push({ act: 'cover', s: (s.coverDist ?? 0) / COVER_WALK_BPS, what: `cover ${Math.round(s.coverDist ?? 0)} blocks off` })
-  if (s.canBuild) ways.push({ act: 'build', s: wallSeconds(s.wallBlocks ?? 1, s.wallPillar ?? 0), what: `a ${s.wallBlocks ?? 1}-block wall` })
-  if (s.digInSeconds !== undefined) ways.push({ act: 'dig_in', s: s.digInSeconds, what: 'digging in' })
-  const retreat = (why: string): RangedDecision => s.home
-    ? { act: 'retreat', target: nearest.id, why: `${why}, towards home`, toward: 'home' }
-    : { act: 'retreat', target: nearest.id, why, toward: 'away' }
-  const hide = (why: string): RangedDecision => {
-    if (heavy) {
-      const best = [...ways].sort((a, b) => a.s - b.s)[0]
-      if (best && exposureHits(best.s, n) < SLOW_HITS) {
-        const skipped = ways.filter(w => w.act !== best.act && w.act === 'cover')
-        const here = best.act === 'build' ? 'building here' : best.act === 'dig_in' ? 'digging in here' : 'the nearest cover'
-        return { act: best.act, target: nearest.id, why: `${why}; heavy fire, ${here}${skipped.length ? ` (${skipped[0]!.what} is too slow)` : ''}` }
-      }
-      if (s.canRetreat !== false) {
-        const slow = ways.map(w => w.what).join(', ')
-        return retreat(`${why}; heavy fire, getting out of sight${slow ? ` (${slow} is too slow)` : ''}`)
-      }
-      if (best) return { act: best.act, target: nearest.id, why: `${why}, nowhere left to back off` }
-    } else if (ways.length) {
-      return { act: ways[0]!.act, target: nearest.id, why }
-    }
-    // at the cap it stands its ground, unless it is about to die: then it keeps running (the caller allows a little more)
-    if (s.canRetreat === false && s.health > RANGED_LOW_HEALTH) {
-      if (bow && nearest.dist >= 5) return { act: 'shoot', target: nearest.id, why: `${why}, nowhere left to back off` }
-      if (shield) return { act: 'shield_close', target: nearest.id, why: `${why}, nowhere left to back off` }
-      if (s.melee && s.health > RANGED_LOW_HEALTH && nearest.name !== 'ghast') return { act: 'charge', target: nearest.id, why: `${why}, nowhere left to back off` }
-    }
-    return retreat(why)
-  }
-  if (s.hide) return hide(s.hide)
-  if (s.health <= RANGED_LOW_HEALTH) return hide(`health ${Math.ceil(s.health)}`)
-  const many = Math.max(active.length, s.patrol)
-  const need = gearNeeded(many)
-  if (need) {
-    const score = gearScore(gearOf(s))
-    if (score < need) return hide(`${many} shooting at me, gear ${Math.round(score)} of ${need} needed`)
-  }
-  if (nearest.name === 'ghast' && !bow) return hide('a ghast and nothing to shoot it with')
-  if (nearest.name === 'blaze' && !bow && !shield) return hide('a blaze and no bow or shield')
-  if (bow && nearest.dist >= 5) return { act: 'shoot', target: nearest.id, why: `bow against the ${nearest.name}` }
-  if (shield) return { act: 'shield_close', target: nearest.id, why: `shield up, closing on the ${nearest.name}` }
-  if (s.melee && s.health >= 14 && active.length <= 2 && nearest.name !== 'ghast') return { act: 'charge', target: nearest.id, why: `charging the ${nearest.name}` }
-  return hide(`no bow or shield against the ${nearest.name}`)
-}
-
 /** Minimum time a way of hiding is kept before switching to another (ms). */
 export const COMMIT_MS = 2000
 const HIDE_ACTS: ReadonlySet<RangedAct> = new Set(['cover', 'build', 'dig_in', 'retreat'])
@@ -469,7 +283,7 @@ export function holdDecision (prev: { d: RangedDecision, at: number } | null, ne
 export function hideMs (health: number): number {
   if (health >= 16) return 3000
   if (health >= 12) return 6000
-  if (health > RANGED_LOW_HEALTH) return 10_000
+  if (health > 8) return 10_000
   return 15_000
 }
 

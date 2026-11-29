@@ -4,12 +4,12 @@
 //     shooter named in damage events, and who owns each arrow;
 //   - rangedSituation() lists the shooters around (line of sight within 24), the patrol size and
 //     whether the bot is under fire;
-//   - ranged_defense (reflexes and stay_safe run it) answers by health and gear: shoot back, shield
-//     up and close in, take cover behind a block (and eat there), build cover on open ground, or
-//     back out of range (at most RETREAT_CAP blocks from where the shooting started). Under heavy
-//     fire (outnumbered with poor gear, or low health) only quick cover or a quick wall counts;
-//     otherwise it gets out of sight (up to FLEE_CAP, towards home when that is away from them),
-//     leaves a cover spot that gets it hit, and blocks arrows with a shield on the way when it has one;
+//   - ranged_defense (reflexes and stay_safe run it) does what the safety planner (safetyPlan.ts)
+//     picks among fight, cover and flee, with the cover spot, wall and dig-in found here as its
+//     inputs: shoot back with a bow, shield up and close in, or charge (fight); walk to cover, build
+//     a wall or dig in, whichever is quickest (cover; and eat there); or back out of range (flee, at
+//     most RETREAT_CAP blocks from where the shooting started, FLEE_CAP when badly hurt, towards home
+//     when that is away from them), blocking arrows with a shield on the way when it has one;
 //   - every shooter and patrol it deals with is remembered as a danger zone (core/danger.ts) for a
 //     few minutes, so scouting and chopping don't walk back into it.
 import { enchantsOf } from './enchants.ts'
@@ -20,8 +20,10 @@ import { fightTarget, lineOfSight, eatNow, fightFood, meleeNear } from './fight.
 import { escapeFight } from './escape.ts'
 import { retreatCheck } from './retreat.ts'
 import { combatRefusal } from './combat.ts'
-import { weaponFlags, hasRanged, readyShield, bestMeleeDamage, blockWithShield } from './weapons.ts'
+import { weaponFlags, readyShield, bestMeleeDamage, blockWithShield } from './weapons.ts'
 import { getHome, sameDimension } from './navigation.ts'
+import { readSituation, safetyOf } from './safety.ts'
+import { safetyPlan, type SafetyOption } from './safetyPlan.ts'
 import { wornArmorPoints } from './gear.ts'
 import { facingTowards } from './guard-plan.ts'
 import type { Block } from 'prismarine-block'
@@ -31,8 +33,8 @@ import { equipFor, toolKindFor, bestToolIn } from './toolkit.ts'
 import { dodgeLayer } from './dodge.ts'
 import { DODGE_DEFAULTS } from './dodgePlan.ts'
 import {
-  isShooter, incoming, patrolCount, rangedResponse, activeShooters, findCover, cappedRetreat, canEatUnderFire, shooterRange,
-  hideMs, stillHiding, leaveCover, planWall, heavyFire, shieldWhileFleeing, gearOf, ILLAGERS, PROJECTILES, RETREAT_CAP, FLEE_CAP,
+  isShooter, incoming, patrolCount, activeShooters, findCover, cappedRetreat, canEatUnderFire, shooterRange,
+  hideMs, stillHiding, leaveCover, planWall, shieldWhileFleeing, wallSeconds, ILLAGERS, PROJECTILES, RETREAT_CAP, FLEE_CAP,
   coverCell, pickCoverBlock, feetCellY, digInRefusal, digInSeconds, holdDecision,
   type ShooterView, type RangedDecision, type RangedAct, type V3, type WallPlan, type GearView
 } from './ranged-plan.ts'
@@ -238,17 +240,15 @@ export function rangedSituation (bot: Bot, radius = RANGED_RADIUS): RangedSituat
 export function gearNow (bot: Bot, agent?: Agent): GearView {
   const items = bot.inventory?.items?.() ?? []
   const flags = agent ? weaponFlags(agent) : { ranged: true, shield: true }
-  return gearOf({
+  const bow = flags.ranged !== false && items.some(i => i.name === 'bow' || i.name === 'crossbow')
+  return {
     health: typeof bot.health === 'number' ? bot.health : 20,
     armor: bot.inventory?.slots ? wornArmorPoints(bot) : 0,
-    shield: items.some(i => i.name === 'shield') || bot.inventory?.slots?.[45]?.name === 'shield',
-    bow: items.some(i => i.name === 'bow' || i.name === 'crossbow'),
-    arrows: items.filter(i => /arrow$/.test(i.name)).reduce((n, i) => n + i.count, 0),
-    melee: items.some(i => /_(sword|axe)$/.test(i.name)),
-    weaponDamage: bestMeleeDamage(items.map(i => i.name)),
-    useBow: flags.ranged,
-    useShield: flags.shield
-  })
+    shield: flags.shield !== false && (items.some(i => i.name === 'shield') || bot.inventory?.slots?.[45]?.name === 'shield'),
+    bow,
+    arrows: bow ? items.filter(i => /arrow$/.test(i.name)).reduce((n, i) => n + i.count, 0) : 0,
+    weaponDamage: bestMeleeDamage(items.map(i => i.name))
+  }
 }
 
 // ---- cover ----
@@ -454,11 +454,21 @@ async function walk (bot: Bot, goal: any, signal: AbortSignal, ms: number, stop:
   } finally { bot.pathfinder.setGoal(null) }
 }
 
+/** The safety option a ranged_defense act carries out (hysteresis: the running one sticks). */
+const OPTION_OF: Record<RangedAct, SafetyOption> = { shoot: 'fight', shield_close: 'fight', charge: 'fight', cover: 'cover', build: 'cover', dig_in: 'cover', retreat: 'flee' }
+
+/** How ranged_defense carries out the safety planner's pick: a bow from 5 blocks, else a raised shield, else a charge; the quickest way of hiding; backing off. */
+function actOf (option: SafetyOption, params: Record<string, unknown>, dist: number, shield: boolean): RangedAct {
+  if (option === 'fight') return params.bow && dist >= 5 ? 'shoot' : shield ? 'shield_close' : 'charge'
+  if (option === 'cover') return params.how === 'spot' ? 'cover' : params.how === 'wall' ? 'build' : params.how === 'dig' ? 'dig_in' : 'retreat'
+  return 'retreat'
+}
+
 export const rangedDefense = defineAction({
   name: 'ranged_defense',
   description: 'Deal with mobs shooting at the bot (skeletons, strays, bogged, pillagers, witches, blazes, ghasts, drowned with tridents): ' +
     'shoot back with a bow or crossbow, raise a shield and close in, take cover behind a block (and eat there), or back out of range, ' +
-    'depending on health, gear and how many there are. Used by the reflexes and stay_safe.',
+    'whichever the safety planner expects to cost the least health. Used by the reflexes and stay_safe.',
   params: z.object({
     cover: z.boolean().default(false).describe('hide or back off instead of fighting, whatever the gear'),
     build: z.boolean().default(true).describe('on open ground, place a few blocks (cobblestone, dirt, planks) for cover when there is none to walk to'),
@@ -570,52 +580,38 @@ export const rangedDefense = defineAction({
         if (face) { await fightTarget(bot, face, signal, { maxMs: 6000, flags: { ...flags, maxChase: 4 } }); continue }
         const items = bot.inventory.items()
         const shield = !!items.find(i => i.name === 'shield') || bot.inventory.slots[45]?.name === 'shield'
-        const melee = items.some(i => /_(sword|axe)$/.test(i.name))
-        const arrows = items.filter(i => /arrow$/.test(i.name)).reduce((n, i) => n + i.count, 0)
         const seen = s.active.some(x => x.los)
         const hide = p.cover ? 'asked to take cover' : stillHiding({ until: hideUntil, now: Date.now(), health: bot.health, seen }) ? 'the last fight went badly' : undefined
         const ents = s.active.map(x => x.e)
         // cover over distance: the near spots first, then further ones before running off
         let cover = coverFor(bot, ents, 8, badCover)
         const here = bot.entity.position
-        const gear = {
-          health: bot.health,
-          armor: wornArmorPoints(bot),
-          bow: !!hasRanged(bot),
-          arrows,
-          shield,
-          melee,
-          weaponDamage: bestMeleeDamage(items.map(i => i.name)),
-          shooters: s.active,
-          patrol: s.patrol,
-          useBow: flags.ranged,
-          useShield: flags.shield
-        }
-        // heavy fire: get well out of sight (further than the usual cap); backing off heads home when that is away from them
-        const heavy = heavyFire(gear)
+        // badly hurt: get well out of sight (further than the usual cap); backing off heads home when that is away from them
+        const hurt = bot.health <= 8
         const home = getHome(agent)
         const safe = home && sameDimension(bot, home) ? home : null
         const shotAt = ents.map(e => e.position)
-        const away = cappedRetreat(origin, here, shotAt, Math.min(28, Math.max(...s.active.map(x => shooterRange(x.name))) + 6), heavy ? FLEE_CAP : RETREAT_CAP, safe)
-        const homeward = !!(away && safe && Math.hypot(safe.x - here.x, safe.z - here.z) >= 6 &&
-          Math.hypot(away.x - safe.x, away.z - safe.z) < Math.hypot(here.x - safe.x, here.z - safe.z) - 1)
-        // a wall (and a hole) is planned even with cover in reach: under heavy fire a far spot loses to a quick wall
-        const wall = p.build && Date.now() > buildFailed && (!cover || heavy) ? coverWallFor(bot, agent, ents) : null
-        const dig = p.digIn && agent.canDig && Date.now() > digFailed && (!cover || heavy) ? digInFor(bot, agent, ents) : null
+        const away = cappedRetreat(origin, here, shotAt, Math.min(28, Math.max(...s.active.map(x => shooterRange(x.name))) + 6), hurt ? FLEE_CAP : RETREAT_CAP, safe)
+        // a wall (and a hole) is planned even with cover in reach: a far spot can lose to a quick wall
+        const wall = p.build && Date.now() > buildFailed ? coverWallFor(bot, agent, ents) : null
+        const dig = p.digIn && agent.canDig && Date.now() > digFailed ? digInFor(bot, agent, ents) : null
         if (!cover && !wall && !dig) cover = coverFor(bot, ents, 14, badCover)
-        const fresh = rangedResponse({
-          ...gear,
-          hide,
-          coverNear: !!cover,
-          coverDist: cover ? Math.hypot(cover.x - here.x, cover.z - here.z) + Math.abs(cover.y - here.y) : undefined,
-          canBuild: !!wall,
-          wallBlocks: wall?.blocks.length,
-          wallPillar: wall?.pillar,
-          digInSeconds: dig?.seconds,
-          canRetreat: !!away,
-          home: homeward
+        // the safety planner picks between fighting back, hiding and backing off
+        const sit = readSituation(bot, agent, {
+          current: prev ? OPTION_OF[prev.d.act] : null,
+          allow: { hold: false, sleep: false, eat: false, creeper: false, go_home: false, shelter: false, cover: true, ...(hide ? { fight: false } : {}), ...(away ? {} : { flee: false }) }
         })
-        if (!fresh) { await sleep(200, signal); continue }
+        const plan = safetyPlan({
+          ...sit,
+          coverDist: cover ? Math.hypot(cover.x - here.x, cover.z - here.z) + Math.abs(cover.y - here.y) : null,
+          wallS: wall ? wallSeconds(wall.blocks.length, wall.pillar) : null,
+          digInS: dig ? dig.seconds : null
+        }, safetyOf(agent))
+        const pick = plan.scores.find(x => x.option === 'fight' || x.option === 'cover' || x.option === 'flee')
+        const nearest = s.active[0]!
+        const fresh: RangedDecision = !pick
+          ? { act: cover ? 'cover' : 'retreat', target: nearest.id, why: hide ?? 'nothing better' }
+          : { act: actOf(pick.option, pick.params, nearest.dist, shield && flags.shield !== false), target: nearest.id, why: hide ? `${hide}: ${pick.why}` : pick.why }
         const possible = (a: RangedAct) => a === 'cover' ? !!cover : a === 'build' ? !!wall : a === 'dig_in' ? !!dig : a === 'retreat' ? !!away : true
         const d = holdDecision(prev, fresh, Date.now(), possible, p.commitSeconds * 1000)
         if (!prev || prev.d.act !== d.act) prev = { d, at: Date.now() }
@@ -701,7 +697,7 @@ export const rangedDefense = defineAction({
 
         // back off: straight away from them, out of range, but not past the cap (with nothing to fight
         // or hide with, a few more blocks beyond it rather than standing in the open)
-        const run = away ?? cappedRetreat(origin, here, shotAt, 8, (heavy ? FLEE_CAP : RETREAT_CAP) + 16, safe)
+        const run = away ?? cappedRetreat(origin, here, shotAt, 8, (hurt ? FLEE_CAP : RETREAT_CAP) + 16, safe)
         if (!run) { await sleep(300, signal); continue }
         const goal = new goals.GoalNear(run.x, run.y, run.z, 3)
         const mv = (bot.pathfinder as any).movements

@@ -1,52 +1,9 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
-  rangedResponse, planWall, lineBlocked, holdDecision, digInRefusal, digInSeconds, coverCell, pickCoverBlock, feetCellY,
-  COMMIT_MS, type RangedState, type ShooterView, type DigInView, type RangedDecision
+  planWall, lineBlocked, holdDecision, digInRefusal, digInSeconds, coverCell, pickCoverBlock, feetCellY,
+  COMMIT_MS, type DigInView, type RangedDecision
 } from '../src/skills/ranged-plan.ts'
-
-// Pax, 25 Nov 2026: stone tools, no armour or shield, 3 pillagers on snowy ground. It flapped between
-// "cover 7 blocks off is too slow" and "cover 15 blocks off is too slow" retreats and was shot dead.
-const pax = { armor: 0, shield: false, melee: true, weaponDamage: 5 }
-let ids = 1
-const sh = (o: Partial<ShooterView> = {}): ShooterView => ({ id: ids++, name: 'pillager', dist: 10, los: true, ...o })
-const three = () => [sh({ dist: 9 }), sh({ dist: 11 }), sh({ dist: 13 })]
-const st = (o: Partial<RangedState>): RangedState => ({ health: 14, bow: false, shooters: [], patrol: 0, coverNear: false, ...pax, ...o })
-
-test('heavy fire, cover 7 blocks off: build a 2-block wall here instead', () => {
-  const d = rangedResponse(st({ shooters: three(), coverNear: true, coverDist: 7, canBuild: true, wallBlocks: 2 }))!
-  assert.equal(d.act, 'build')
-  assert.match(d.why, /building here \(cover 7 blocks off is too slow\)/)
-})
-
-test('heavy fire, cover 15 blocks off: build here or dig in, never run', () => {
-  assert.equal(rangedResponse(st({ shooters: three(), coverNear: true, coverDist: 15, canBuild: true, wallBlocks: 2 }))!.act, 'build')
-  const dig = rangedResponse(st({ shooters: three(), coverNear: true, coverDist: 15, digInSeconds: digInSeconds(400, 1) }))!
-  assert.equal(dig.act, 'dig_in')
-  assert.match(dig.why, /digging in here \(cover 15 blocks off is too slow\)/)
-  // a pillar wall is slower than digging in: the quicker one wins
-  assert.equal(rangedResponse(st({ shooters: three(), canBuild: true, wallBlocks: 4, wallPillar: 2, digInSeconds: digInSeconds(300, 0) }))!.act, 'dig_in')
-})
-
-test('light fire, cover 3 blocks off: walk to it', () => {
-  const one = [sh({ name: 'skeleton', dist: 12 })]
-  assert.equal(rangedResponse(st({ health: 6, shooters: one, coverNear: true, coverDist: 3, canBuild: true, wallBlocks: 2 }))!.act, 'cover')
-  // not heavy: cover first, then a wall, then digging in, then backing off
-  const hide = { hide: 'asked to take cover', health: 20, shooters: one }
-  assert.equal(rangedResponse(st({ ...hide, coverNear: true, coverDist: 3 }))!.act, 'cover')
-  assert.equal(rangedResponse(st({ ...hide, canBuild: true, digInSeconds: 1 }))!.act, 'build')
-  assert.equal(rangedResponse(st({ ...hide, digInSeconds: 1 }))!.act, 'dig_in')
-})
-
-test('no blocks and no dig: back off towards home', () => {
-  const d = rangedResponse(st({ shooters: three(), home: true }))!
-  assert.equal(d.act, 'retreat')
-  assert.equal(d.toward, 'home')
-  assert.match(d.why, /getting out of sight, towards home/)
-  const away = rangedResponse(st({ shooters: three() }))!
-  assert.equal(away.act, 'retreat')
-  assert.equal(away.toward, 'away')
-})
 
 test('snow under the feet: the wall goes into the snow cells, placed against real blocks', () => {
   // ground at y <= 63, a snow layer in every cell at y = 64 (replaceable, no collision)

@@ -38,7 +38,7 @@ When a find_food leg fails because the bot kept running out of air under water, 
 - **THEN** the bot heads to the nearest dry spot and find_food reports that reason
 
 ### Requirement: Ranged threats
-Every bot with reflexes SHALL notice mobs that shoot at it (skeletons, strays, bogged, pillagers, witches, blazes, ghasts, drowned holding a trident) within 24 blocks with a line of sight, projectiles on course for it and hits from range, and ranged_defense SHALL answer by health and gear: shoot back with a bow or crossbow and arrows, raise a shield and close in, charge a lone shooter when healthy and armed, or take cover behind a block and back out of range when there is none, eating only out of the shooters' sight. The reflex SHALL preempt whatever job runs. stay_safe and the reflexes SHALL start it with cover when the safety planner picks cover.
+Every bot with reflexes SHALL notice mobs that shoot at it (skeletons, strays, bogged, pillagers, witches, blazes, ghasts, drowned holding a trident) within 24 blocks with a line of sight, projectiles on course for it and hits from range, and ranged_defense SHALL do what the safety planner picks among fight, cover and flee: fight by shooting back with a bow or crossbow and arrows when the planner shoots, else by raising a shield and closing in, else by charging; cover by the quickest way out of sight the planner chose (a cover spot, a wall where it stands, digging in); flee and cover with no way to hide by backing out of range; eating only out of the shooters' sight. ranged_defense SHALL NOT have a fight-or-hide rule of its own. The reflex SHALL preempt whatever job runs. stay_safe and the reflexes SHALL start it with cover when the safety planner picks cover.
 
 #### Scenario: Starving bot shot by a pillager while scouting
 - **WHEN** a bot at food 0 walks on a find_food leg and a pillager with a line to it hits it with a bolt
@@ -49,12 +49,12 @@ Every bot with reflexes SHALL notice mobs that shoot at it (skeletons, strays, b
 - **THEN** the bot starts ranged_defense before the hit
 
 #### Scenario: Patrol without armour
-- **WHEN** three pillagers have a line to a bot with a sword and a shield but no armour
-- **THEN** it takes cover behind a block if one is within 8 blocks, else builds cover if it can, else backs out of range
+- **WHEN** three skeletons have a line to a bot with a stone sword, no armour and no shield
+- **THEN** the planner does not pick fight; the bot hides behind a block, a wall or in a hole, or backs out of range
 
 #### Scenario: Bow and arrows
-- **WHEN** one skeleton 12 blocks away shoots at a healthy bot that carries a bow and arrows
-- **THEN** it shoots back
+- **WHEN** the planner picks fight against a skeleton 16 blocks away and the bot carries a bow and arrows
+- **THEN** it shoots back instead of walking up
 
 #### Scenario: Low health
 - **WHEN** a skeleton has a line to the bot at 6 health
@@ -64,20 +64,16 @@ Every bot with reflexes SHALL notice mobs that shoot at it (skeletons, strays, b
 - **WHEN** the bot escorts a player above 8 health
 - **THEN** stay_safe leaves archers to protect
 
-### Requirement: Graded gear
-The fight-or-hide decision against 3 or more shooters (or a patrol of 3+) SHALL use a gear score from 0 to 100 made of armour points (up to 35), a shield (20), the best melee weapon's damage (up to 15), a bow or crossbow with arrows (up to 15, nothing without arrows) and health (up to 15). The bot SHALL fight when the score reaches 65 for 3 shooters plus 5 for each one more, and hide otherwise.
+### Requirement: Bow, shield and ghasts in the safety planner
+The safety planner's fight option SHALL know a bow or crossbow with arrows (with combat.ranged on): a shooter or flyer 5 or more blocks away SHALL be shot from where the bot stands when that kills it sooner than walking up (about 6 damage a shot, one every 1.2 s), and the pick SHALL say so (params.bow). Walking up to a shooter with a shield SHALL count 90% of its arrows as blocked. A ghast without a bow SHALL make fighting impossible.
 
-#### Scenario: Iron and a shield against four
-- **WHEN** four pillagers have a line to a bot at full health with iron armour, a shield and an iron sword
-- **THEN** it raises the shield and closes in
+#### Scenario: A bow at range
+- **WHEN** one skeleton 16 blocks off shoots at the bot and it carries a bow and arrows
+- **THEN** the planner's fight shoots it (params.bow) and costs no more than fighting it without the bow
 
-#### Scenario: The same gear against five, or hurt
-- **WHEN** five pillagers have a line to that bot, or four do and it is at 14 health
-- **THEN** it hides
-
-#### Scenario: A bow without arrows
-- **WHEN** the bot carries a bow but no arrows
-- **THEN** the bow adds nothing to its gear score
+#### Scenario: A ghast without a bow
+- **WHEN** a ghast 14 blocks away has a line to a bot with no bow
+- **THEN** fight is refused ("a ghast and nothing to shoot it with")
 
 ### Requirement: Build cover
 When the bot hides from shooters, finds no cover within 8 blocks, may place blocks (settings.canPlace) and carries a filler block, it SHALL place blocks where it stands so that a block is on the line from its head and chest to every shooter's eyes: a wall in the cells around it (a 1x2 wall against one shooter on flat ground), or a 1-2 block pillar with a wall on top when that is cheaper or the ground around won't take blocks. It SHALL prefer cobblestone and dirt over logs and planks. Before placing it SHALL stop, wait (briefly) to stand still on the ground and plan the wall again from there. Snow layers, grass and ferns SHALL be cells it places into and never blocks it places against; snow of 2 or more layers SHALL only be used when it may dig it out first. It SHALL never place in a cell its body overlaps or in a protected area, SHALL place each block against one already there, SHALL use at most 6 blocks, SHALL log that it builds cover and, when the wall fails, why, and SHALL then hide behind the wall as behind found cover. Only when it can't build or dig in SHALL it look for cover up to 14 blocks out and then back off.
@@ -106,16 +102,16 @@ When the bot hides from shooters, finds no cover within 8 blocks, may place bloc
 - **WHEN** the bot carries 30 spruce logs and 12 cobblestone
 - **THEN** it builds with cobblestone
 
-### Requirement: Heavy fire
-Under heavy fire (3 or more shooters or patrol mobs and a gear score under what that many need, or 8 health or less) the bot SHALL take whichever of cover, a wall where it stands or digging in leaves it the shortest time in the open (cover: distance / 5 blocks per second; wall: 0.45 s per block, 0.6 s per pillar block; digging in: the dig time + 0.35 s + 0.45 s per block around the hole), as long as that time x shooters x 0.3 hits per shooter per second is under 3 expected hits. Otherwise it SHALL back off out of sight, sprinting, up to 48 blocks from where the shooting started, towards home when home lies within 100 degrees of straight away from the shooters. The slowest way of hiding SHALL only be used when it can't back off further. A cover spot where it is hit from range SHALL be left at once and not used again in that fight. With a shield it SHALL block an incoming arrow while backing off when at 12 health or less or facing at most 2 shooters, at most every 1.5 s. The rules SHALL be pure (heavyFire, wallSeconds, digInSeconds, fleePoint, shieldWhileFleeing in `src/skills/ranged-plan.ts`).
+### Requirement: Quickest way out of sight
+The safety planner's cover option SHALL hide the quickest way of a cover spot (its distance / 5 blocks per second), a wall where the bot stands (0.45 s per block, 0.6 s per pillar block) and digging in (the dig time + 0.35 s + 0.45 s per block around the hole), as found by ranged_defense, and SHALL name it (params.how: spot, wall, dig, or away when there is none). With no way to hide, or when the planner picks flee, the bot SHALL back off out of sight, sprinting, up to 24 blocks from where the shooting started (48 at 8 health or less), towards home when home lies within 100 degrees of straight away from the shooters. A cover spot where it is hit from range SHALL be left at once and not used again in that fight. With a shield it SHALL block an incoming arrow while backing off when at 12 health or less or facing at most 2 shooters, at most every 1.5 s. The rules SHALL be pure (safetyPlan's cover, wallSeconds, digInSeconds, fleePoint, shieldWhileFleeing).
 
 #### Scenario: Three skeletons, stone sword
 - **WHEN** three skeletons shoot at a bot with a stone sword, no armour and no shield, nothing to build or dig with, and the nearest cover is 9 blocks away
-- **THEN** it walks to the cover (about 1.6 expected hits) instead of backing off in the open
+- **THEN** it walks to the cover instead of trading shots
 
 #### Scenario: Three pillagers, cover 7 or 15 blocks off
 - **WHEN** three pillagers shoot at a bot with stone tools, no armour and no shield, the nearest cover is 7 or 15 blocks away and a 2-block wall fits where it stands
-- **THEN** it builds the wall there and logs "heavy fire, building here (cover 7 blocks off is too slow)"
+- **THEN** it builds the wall there (params.how wall)
 
 #### Scenario: Digging in
 - **WHEN** the same bot has no blocks, may dig, and stands on dirt over stone with cover 15 blocks off
@@ -123,7 +119,7 @@ Under heavy fire (3 or more shooters or patrol mobs and a gear score under what 
 
 #### Scenario: Nothing quick
 - **WHEN** the same bot has no blocks, may not dig, and the nearest cover is 20 blocks away
-- **THEN** it backs off out of sight, towards home when home lies away from the shooters, and logs "heavy fire, getting out of sight"
+- **THEN** it backs off out of sight, towards home when home lies away from the shooters
 
 #### Scenario: Cover right there
 - **WHEN** the same bot has cover 3 blocks away

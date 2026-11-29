@@ -1,10 +1,9 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
-  isShooter, incoming, patrolCount, rangedResponse, activeShooters, canEatUnderFire, lineBlocked, findCover, retreatPoint,
-  gearScore, gearNeeded, hideMs, stillHiding, leaveCover, coverHoldMs, cappedRetreat, planWall,
-  heavyFire, quickCover, quickWall, exposureHits, shieldWhileFleeing, fleePoint, FLEE_CAP,
-  type RangedState, type ShooterView
+  isShooter, incoming, patrolCount, canEatUnderFire, lineBlocked, findCover, retreatPoint,
+  gearScore, hideMs, stillHiding, leaveCover, coverHoldMs, cappedRetreat, planWall,
+  shieldWhileFleeing, fleePoint, FLEE_CAP
 } from '../src/skills/ranged-plan.ts'
 import { creeperMove } from '../src/skills/tactics.ts'
 import { threatReason, rankGuardThreats, etaToPlayer, interceptPoint, pullPlan, type GuardThreat } from '../src/skills/guard-plan.ts'
@@ -49,47 +48,6 @@ test('patrol: pillagers, vindicators, ravagers within range are counted, witches
   assert.equal(patrolCount(mobs, c, 7), 2)
 })
 
-const sh = (o: Partial<ShooterView> & { name: string }): ShooterView => ({ id: Math.floor(Math.random() * 1e6), dist: 12, los: true, ...o })
-const st = (o: Partial<RangedState>): RangedState => ({ health: 20, armor: 0, bow: false, shield: false, melee: true, shooters: [], patrol: 0, coverNear: true, ...o })
-
-test('response: only shooters with a line to the bot (or that just hit it) count', () => {
-  assert.equal(rangedResponse(st({ shooters: [sh({ name: 'skeleton', los: false })] })), null)
-  assert.ok(rangedResponse(st({ shooters: [sh({ name: 'skeleton', los: false, hurtMe: true })] })))
-  assert.deepEqual(activeShooters([sh({ name: 'skeleton', id: 1, dist: 30 }), sh({ name: 'skeleton', id: 2, dist: 10 })]).map(s => s.id), [2], 'beyond 24 blocks is ignored')
-})
-
-test('response: by health and gear', () => {
-  const one = [sh({ name: 'skeleton', id: 9, dist: 12 })]
-  assert.equal(rangedResponse(st({ shooters: one, bow: true }))!.act, 'shoot')
-  assert.equal(rangedResponse(st({ shooters: one, bow: true }))!.target, 9)
-  assert.equal(rangedResponse(st({ shooters: [sh({ name: 'skeleton', dist: 3 })], bow: true, shield: true }))!.act, 'shield_close', 'too close to draw a bow')
-  assert.equal(rangedResponse(st({ shooters: one, shield: true }))!.act, 'shield_close')
-  assert.equal(rangedResponse(st({ shooters: one }))!.act, 'charge', 'healthy with a sword against one skeleton')
-  assert.equal(rangedResponse(st({ shooters: one, health: 12 }))!.act, 'cover', 'no shield and hurt: hide')
-  assert.equal(rangedResponse(st({ shooters: one, health: 12, coverNear: false }))!.act, 'retreat')
-  assert.equal(rangedResponse(st({ shooters: one, melee: false }))!.act, 'cover', 'bare hands')
-  // low health hides whatever the gear
-  assert.equal(rangedResponse(st({ shooters: one, health: 6, bow: true, shield: true, armor: 20 }))!.act, 'cover')
-  assert.equal(rangedResponse(st({ shooters: one, useBow: false, bow: true, shield: true }))!.act, 'shield_close', 'combat.ranged off')
-  assert.deepEqual(rangedResponse(st({ shooters: one, bow: true, hide: 'asked to take cover' }))!.why, 'asked to take cover')
-})
-
-test('response: a pillager patrol outnumbers a bot without good gear', () => {
-  const patrol = [sh({ name: 'pillager', dist: 8 }), sh({ name: 'pillager', dist: 10 }), sh({ name: 'pillager', dist: 11 })]
-  assert.equal(rangedResponse(st({ shooters: patrol, bow: true, shield: true }))!.act, 'cover')
-  assert.equal(rangedResponse(st({ shooters: patrol, bow: true, shield: true, coverNear: false }))!.act, 'retreat')
-  // one pillager in sight, but the patrol around is three strong
-  assert.equal(rangedResponse(st({ shooters: [patrol[0]!], shield: true, patrol: 3 }))!.act, 'cover')
-  // iron armour and a shield: fight
-  assert.equal(rangedResponse(st({ shooters: patrol, bow: true, shield: true, armor: 15 }))!.act, 'shoot')
-})
-
-test('response: ghasts and blazes', () => {
-  assert.equal(rangedResponse(st({ shooters: [sh({ name: 'ghast', dist: 20 })], shield: true }))!.act, 'cover', 'no bow: a ghast can not be reached')
-  assert.equal(rangedResponse(st({ shooters: [sh({ name: 'ghast', dist: 20 })], bow: true }))!.act, 'shoot')
-  assert.equal(rangedResponse(st({ shooters: [sh({ name: 'blaze', dist: 10 })] }))!.act, 'cover')
-  assert.equal(rangedResponse(st({ shooters: [sh({ name: 'blaze', dist: 10 })], shield: true }))!.act, 'shield_close')
-})
 
 test('eating under fire: only out of sight and with nothing in flight', () => {
   const base = { health: 8, food: 14, hasFood: true, exposed: false, incoming: false }
@@ -205,33 +163,6 @@ test('gear score: armour, shield, weapon, bow and arrows, health', () => {
   assert.equal(gearScore({ ...iron, bow: true, arrows: 8 }), 80, 'half the arrows, half the points')
   assert.ok(gearScore({ ...iron, health: 10 }) < gearScore(iron), 'hurt scores lower')
   assert.equal(gearScore({ armor: 20, shield: true, weaponDamage: 8, bow: true, arrows: 64, health: 20 }), 100)
-  assert.equal(gearNeeded(2), 0, 'one or two shooters: no gear check')
-  assert.equal(gearNeeded(3), 65)
-  assert.equal(gearNeeded(5), 75)
-})
-
-test('response: graded gear decides how many shooters it takes on', () => {
-  const n = (k: number) => Array.from({ length: k }, (_, i) => sh({ name: 'pillager', id: i + 1, dist: 8 + i }))
-  const iron = { armor: 15, shield: true, melee: true, weaponDamage: 6 }
-  assert.equal(rangedResponse(st({ ...iron, shooters: n(4) }))!.act, 'shield_close', 'iron, shield and a sword take on 4')
-  assert.equal(rangedResponse(st({ ...iron, shooters: n(5) }))!.act, 'cover', '5 is too many without a bow')
-  assert.equal(rangedResponse(st({ ...iron, bow: true, arrows: 32, shooters: n(5) }))!.act, 'shoot', 'with a bow, 5 is fine')
-  assert.equal(rangedResponse(st({ ...iron, health: 14, shooters: n(4) }))!.act, 'cover', 'hurt, the same gear only takes 3')
-  assert.equal(rangedResponse(st({ ...iron, health: 14, shooters: n(3) }))!.act, 'shield_close')
-  assert.match(rangedResponse(st({ shooters: n(3), shield: true }))!.why, /gear \d+ of 65/)
-  assert.equal(rangedResponse(st({ ...iron, bow: true, arrows: 0, shooters: n(5) }))!.act, 'cover', 'no arrows')
-})
-
-test('response: no cover nearby, build some, else back off; at the cap stand with the shield', () => {
-  const three = [sh({ name: 'skeleton', dist: 10 }), sh({ name: 'skeleton', dist: 12 }), sh({ name: 'pillager', dist: 9 })]
-  assert.equal(rangedResponse(st({ shooters: three, coverNear: false, canBuild: true }))!.act, 'build')
-  assert.equal(rangedResponse(st({ shooters: three, coverNear: true, canBuild: true }))!.act, 'cover', 'walking to cover beats building')
-  assert.equal(rangedResponse(st({ shooters: three, coverNear: false }))!.act, 'retreat')
-  const capped = rangedResponse(st({ shooters: three, coverNear: false, canRetreat: false, shield: true }))!
-  assert.equal(capped.act, 'shield_close')
-  assert.match(capped.why, /nowhere left to back off/)
-  assert.equal(rangedResponse(st({ shooters: three, coverNear: false, canRetreat: false, melee: false }))!.act, 'retreat', 'nothing to fight with')
-  assert.equal(rangedResponse(st({ shooters: three, coverNear: false, canRetreat: false, shield: true, health: 6 }))!.act, 'retreat', 'about to die: keep running')
 })
 
 test('hide time: short when healthy, long when hurt, over early when out of sight', () => {
@@ -308,52 +239,6 @@ test('build cover: pillar up when the ground around will not take blocks', () =>
   const set = new Set(plan!.blocks.map(b => `${b.x},${b.y},${b.z}`))
   const after = (x: number, y: number, z: number) => solid(x, y, z) || set.has(`${x},${y},${z}`)
   for (const dy of [1.0, 1.62]) assert.ok(lineBlocked({ x: 0.5, y: plan!.stand.y + dy, z: 0.5 }, { x: 12.5, y: 65.5, z: 0.5 }, after))
-})
-
-// Pax, 23 Nov 2026: food 12, stone sword, no armour or shield, 3 skeletons at 665 61 -91. It walked to
-// cover 8+ blocks off, held it while being hit, and died in 12 s.
-const paxGear = { armor: 0, shield: false, melee: true, weaponDamage: 5 }
-const three = () => [sh({ name: 'skeleton', id: 1, dist: 10 }), sh({ name: 'skeleton', id: 2, dist: 12 }), sh({ name: 'skeleton', id: 3, dist: 14 })]
-
-test('heavy fire: outnumbered with poor gear, or low health', () => {
-  assert.ok(heavyFire(st({ ...paxGear, shooters: three() })), 'stone sword against 3')
-  assert.ok(!heavyFire(st({ ...paxGear, shooters: three().slice(0, 2) })), 'two shooters is not heavy at full health')
-  assert.ok(heavyFire(st({ ...paxGear, health: 8, shooters: three().slice(0, 1) })), 'low health')
-  assert.ok(!heavyFire(st({ armor: 15, shield: true, melee: true, weaponDamage: 6, shooters: three() })), 'iron, shield and sword take on 3')
-})
-
-test('heavy fire: exposure from the time in the open', () => {
-  assert.equal(exposureHits(2, 3), 2 * 3 * 0.3)
-  assert.equal(exposureHits(-1, 3), 0)
-  assert.ok(quickCover(4, 3), '4 blocks with 3 shooting: under a second')
-  assert.ok(!quickCover(8, 3), '8 blocks with 3 shooting: too long in the open')
-  assert.ok(quickCover(8, 1), '8 blocks with 1 shooting is fine')
-  assert.ok(quickWall(2, 0, 3), 'two blocks')
-  assert.ok(!quickWall(5, 0, 3), 'five blocks against three')
-  assert.ok(!quickWall(3, 2, 3), 'a pillar is slower')
-  assert.ok(quickWall(5, 0, 1), 'five blocks against one shooter')
-})
-
-test('response under heavy fire: the quickest way of hiding, else get out of sight', () => {
-  const s = (o: Partial<RangedState>) => rangedResponse(st({ ...paxGear, shooters: three(), ...o }))!
-  assert.equal(s({ coverNear: true, coverDist: 3 }).act, 'cover', 'cover 3 blocks away')
-  // far cover is still better than running in the open (1.8 s, 1.6 expected hits)
-  assert.equal(s({ coverNear: true, coverDist: 9 }).act, 'cover')
-  assert.equal(s({ coverNear: false, canBuild: true, wallBlocks: 2 }).act, 'build', 'a 2-block wall is quick')
-  assert.equal(s({ coverNear: false, canBuild: true, wallBlocks: 5 }).act, 'build', 'a 5-block wall beats running')
-  const q = s({ coverNear: true, coverDist: 9, canBuild: true, wallBlocks: 2 })
-  assert.equal(q.act, 'build', 'a quick wall beats a far spot')
-  assert.match(q.why, /heavy fire, building here \(cover 9 blocks off is too slow\)/)
-  // too far for anything: get out of sight
-  const far = s({ coverNear: true, coverDist: 20 })
-  assert.equal(far.act, 'retreat')
-  assert.match(far.why, /heavy fire, getting out of sight \(cover 20 blocks off is too slow\)/)
-  // nowhere to back off to: the slow cover is still better than the open
-  assert.equal(s({ coverNear: true, coverDist: 20, canRetreat: false }).act, 'cover')
-  // not heavy (good gear): the old order, any cover first
-  assert.equal(rangedResponse(st({ armor: 15, health: 12, shooters: three().slice(0, 1), coverNear: true, coverDist: 12 }))!.act, 'cover')
-  // the low-health hide is heavy too
-  assert.equal(rangedResponse(st({ health: 6, shooters: three(), coverNear: true, coverDist: 20 }))!.act, 'retreat')
 })
 
 test('flee point: towards home when it lies away from the shooters, else straight away', () => {
