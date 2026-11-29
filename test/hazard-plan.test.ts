@@ -2,7 +2,7 @@
 // pillar out of it and froze to death (2026-11-29 09:39).
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { hazardOf, hazardStepCost, pillarRefusal, inHazard, hazardExit, HAZARD_STEP_COST } from '../src/skills/hazardPlan.ts'
+import { hazardOf, hazardStepCost, pillarRefusal, inHazard, HAZARD_STEP_COST } from '../src/skills/hazardPlan.ts'
 import { planEscape, ESCAPE_ROUTES, RETREAT_DEFAULTS, type EscapeInput } from '../src/skills/retreatPlan.ts'
 
 test('hazards: powder snow unless leather boots, fire unless fire resistance, lava always', () => {
@@ -45,17 +45,3 @@ test('the escape routes skip pillar and bunker in powder snow', () => {
   assert.deepEqual(p.skipped.map(x => x.why), ['standing in powder snow', 'standing in powder snow'])
 })
 
-test('exit: the nearest standable cell with no hazard at the feet, head or floor', () => {
-  // a 3-wide powder snow field on stone; plain ground from x = 2 on
-  const cell = (dx: number, dy: number, _dz: number) => {
-    if (dy === -1) return { name: 'stone', solid: true }
-    if (dy === 0) return { name: Math.abs(dx) <= 1 ? 'powder_snow' : 'air', solid: false }
-    if (dy === 1) return { name: 'air', solid: false }
-    return { name: 'air', solid: false }
-  }
-  const e = hazardExit(cell)!
-  assert.equal(Math.abs(e.dx), 2)
-  assert.equal(e.dz, 0)
-  assert.equal(hazardExit(() => ({ name: 'powder_snow', solid: false })), null, 'nothing but powder snow around')
-  assert.equal(hazardExit(() => null), null)
-})

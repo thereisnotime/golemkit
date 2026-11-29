@@ -12,24 +12,6 @@ After getting air, the drowning reflex SHALL look for dry land out to 48 blocks 
 - **WHEN** the bot gets air 30 blocks from the nearest shore
 - **THEN** it swims to that shore instead of sinking again
 
-### Requirement: Out of a flooded or sealed shaft
-Before travelling (go_home, goto) and before felling a tree, the bot SHALL climb out of a hole it can't walk out of: a shaft with walls at the feet and head and water at the feet or head (day or night), a sealed pit with a lid 1-3 blocks above the head (by day; at night it stays), a pit with walls at the head and no lid, or its own bunker below the opening by day. When the climb fails, go_home and goto SHALL fail at once with the reason instead of walking.
-
-#### Scenario: Flooded bunker shaft
-- **WHEN** the bot stands 3 blocks down in a 1x1 shaft full of water by day
-- **THEN** go_home swims up and out of the shaft before it walks
-
-#### Scenario: Sealed at night
-- **WHEN** the bot is in a sealed bunker at night
-- **THEN** go_home fails with "sheltered in a sealed pit" and the bot stays
-
-### Requirement: climb_out through water
-climb_out SHALL swim up and out when it is in water, SHALL count as out only with open sky above, no liquid at the feet or head and a side it can step onto, SHALL dig a block with water above it when `climbOut.intoWater` is on and the bot has at least `climbOut.intoWaterAir` air, SHALL carve a stair sideways instead when lava is above or it may not dig into the water, and SHALL never dig next to lava.
-
-#### Scenario: Water over the lid
-- **WHEN** the bot is sealed 3 blocks down by day with water above the lid and full air
-- **THEN** it digs the lid, swims up and steps out
-
 ### Requirement: Bunker not by water
 bunker SHALL refuse a spot with water or lava in or beside the opening, and SHALL remember the opening until the bot is out again.
 
@@ -38,11 +20,11 @@ bunker SHALL refuse a spot with water or lava in or beside the opening, and SHAL
 - **THEN** bunker fails with the water's position
 
 ### Requirement: Stuck watchdog
-With `unstick.enabled` on, when the bot stays within `unstick.radius` blocks for `unstick.minutes` while at least `unstick.failures` actions failed, more than worked, and it is not sheltering in a sealed pit at night, the reflexes SHALL log the 3x3x4 blocks around its feet and run one unstick step every `unstick.stepSeconds`: get down first when up a tree or on a perch, climb out to the sky, dig out sideways in the most open direction, swim up (first when in water), walk a short random distance, and whisper an online owner at most every `unstick.reportMinutes`, then start over. A bot that could step out, is in no pit and not in water SHALL only walk (after getting down, when up a tree or on a perch).
+With `unstick.enabled` on, when the bot stays within `unstick.radius` blocks for `unstick.minutes` while at least `unstick.failures` actions failed, more than worked, and it is not sheltering in a sealed pit at night, the reflexes SHALL log the 3x3x4 blocks around its feet and run one unstick step every `unstick.stepSeconds`: the local planner (out of water or a hazard, off a tree or perch, up to the sky), a short random walk, and a whisper to an online owner at most every `unstick.reportMinutes`, then start over. A bot that is dry, not up a tree and has room to walk around SHALL only walk.
 
 #### Scenario: Four hours in a shaft
 - **WHEN** the bot has not moved for 10 minutes in a flooded shaft while go_home and upgrade_tools keep failing
-- **THEN** it swims up, then climbs out, and tells its owner if it is still there after the ladder
+- **THEN** the planner gets it out of the water and up, and it tells its owner if it is still there after the ladder
 
 #### Scenario: Standing at home
 - **WHEN** the bot stands at home on open ground while its chores fail for 10 minutes
@@ -50,18 +32,18 @@ With `unstick.enabled` on, when the bot stays within `unstick.radius` blocks for
 
 #### Scenario: Stuck in a tree
 - **WHEN** the bot has stood on a tree top for 10 minutes while its walks fail
-- **THEN** it runs get_down before anything else
+- **THEN** the planner gets it down to the ground before anything else
 
 ### Requirement: Getting down from heights
-When a walk (goto, go_home, recover_drops) fails while the bot stands on leaves or a log with the ground more than 3 blocks below, or on a perch with a drop of more than 3 on every side, the bot SHALL get down like a player and then walk once more: walk across the perch to an edge and drop onto ground or into water, or break the leaf or log under its feet, whichever costs least. A fall SHALL leave at least `descend.healthMargin` health (fall damage is the fall minus 3; none into water or onto a slime block, a fifth onto hay; leaves don't soften a fall), SHALL never land on or beside lava, powder snow, cactus, magma, fire or another hazard, and a dig SHALL never be planned in a protected area, in the inferred spawn-protection square or where a dig was refused.
+get_down SHALL be the local planner with the goal "ground that is not leaves or a log, with room to walk off"; a walk that sticks up high SHALL get down through the pathfinder fallback.
 
 #### Scenario: Tree top at world spawn
 - **WHEN** the bot stands on the top leaves of a spruce 6 blocks up inside spawn protection with 20 health and goto fails
-- **THEN** it walks to the edge of the canopy and drops off, without digging, and the walk goes on
+- **THEN** the planner walks it off the canopy, without digging, and the walk goes on
 
 #### Scenario: Too hurt to drop
-- **WHEN** the only way down is an 11 block fall onto grass and the bot has 12 health
-- **THEN** it does not jump and get_down says there is no safe way down
+- **WHEN** the only way down is a hurting fall, the bot may not dig and has no health above the margin
+- **THEN** get_down says there is no way and the bot stays
 
 #### Scenario: Water below
 - **WHEN** the bot stands on a pillar 20 blocks above water at 5 health
@@ -77,3 +59,37 @@ With `descend.enabled` on, the pathfinder's longest planned fall SHALL follow th
 #### Scenario: Low health
 - **WHEN** the bot has 4 health
 - **THEN** the pathfinder plans no fall that hurts
+
+### Requirement: Local movement planner
+The bot SHALL get from where it stands to a nearby goal (a cell, any of a set of cells, open sky, dry safe ground, ground off a tree or perch, or closer to a far target) with a planner over a window around it (`localMove.radius`, `localMove.height`) that walks, steps up, sprint-jumps gaps of up to 3, drops, swims, climbs ladders, pillars and bridges with the blocks it carries, and digs. A plan SHALL never run the bot's air out, SHALL leave `localMove.healthMargin` health after all its falls (none that hurt with `localMove.allowDamage` off; fall damage ceil(fall - 3) times the landing's multiplier, none into water), SHALL never land in or beside lava, powder snow, fire, magma, cactus, berry bushes or cobwebs, and SHALL never dig an unbreakable, protected, spawn-protected, refused or no-break block, a block next to lava, or one slower than `localMove.digCapSeconds` (dig time from the best tool carried, five times under water and five times afloat). The search SHALL stop at `localMove.maxNodes` nodes or `localMove.maxMs`; a goal beyond the window SHALL be approached by partial plans, up to `localMove.maxReplans` plans, re-planning whenever the bot ends up off the plan or a dig is refused.
+
+#### Scenario: Tree top in spawn protection
+- **WHEN** the bot stands on a spruce top 6 blocks up inside spawn protection with 20 health
+- **THEN** it walks off the canopy and drops down, without digging
+
+#### Scenario: Water over the lid
+- **WHEN** the bot is sealed 3 blocks down by day with a pond over the lid and full air
+- **THEN** it digs the lid, swims up and steps out; with almost no air it carves its way out through dry stone instead
+
+#### Scenario: Flooded shaft with the rim out of reach
+- **WHEN** the bot floats in a flooded 1x1 shaft whose rim is two above the water, without blocks
+- **THEN** it digs a step into the wall at the surface and climbs out
+
+#### Scenario: Pit without blocks
+- **WHEN** the bot is 4 blocks down a stone pit with no blocks
+- **THEN** it carves stairs up; with digging off it reports there is no way
+
+#### Scenario: Cliff over water
+- **WHEN** the bot stands on a 20 block cliff over a pond at 5 health
+- **THEN** it drops into the water and swims ashore
+
+#### Scenario: Under the ice
+- **WHEN** the bot is under the ice of a frozen lake with bare hands and a hole 4 blocks off
+- **THEN** it swims to the hole instead of breaking ice afloat
+
+### Requirement: Pathfinder fallback
+With `localMove.enabled` on, when the pathfinder fails, stops short of its goal or stalls while the bot moved at most 2 blocks, goto SHALL run the local planner toward the pathfinder's goal and then try the pathfinder once more; after a run that got nowhere, no fallback SHALL run from the same spot within a minute.
+
+#### Scenario: Home straight above a cave
+- **WHEN** the bot stands 54 blocks under its home in a shaft and go_home's walk finds no path
+- **THEN** the planner climbs it toward home window by window and the walk goes on from there

@@ -10,7 +10,7 @@ scopeNote: "Generated from the skills: most are Minecraft; the journal and confi
 Every action is a chat command (`!name args`), an LLM tool and a typed call (`agent.act(name, params)`).
 Positional chat arguments follow the parameter order below; `key=value` works too.
 
-30 skills, 142 actions.
+30 skills, 143 actions.
 
 ## base_projects
 
@@ -1456,7 +1456,7 @@ Say something in public chat.
 
 ## survival
 
-Eating, sleeping, emergency pillars and getting air.
+Eating, sleeping, emergency pillars, getting air, and getting out of holes, water, hazards and off heights (the local planner).
 
 ### `eat`
 
@@ -1489,7 +1489,7 @@ Emergency escape: jump and place blocks underneath to stand on a pillar out of r
 
 ### `climb_out`
 
-Get out of a pit, shaft or cave straight up to open sky: dig the block above if needed, jump and place a block underneath, repeat. Without blocks it carves stair steps up into the wall instead.
+Get out of a pit, shaft, cave or water up to open sky: the local planner digs, pillars, carves stairs or swims, whichever is cheapest with the blocks and air it has (never into lava, never through protected blocks).
 
 | param | type | required | default | description |
 |---|---|---|---|---|
@@ -1527,14 +1527,20 @@ No parameters.
 
 ### `unstick`
 
-Get unstuck after staying in one spot while everything fails (used by the stuck watchdog): climb_out to the sky, dig_out sideways in the most open direction, swim_up out of water, walk a short random distance, or report to the owner.
+Get unstuck after staying in one spot while everything fails (used by the stuck watchdog): move (the local planner: out of water or a hazard, down from a perch, up to the sky, digging, pillaring and swimming as needed), walk a short random distance, or report to the owner.
 
 *internal*
 
 | param | type | required | default | description |
 |---|---|---|---|---|
-| `step` | `climb_out` \| `dig_out` \| `swim_up` \| `walk` \| `report` | yes |  | which way to try |
+| `step` | `move` \| `get_down` \| `climb_out` \| `dig_out` \| `swim_up` \| `walk` \| `report` | yes |  | which way to try (get_down, climb_out, dig_out and swim_up are the planner with one goal) |
 | `why` | string |  |  | what it is stuck on, for the report |
+
+### `get_down`
+
+Get down from a tree top, a pillar or another perch like a player: walk to the edge and drop onto ground or into water (only falls that leave localMove.healthMargin health, never onto lava, powder snow or cactus), or break the leaves or log underfoot (not in protected areas or spawn protection). The pathfinder falls back on the same planner when a walk sticks.
+
+No parameters.
 
 ## woodcutting
 

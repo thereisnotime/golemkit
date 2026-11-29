@@ -1,0 +1,435 @@
+// "Can't get from here to there": reads the window around the bot into the local planner
+// (localPlan.ts) and runs the plan step by step with the controls, digging and placing as it goes,
+// re-planning when the bot ends up somewhere else. One way out of every hole: climb_out (goal: open
+// sky), get_down (ground), leave_hazard and the air reflex (dry ground), the stuck watchdog, and
+// the pathfinder's fallback when it fails without moving (installLocalMove, through helpers.ts).
+import type { Bot } from 'mineflayer'
+import { Vec3 } from 'vec3'
+import type { ActionContext, ActionResult, Agent, Scope as ScopeT } from '../core/index.ts'
+import { ok, fail, fmtPos, sleep, checkAborted, Scope, oxygen, itemName, setPathFailHandler, type PathFailOutcome } from '../core/index.ts'
+import { planLocal, windowAround, localMoveSettings, situation, Grid, AIR_MAX, type LCell, type LocalGoal, type LocalPlan, type LStep, type V, type Situation, type LocalMoveSettings } from './localPlan.ts'
+import { hazardOf } from './hazardPlan.ts'
+import { wearOf } from './hazard.ts'
+import { digBlock, DigRefusedError, findItem } from './world.ts'
+import { inSquare } from './descendPlan.ts'
+import { spawnSquareOf } from './descend.ts'
+import { keepWhenPathing } from '../adapters/minecraft-java/noBreak.ts'
+
+// ---------------------------------------------------------------- blocks to build with
+
+/** Cheap full blocks that don't fall, for pillars, bridges and emergency shelters. */
+const FILLER = /^(dirt|coarse_dirt|grass_block|rooted_dirt|mud|clay|cobblestone|cobbled_deepslate|mossy_cobblestone|netherrack|stone|deepslate|andesite|diorite|granite|calcite|tuff|blackstone|basalt|end_stone|sandstone|red_sandstone|terracotta|.*_terracotta|.*_planks|.*_log|snow_block)$/
+
+/** The most plentiful cheap filler block in the inventory, or null. */
+export function fillerBlock (bot: Bot): string | null {
+  const it = bot.inventory.items().filter(i => FILLER.test(itemName(i))).sort((a, b) => b.count - a.count)[0]
+  return it ? itemName(it) : null
+}
+
+/** Whether an item is a cheap filler block (FILLER), for callers that rank their own pick. */
+export function isFiller (name: string): boolean {
+  return FILLER.test(name)
+}
+
+/** Filler blocks carried, all kinds together. */
+function fillerCount (bot: Bot): number {
+  return bot.inventory.items().filter(i => FILLER.test(itemName(i))).reduce((n, i) => n + i.count, 0)
+}
+
+/**
+ * The cell its feet are in: floor(y), or the layer above when it stands on a block lower than a
+ * full one (a path block, farmland, soul sand: floor(y) is that block itself).
+ */
+export function feetCell (bot: Bot): Vec3 {
+  const p = bot.entity.position.floored()
+  return bot.blockAt(p)?.boundingBox === 'block' ? p.offset(0, 1, 0) : p
+}
+
+/**
+ * Jumps and places `block` underneath, `height` times (stops at a ceiling or when out of blocks).
+ * Returns how many blocks it rose. The pillar action's body, also used to build cover and by the
+ * local planner's pillar step. `log` hears why it stopped early.
+ */
+export async function pillarUp (bot: Bot, signal: AbortSignal, block: string, height: number, log?: (why: string) => void): Promise<number> {
+  const up = new Vec3(0, 1, 0)
+  let placed = 0
+  const stop = (why: string) => { log?.(why); return placed }
+  try {
+    await bot.look(bot.entity.yaw, -Math.PI / 2, true)
+    for (let i = 0; i < height; i++) {
+      checkAborted(signal)
+      const settle = Date.now() + 600
+      while (!bot.entity.onGround && Date.now() < settle) await sleep(50, signal)
+      const feet = feetCell(bot)
+      if (bot.blockAt(feet.offset(0, 2, 0))?.boundingBox !== 'empty') return stop('a block above the head')
+      const it = findItem(bot, block)
+      if (!it) return stop(`no ${block} left`)
+      await bot.equip(it, 'hand')
+      const ground = bot.blockAt(feet.offset(0, -1, 0))
+      if (!ground || ground.boundingBox !== 'block') return stop(`nothing solid under the feet (${ground?.name ?? 'unloaded'})`)
+      bot.setControlState('jump', true)
+      const until = Date.now() + 1500
+      while (bot.entity.position.y < feet.y + 1.05 && Date.now() < until) await sleep(50, signal)
+      try {
+        await bot.placeBlock(ground, up)
+        placed++
+      } catch (e) {
+        await sleep(200, signal)
+        if (bot.blockAt(ground.position.offset(0, 1, 0))?.boundingBox === 'block') placed++
+        else return stop(`could not place under itself: ${(e as Error).message}`)
+      } finally {
+        bot.setControlState('jump', false)
+      }
+      await sleep(250, signal)
+    }
+  } finally {
+    bot.setControlState('jump', false)
+  }
+  return placed
+}
+
+// ---------------------------------------------------------------- reading the world
+
+const WATERY = /^(water|bubble_column|kelp|kelp_plant|seagrass|tall_seagrass)$/
+const CLIMBABLE = /^(ladder|vine|scaffolding|twisting_vines|twisting_vines_plant|weeping_vines|weeping_vines_plant|cave_vines|cave_vines_plant)$/
+
+/** Cells the server refused to break, per bot (kept a while: a refusal stands). */
+const refusedCells = new WeakMap<object, Set<string>>()
+const refusedOf = (bot: object) => { let s = refusedCells.get(bot); if (!s) { s = new Set(); refusedCells.set(bot, s) } return s }
+const key = (p: V) => `${p.x},${p.y},${p.z}`
+
+export function settingsOf (agent: Agent): LocalMoveSettings {
+  return localMoveSettings((agent.settings as { localMove?: unknown } | undefined)?.localMove)
+}
+
+/** The window around the feet as a planner grid. */
+export function gridHere (bot: Bot, agent: Agent, s: LocalMoveSettings, goal?: LocalGoal): { grid: Grid, feet: V } {
+  const f = feetCell(bot)
+  const feet = { x: f.x, y: f.y, z: f.z }
+  const win = windowAround(feet, s, goal)
+  const wear = wearOf(bot)
+  const square = (() => { try { return spawnSquareOf(bot, agent) } catch { return null } })()
+  const refused = refusedOf(bot)
+  const creative = bot.game?.gameMode === 'creative'
+  const effects = (bot.entity as { effects?: unknown }).effects ?? {}
+  const digCache = new Map<number, number | undefined>()
+  const pos = new Vec3(0, 0, 0)
+  const digMsOf = (b: any): number | undefined => {
+    const k = b.stateId ?? b.type
+    if (digCache.has(k)) return digCache.get(k)
+    let ms: number | undefined
+    if (b.hardness !== null && b.hardness !== undefined && b.hardness >= 0) {
+      try {
+        const tool = (bot.pathfinder as { bestHarvestTool?: (b: unknown) => { type: number } | null } | undefined)?.bestHarvestTool?.(b)
+        ms = b.digTime(tool ? tool.type : null, creative, false, false, [], effects)
+      } catch { ms = undefined }
+    }
+    digCache.set(k, ms)
+    return ms
+  }
+  const cell = (x: number, y: number, z: number): LCell => {
+    pos.set(x, y, z)
+    const b = bot.blockAt(pos)
+    if (!b) return { kind: 'unknown' }
+    const name = b.name
+    const isProtected = !!agent.protectedAreas?.isProtected(pos) || inSquare(pos, square)
+    const noBreak = isProtected || refused.has(`${x},${y},${z}`) || keepWhenPathing(name)
+    const base = { name, noBreak, noPlace: isProtected }
+    if (name === 'lava') return { kind: 'lava', name }
+    if (WATERY.test(name) || (b.getProperties?.() as { waterlogged?: unknown } | undefined)?.waterlogged === true) return { kind: 'water', ...base, digMs: b.boundingBox === 'block' ? digMsOf(b) : undefined }
+    if (CLIMBABLE.test(name)) return { kind: 'climb', ...base, digMs: digMsOf(b) }
+    if (name === 'powder_snow') return wear.leatherBoots ? { kind: 'solid', ...base, digMs: digMsOf(b) } : { kind: 'hazard', ...base, digMs: digMsOf(b) }
+    if (b.boundingBox !== 'block' && hazardOf(name, wear)) return { kind: 'hazard', ...base, digMs: digMsOf(b) }
+    if (b.boundingBox === 'block') return { kind: 'solid', ...base, digMs: digMsOf(b) }
+    return { kind: 'air', name }
+  }
+  const sky = new Map<string, boolean>()
+  const top = win.origin.y + win.size.y
+  const skyAbove = (x: number, z: number): boolean => {
+    const k = `${x},${z}`
+    let v = sky.get(k)
+    if (v === undefined) {
+      v = true
+      for (let y = top; y < top + 64 && y < 320; y++) {
+        const b = bot.blockAt(pos.set(x, y, z))
+        if (!b) break
+        if (b.boundingBox === 'block' && !/leaves|glass/.test(b.name)) { v = false; break }
+      }
+      sky.set(k, v)
+    }
+    return v
+  }
+  return { grid: new Grid({ ...win, cell, skyAbove }), feet }
+}
+
+/** Plans from where the bot stands. */
+export function planHere (bot: Bot, agent: Agent, goal: LocalGoal, s = settingsOf(agent)): LocalPlan {
+  const { grid, feet } = gridHere(bot, agent, s, goal)
+  return planLocal(grid, feet, goal, {
+    canDig: !!agent.canDig && bot.game?.gameMode !== 'adventure',
+    blocks: agent.settings?.canPlace === false ? 0 : Math.min(64, fillerCount(bot)),
+    air: Math.round(oxygen(bot) * AIR_MAX / 20),
+    health: bot.health ?? 20,
+    healthMargin: s.healthMargin,
+    allowDamage: s.allowDamage,
+    canSprint: (bot.food ?? 20) > 6,
+    digCapMs: s.digCapMs,
+    maxNodes: s.maxNodes,
+    maxMs: s.maxMs,
+    now: () => performance.now()
+  })
+}
+
+/** Where the bot stands, for the stuck watchdog: free to walk around, in water, up a tree. */
+export function situationHere (bot: Bot, agent: Agent): Situation | null {
+  try {
+    const s = settingsOf(agent)
+    const { grid, feet } = gridHere(bot, agent, { ...s, radius: Math.min(s.radius, 6), height: 12 })
+    return situation(grid, feet)
+  } catch { return null }
+}
+
+// ---------------------------------------------------------------- running a plan
+
+/** Bots running a plan up to the sky (climb_out): the reflexes keep climbing rather than stop to fight. */
+const climbingBots = new WeakSet<object>()
+
+/** Whether this bot is climbing out of a cave or pit right now. */
+export function isClimbingOut (bot: object): boolean {
+  return climbingBots.has(bot)
+}
+
+const center = (p: V) => new Vec3(p.x + 0.5, p.y, p.z + 0.5)
+const same = (a: V, b: V) => a.x === b.x && a.y === b.y && a.z === b.z
+const flat = (bot: Bot, t: Vec3) => Math.hypot(bot.entity.position.x - t.x, bot.entity.position.z - t.z)
+const inWaterNow = (bot: Bot) => !!(bot.entity as { isInWater?: boolean }).isInWater
+
+/** Holds the controls toward a cell centre until `done` or the time runs out. */
+async function steer (bot: Bot, target: Vec3, signal: AbortSignal, ms: number, controls: { jump?: boolean, sprint?: boolean, sneak?: boolean, forward?: boolean }, done: () => boolean): Promise<boolean> {
+  const until = Date.now() + ms
+  try {
+    bot.setControlState('sprint', !!controls.sprint)
+    bot.setControlState('sneak', !!controls.sneak)
+    while (Date.now() < until) {
+      checkAborted(signal)
+      if (done()) return true
+      if (controls.forward !== false && flat(bot, target) > 0.15) {
+        await bot.lookAt(target.offset(0, 1.6, 0), true)
+        bot.setControlState('forward', true)
+      } else bot.setControlState('forward', false)
+      if (controls.jump) bot.setControlState('jump', true)
+      await sleep(50, signal)
+    }
+    return done()
+  } finally {
+    bot.clearControlStates()
+  }
+}
+
+async function digCells (bot: Bot, cells: readonly V[], signal: AbortSignal, floating: boolean): Promise<void> {
+  for (const c of cells) {
+    checkAborted(signal)
+    const b = bot.blockAt(new Vec3(c.x, c.y, c.z))
+    if (!b || b.name === 'air' || b.name === 'cave_air' || WATERY.test(b.name) || b.name === 'lava') continue
+    const tool = (bot.pathfinder as { bestHarvestTool?: (b: unknown) => unknown } | undefined)?.bestHarvestTool?.(b)
+    if (tool) await bot.equip(tool as never, 'hand').catch(() => {})
+    // afloat: keep swimming so it doesn't sink out of reach of the block
+    if (floating) bot.setControlState('jump', true)
+    try { await digBlock(bot, b, signal) } finally { bot.setControlState('jump', false) }
+  }
+}
+
+/** Runs one step. Throws on a refused dig or an abort; returns false when it didn't get there. */
+async function runStep (bot: Bot, st: LStep, signal: AbortSignal): Promise<boolean> {
+  const to = center(st.to)
+  const floating = inWaterNow(bot) && (st.move === 'swimUp' || st.move === 'up' || st.move === 'breathe')
+  await digCells(bot, st.dig, signal, floating)
+  const at = () => same(feetCell(bot), st.to)
+  const near = () => flat(bot, to) < 0.3
+  const landed = () => (bot.entity.onGround || inWaterNow(bot)) && bot.entity.position.y <= st.to.y + 0.6 && near()
+  switch (st.move) {
+    case 'walk':
+    case 'swim':
+      return await steer(bot, to, signal, 1500, { jump: st.move === 'swim' }, () => near() && Math.floor(bot.entity.position.y + 0.01) === st.to.y) || at()
+    case 'bridge': {
+      const block = fillerBlock(bot)
+      const it = block ? findItem(bot, block) : null
+      if (!it || !st.place) return false
+      await bot.equip(it, 'hand')
+      const ref = bot.blockAt(new Vec3(st.from.x, st.from.y - 1, st.from.z))
+      if (!ref) return false
+      const face = new Vec3(st.to.x - st.from.x, 0, st.to.z - st.from.z)
+      try { await bot.placeBlock(ref, face) } catch { await sleep(200, signal) }
+      if (bot.blockAt(new Vec3(st.place.x, st.place.y, st.place.z))?.boundingBox !== 'block') return false
+      return await steer(bot, to, signal, 1500, { sneak: true }, near) || at()
+    }
+    case 'drop':
+      return await steer(bot, to, signal, 1500 + 400 * Math.max(1, st.from.y - st.to.y), {}, landed) || at()
+    case 'up':
+      return await steer(bot, to, signal, 2000, { jump: true }, () => near() && bot.entity.position.y >= st.to.y - 0.05) || at()
+    case 'gap': {
+      const start = bot.entity.position.clone()
+      const d = Math.hypot(to.x - start.x, to.z - start.z)
+      let jumped = false
+      return await steer(bot, to, signal, 1000 + 400 * d, { sprint: true }, () => {
+        const gone = Math.hypot(bot.entity.position.x - start.x, bot.entity.position.z - start.z)
+        if (!jumped && gone >= 0.5) { bot.setControlState('jump', true); jumped = true }
+        else if (jumped && gone >= 1) bot.setControlState('jump', false)
+        return jumped && bot.entity.onGround && near()
+      }) || at()
+    }
+    case 'swimUp':
+    case 'climbUp':
+      return await steer(bot, to, signal, 2500, { jump: true, forward: false }, () => bot.entity.position.y >= st.to.y) || at()
+    case 'swimDown':
+    case 'climbDown':
+      return await steer(bot, to, signal, 2500, { sneak: true, forward: false }, () => bot.entity.position.y < st.to.y + 0.5) || at()
+    case 'pillar': {
+      const block = fillerBlock(bot)
+      if (!block) return false
+      return await pillarUp(bot, signal, block, 1) === 1
+    }
+    case 'digDown': {
+      await sleep(150, signal)
+      return await steer(bot, to, signal, 3000, { forward: false }, landed) || at()
+    }
+    case 'breathe':
+      await steer(bot, to, signal, 1000, { jump: inWaterNow(bot), forward: false }, () => false)
+      return true
+  }
+}
+
+export interface LocalMoveOptions {
+  /** Plans per run (default the localMove.maxReplans setting). */
+  maxReplans?: number
+  /** Stop after rising this far (climb_out maxBlocks). */
+  maxRise?: number
+  /** Label for the log. */
+  why?: string
+}
+
+/** What a run ended with, for callers that need more than the message. */
+export interface LocalMoveResult extends ActionResult {
+  /** Reached the goal (not just closer). */
+  reached: boolean
+  /** Blocks it moved. */
+  moved: number
+}
+
+type MoveCtx = Pick<ActionContext, 'bot' | 'agent' | 'signal' | 'log'>
+
+/**
+ * Gets to `goal` with the local planner: plan, run the steps, re-plan when the bot ends up off the
+ * plan or a dig is refused (remembered, and recorded as protected), and after a partial plan (the
+ * goal beyond the window). Honours the signal; the controls are released whatever happens.
+ */
+export async function localMove (ctx: MoveCtx, goal: LocalGoal, o: LocalMoveOptions = {}): Promise<LocalMoveResult> {
+  const { bot, agent, signal, log } = ctx
+  const s = settingsOf(agent)
+  const start = bot.entity.position.clone()
+  const startY = Math.floor(start.y)
+  const tries = o.maxReplans ?? s.maxReplans
+  const refused = refusedOf(bot)
+  const scope = new Scope('local-move', signal)
+  scope.add(() => { try { bot.clearControlStates() } catch {} })
+  if (goal.kind === 'sky') { climbingBots.add(bot); scope.add(() => climbingBots.delete(bot)) }
+  try { bot.pathfinder?.setGoal(null) } catch {}
+  const moved = () => Math.round(bot.entity.position.distanceTo(start))
+  const done = (okay: boolean, reached: boolean, msg: string): LocalMoveResult => ({ ...(okay ? ok(msg) : fail(msg)), reached, moved: moved() })
+  let lastEnd = ''
+  let why = ''
+  try {
+    for (let round = 0; round < tries; round++) {
+      checkAborted(signal)
+      if (o.maxRise !== undefined && Math.floor(bot.entity.position.y) - startY >= o.maxRise) return done(false, false, `rose ${o.maxRise} blocks and still not there, at ${fmtPos(bot.entity.position)}`)
+      const plan = planHere(bot, agent, goal, s)
+      log.debug(`local move (${o.why ?? goal.kind}) at ${fmtPos(feetCell(bot))}: ${plan.why}, ${plan.nodes} nodes${plan.steps.length ? `: ${plan.steps.map(x => x.move).join(' ')}` : ''}`)
+      if (!plan.ok) return done(false, false, `${plan.why} (${goalText(goal)}), at ${fmtPos(bot.entity.position)}`)
+      if (plan.complete && !plan.steps.length) return done(true, true, round ? `got there: ${fmtPos(bot.entity.position)} (${goalText(goal)})` : `already there (${goalText(goal)})`)
+      const endKey = key(plan.steps[plan.steps.length - 1]!.to)
+      if (!plan.complete && endKey === lastEnd) return done(false, false, `no further (${goalText(goal)}), at ${fmtPos(bot.entity.position)}`)
+      lastEnd = plan.complete ? '' : endKey
+      let all = true
+      for (const st of plan.steps) {
+        checkAborted(signal)
+        let arrived = false
+        try {
+          arrived = await runStep(bot, st, signal)
+        } catch (e) {
+          checkAborted(signal)
+          if (e instanceof DigRefusedError) {
+            const c = st.dig.find(p => bot.blockAt(new Vec3(p.x, p.y, p.z))?.boundingBox === 'block')
+            if (c) { refused.add(key(c)); agent.markProtected?.(new Vec3(c.x, c.y, c.z)) }
+            why = (e as Error).message
+          } else why = `${st.move} failed: ${(e as Error).message}`
+        }
+        if (!arrived || !same(feetCell(bot), st.to)) {
+          all = false
+          if (!why) why = `${st.move} ended at ${fmtPos(feetCell(bot))}, not ${fmtPos(st.to)}`
+          log.debug(`local move: ${why}; planning again`)
+          break
+        }
+      }
+      if (all && plan.complete) return done(true, true, `${goalText(goal)}: at ${fmtPos(bot.entity.position)} after ${plan.steps.length} steps (${plan.steps.map(x => x.move).filter((m, i, a) => a.indexOf(m) === i).join(', ')})`)
+      why = ''
+    }
+    return done(false, false, `still not there after ${tries} plans (${goalText(goal)}), at ${fmtPos(bot.entity.position)}`)
+  } finally {
+    scope.dispose()
+  }
+}
+
+function goalText (g: LocalGoal): string {
+  switch (g.kind) {
+    case 'sky': return 'open sky'
+    case 'dry': return 'dry ground'
+    case 'ground': return 'down on the ground'
+    case 'cell': return `to ${fmtPos(g.at)}`
+    case 'cells': return `to one of ${g.cells.length} spots`
+    case 'toward': return `toward ${fmtPos(g.at)}`
+  }
+}
+
+// ---------------------------------------------------------------- the pathfinder's fallback
+
+/** A pathfinder goal's target and range, or null for goals it can't place (follow, composite). Pure. */
+export function goalTarget (goal: unknown, here: V): { at: V, range: number } | null {
+  const g = goal as { x?: unknown, y?: unknown, z?: unknown, rangeSq?: unknown, pos?: { x: number, y: number, z: number }, constructor?: { name?: string } }
+  if (typeof g?.x === 'number' && typeof g.z === 'number') {
+    const range = typeof g.rangeSq === 'number' ? Math.sqrt(g.rangeSq) : g.constructor?.name === 'GoalGetToBlock' ? 1 : 0
+    return { at: { x: Math.floor(g.x), y: typeof g.y === 'number' ? Math.floor(g.y) : here.y, z: Math.floor(g.z) }, range: typeof g.y === 'number' ? range : Math.max(range, 2) }
+  }
+  if (g?.pos && typeof g.pos.x === 'number') return { at: { x: Math.floor(g.pos.x), y: Math.floor(g.pos.y), z: Math.floor(g.pos.z) }, range: 3 }
+  return null
+}
+
+/** After a run that got nowhere, no fallback from the same spot (whatever the target: a chase changes it every second) for this long. */
+const RETRY_MS = 60_000
+
+/**
+ * Per session: when the pathfinder fails or stalls without moving the bot, the local planner tries
+ * to get it to the goal (or closer); goto then asks the pathfinder once more. A spot where that
+ * got nowhere isn't tried again for RETRY_MS. Off with
+ * localMove.enabled. Undone when the scope is disposed.
+ */
+export function installLocalMove (agent: Agent, bot: Bot, scope: ScopeT): void {
+  const failedAt = new Map<string, number>()
+  scope.add(setPathFailHandler(bot, async (goal, signal, err): Promise<PathFailOutcome> => {
+    const s = settingsOf(agent)
+    if (!s.enabled || !bot.entity) return 'no'
+    const f = feetCell(bot)
+    const t = goalTarget(goal, { x: f.x, y: f.y, z: f.z })
+    if (!t) return 'no'
+    const k = key(f)
+    const last = failedAt.get(k)
+    if (last !== undefined && Date.now() - last < RETRY_MS) return 'no'
+    agent.log.info(`pathfinder stuck at ${fmtPos(f)} (${err.message}): local planner to ${fmtPos(t.at)}`)
+    const r = await localMove({ bot, agent, signal, log: agent.log }, { kind: 'cell', at: t.at, range: t.range }, { why: 'pathfinder fallback' })
+    agent.log.info(`local planner: ${r.message}`)
+    if (r.reached) return 'reached'
+    if (r.moved >= 2) return 'moved'
+    failedAt.set(k, Date.now())
+    if (failedAt.size > 64) failedAt.delete(failedAt.keys().next().value!)
+    return 'no'
+  }))
+}

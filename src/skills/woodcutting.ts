@@ -5,7 +5,7 @@ import { defineSkill, defineAction, z, ok, fail, checkAborted, fmtPos, goals, sl
 import { reachBlock, within, placeAt, findItem, isReplaceable, digBlock, DigRefusedError, gotoWithin } from './world.ts'
 import { pickupNearby } from './pickup.ts'
 import { ensureTool, inventoryCounts, planksFor } from './toolkit.ts'
-import { fillerBlock, escapeBox, ShelteredError } from './survival.ts'
+import { fillerBlock, assertNotSheltered, ShelteredError } from './survival.ts'
 import { autoUpgrade } from './progression.ts'
 import { scoutWaypoints, compass, type XZ } from './foodPlan.ts'
 import { actionTrip, isTurnBack } from './trip.ts'
@@ -136,10 +136,9 @@ export async function fellTree ({ bot, agent, signal, log }: Pick<ActionContext,
   // Trees in areas where the server refuses breaking (spawn protection) are skipped; if a cut
   // gets refused anyway, the area is remembered and the next tree is tried. Trees in (or past) a
   // remembered danger zone (a skeleton or patrol from a recent fight) are skipped too.
-  // in a hole (its bunker, a flooded shaft, a pit): out first, or no tree is ever reachable from there
+  // sealed in a pit at night: stay (in any other hole the walk to the tree falls back on the local planner)
   try {
-    const box = await escapeBox({ bot, agent, signal, log } as ActionContext)
-    if (box && !box.ok) return fail(`couldn't get to any tree: ${box.note}`)
+    assertNotSheltered({ bot })
   } catch (e) {
     if (e instanceof ShelteredError) return fail(`${e.message}, at ${fmtPos(bot.entity.position)}`)
     throw e

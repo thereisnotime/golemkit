@@ -196,11 +196,11 @@ The bot SHALL keep a way of hiding (cover, a wall, digging in, backing off) for 
 - **THEN** it keeps backing off for at least 2 s and logs one line
 
 ### Requirement: Out of a sealed pit before walking
-Before walking, `goto` and `go_home` SHALL climb out when the bot is boxed in (solid on all four sides at feet and head level with a solid block within 3 above) by day. At night they SHALL stay in the pit and fail with the reason instead.
+At night, `goto`, `go_home` and `chop_tree` SHALL stay in a sealed pit (solid on all four sides at feet and head level, a solid block within 3 above, not flooded) and fail with "sheltered in a sealed pit, staying until morning". By day the walk out SHALL be an ordinary walk: the pathfinder, and the local planner when it finds no way.
 
 #### Scenario: interrupted bunker
 - **WHEN** the bot is at the bottom of its sealed 3-deep bunker by day and stay_safe calls go_home
-- **THEN** it digs the lid, climbs out, then walks home
+- **THEN** the walk finds no path, the local planner digs the lid and climbs out, then it walks home
 
 #### Scenario: interrupted bunker at night
 - **WHEN** the same happens at night
@@ -211,15 +211,8 @@ Before walking, `goto` and `go_home` SHALL climb out when the bot is boxed in (s
 - **THEN** it walks out normally without digging up
 
 ### Requirement: Air loop escape
-When the air action runs `reflexes.airLoopRuns` times within `airLoopMinutes` and `airLoopRadius` blocks, the bot SHALL dig out to open sky after getting air instead of staying in the water.
+When the air action runs `reflexes.airLoopRuns` times within `airLoopMinutes` and `airLoopRadius` blocks, the bot SHALL ask the local planner for open sky after getting air instead of dry ground.
 
 #### Scenario: flooded pocket under a roof
 - **WHEN** the bot needed air three times in the same pocket within three minutes
 - **THEN** after the next breath it climbs out to the sky
-
-### Requirement: Climb to a home above
-go_home SHALL climb up (dig and pillar to open sky) before walking when home is at least `goHome.climbBelow` blocks straight above within `goHome.climbNear` blocks across, and again after a walk that ends there, up to `goHome.climbMax` blocks.
-
-#### Scenario: shaft under home
-- **WHEN** the bot stands 54 blocks under its home in a shaft
-- **THEN** go_home climbs to the sky and then walks home instead of failing "1 block away"

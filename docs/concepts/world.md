@@ -420,8 +420,9 @@ that hurt or trap: powder snow (fine with leather boots, which hold the bot up),
 magma, campfires, cactus, berry bushes, wither roses and cobwebs. Every path step into, onto or
 under one costs 100 more (`hazardStepExclusion` on the pathfinder's Movements); `pillar`, the
 pillar route and the bunker route refuse to start in or on one; and when the bot has been in one
-(feet or head) for a second, the reflexes run `leave_hazard`, which walks to the nearest safe
-standable cell within 4 blocks. That step out takes the body from any reflex but `water_bucket`
+(feet or head) for a second, the reflexes run `leave_hazard`, which asks the
+[local planner](#local-movement-planner) for the nearest dry, safe ground (digging out of the
+powder snow if it must; it never steps or drops onto a hazard). That step out takes the body from any reflex but `water_bucket`
 and `air`. The fight loop's and the escape sprint's steering (`safeStep`) already refused hazard
 steps.
 
@@ -1015,15 +1016,52 @@ settings:
 Phantoms fly, so a bot without a weapon can't win against them. When phantoms attack at night
 and the bot is unarmed or hurt (and can dig, outside protected areas), reflexes run `bunker`:
 dig straight down 3 blocks, seal the hole with a dug block, wait for morning (or until the mobs
-leave), climb back out with `climb_out` (dig the block above, jump, place a block underneath, until open sky), and check it really is back at the surface. It won't start when the bot is already under cover. Players and LLMs can call `bunker` and `climb_out` too.
+leave), climb back out with `climb_out` (the [local planner](#local-movement-planner) to open sky: through the seal, into water above it when there is air for it), and check it really is back at the surface. It won't start when the bot is already under cover. Players and LLMs can call `bunker` and `climb_out` too.
 
 When something interrupts `bunker` before it climbs out (a fight, stay_safe sending it home), the
-bot is left at the bottom of a sealed shaft. `goto` and `go_home` check for that first: solid on all
-four sides at the feet and at the head with a lid within 3 blocks (`boxedIn` in `pitPlan.ts`; a
-room with a door doesn't count), and climb out before walking, by day. At night they stay in the
-sealed pit and fail with `sheltered in a sealed pit, staying until morning`: Pax sat sealed 3 blocks
-down for an hour while `go_home` timed out every 5 minutes, and the first fix climbed out at night
-and got it killed twice in 10 minutes.
+bot is left at the bottom of a sealed shaft. By day the walk out is an ordinary one: the pathfinder
+finds no way and the [local planner](#local-movement-planner) digs or pillars out. At night
+`goto`, `go_home` and `chop_tree` stay in the sealed pit (solid on all four sides at the feet and
+the head, a lid within 3 blocks, not flooded; a room with a door doesn't count) and fail with
+`sheltered in a sealed pit, staying until morning`: Pax sat sealed 3 blocks down for an hour while
+`go_home` timed out every 5 minutes, and the first fix climbed out at night and got it killed twice
+in 10 minutes.
+
+## Local movement planner
+
+"Can't get from here to there" used to get a special case per incident: climbing out of pits, a
+flooded shaft with water over the lid, a tree top inside spawn protection, powder snow, a frozen
+lake, the pathfinder's 3 block drop limit, a home straight above a cave. They are one problem, and
+`src/skills/localPlan.ts` (pure, `test/local-plan.test.ts`) solves it: A* over a small window
+around the bot (17 x 24 x 17 by default, `localMove.radius` and `localMove.height`) read from the
+world, with the moves a player would use, each costed in game ticks:
+
+| Move | Cost (ticks) | Rules |
+|---|---|---|
+| walk / swim | 4.6 / 8 a block, diagonals x1.41 | diagonals never cut a corner |
+| step up | 8 | from the ground, a ladder, or the water surface onto a ledge |
+| sprint-jump | 3.6 a block + 4 + 6 per gap block | gaps of 1-3 (3 needs food to sprint) |
+| drop | 4.6 + 5 sqrt(fall) + 20 per point of damage | damage ceil(fall - 3) x the landing (none into water or onto slime, a fifth onto hay, half onto a bed); never into or beside lava, powder snow, fire, magma, cactus, berry bushes or cobwebs; all falls of a plan leave `localMove.healthMargin` |
+| swim up / down | 5 a block | air: 300 ticks, -1 a tick with the head under water, +4 out of it; a plan never runs out |
+| ladder up / down | 8.5 / 6.7 | ladders, vines, scaffolding |
+| pillar | 12 | jump and place underneath; dry feet on solid ground, a block carried |
+| bridge | 4.6 + 10 | place a block under the next cell, then walk on |
+| dig | dig time + 4 | from the block's hardness and the best tool carried, x5 head under water, x5 afloat (vanilla); never unbreakable, protected, spawn-protected, refused or no-break blocks, digs over `localMove.digCapSeconds`, or a block next to lava; a dug block next to water floods |
+
+The state is the cell, the blocks left, the air left and the damage taken, so a plan respects what
+it carries and how long it can hold its breath. Goals: a cell (within a range), any of a set of
+cells, open sky, dry safe ground, ground that isn't a tree or a perch, or toward a far target. The
+search stops at `localMove.maxNodes` / `localMove.maxMs`; when the goal is beyond the window it
+returns the plan that gets closest, and the executor (`localMove.ts`) runs it and plans again from
+there, up to `localMove.maxReplans` plans. The executor drives the controls step by step, digs and
+places, and plans again when the bot ends up somewhere else or a dig is refused (that block is then
+remembered and marked protected).
+
+It runs in one place for walking: when the pathfinder fails or stalls and the bot moved less than
+2 blocks (`goto` in the adapter's helpers, so every walk gets it), the planner heads for the
+pathfinder's goal, then the pathfinder gets one more go. A spot where that got nowhere isn't tried
+again for a minute. `climb_out` (open sky), `get_down` (ground), `leave_hazard` and the air reflex (dry
+ground) and the stuck watchdog are thin calls into it. The pathfinder still does long distances.
 
 ## Tools, stone and wood
 
@@ -1064,7 +1102,7 @@ digging allowed, an x/z-only goal let the pathfinder tunnel straight through the
 into ravines. A leg that ends up more than 12 blocks below both its start and its target under a
 roof stops with `TravelUndergroundError`.
 
-`goto` then climbs out (`climb_out`: dig up and pillar, or carve stair steps without blocks) and
+`goto` then climbs out (`climb_out`, the local planner to open sky) and
 tries again; it also climbs out first when it starts deep under a roof on a trip of more than 24
 blocks. A fight pauses the climb instead of cancelling it.
 

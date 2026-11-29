@@ -557,7 +557,7 @@
       },
       {
         "name": "climb_out",
-        "description": "Get out of a pit, shaft or cave straight up to open sky: dig the block above if needed, jump and place a block underneath, repeat. Without blocks it carves stair steps up into the wall instead.",
+        "description": "Get out of a pit, shaft, cave or water up to open sky: the local planner digs, pillars, carves stairs or swims, whichever is cheapest with the blocks and air it has (never into lava, never through protected blocks).",
         "inputSchema": {
           "$schema": "https://json-schema.org/draft/2020-12/schema",
           "type": "object",
@@ -606,7 +606,7 @@
       },
       {
         "name": "get_down",
-        "description": "Get down from a tree top, a pillar or another perch like a player: walk to the edge and drop onto ground or into water (only falls that leave descend.healthMargin health, never onto lava, powder snow or cactus), or break the leaves or log underfoot (not in protected areas or spawn protection). goto, go_home and the stuck watchdog use it on their own.",
+        "description": "Get down from a tree top, a pillar or another perch like a player: walk to the edge and drop onto ground or into water (only falls that leave localMove.healthMargin health, never onto lava, powder snow or cactus), or break the leaves or log underfoot (not in protected areas or spawn protection). The pathfinder falls back on the same planner when a walk sticks.",
         "inputSchema": {
           "$schema": "https://json-schema.org/draft/2020-12/schema",
           "type": "object",
@@ -1413,7 +1413,7 @@
       },
       {
         "name": "climb_out",
-        "description": "Get out of a pit, shaft or cave straight up to open sky: dig the block above if needed, jump and place a block underneath, repeat. Without blocks it carves stair steps up into the wall instead.",
+        "description": "Get out of a pit, shaft, cave or water up to open sky: the local planner digs, pillars, carves stairs or swims, whichever is cheapest with the blocks and air it has (never into lava, never through protected blocks).",
         "inputSchema": {
           "$schema": "https://json-schema.org/draft/2020-12/schema",
           "type": "object",
@@ -1462,7 +1462,7 @@
       },
       {
         "name": "get_down",
-        "description": "Get down from a tree top, a pillar or another perch like a player: walk to the edge and drop onto ground or into water (only falls that leave descend.healthMargin health, never onto lava, powder snow or cactus), or break the leaves or log underfoot (not in protected areas or spawn protection). goto, go_home and the stuck watchdog use it on their own.",
+        "description": "Get down from a tree top, a pillar or another perch like a player: walk to the edge and drop onto ground or into water (only falls that leave localMove.healthMargin health, never onto lava, powder snow or cactus), or break the leaves or log underfoot (not in protected areas or spawn protection). The pathfinder falls back on the same planner when a walk sticks.",
         "inputSchema": {
           "$schema": "https://json-schema.org/draft/2020-12/schema",
           "type": "object",
@@ -2310,7 +2310,7 @@
       },
       {
         "name": "climb_out",
-        "description": "Get out of a pit, shaft or cave straight up to open sky: dig the block above if needed, jump and place a block underneath, repeat. Without blocks it carves stair steps up into the wall instead.",
+        "description": "Get out of a pit, shaft, cave or water up to open sky: the local planner digs, pillars, carves stairs or swims, whichever is cheapest with the blocks and air it has (never into lava, never through protected blocks).",
         "inputSchema": {
           "$schema": "https://json-schema.org/draft/2020-12/schema",
           "type": "object",
@@ -2359,7 +2359,7 @@
       },
       {
         "name": "get_down",
-        "description": "Get down from a tree top, a pillar or another perch like a player: walk to the edge and drop onto ground or into water (only falls that leave descend.healthMargin health, never onto lava, powder snow or cactus), or break the leaves or log underfoot (not in protected areas or spawn protection). goto, go_home and the stuck watchdog use it on their own.",
+        "description": "Get down from a tree top, a pillar or another perch like a player: walk to the edge and drop onto ground or into water (only falls that leave localMove.healthMargin health, never onto lava, powder snow or cactus), or break the leaves or log underfoot (not in protected areas or spawn protection). The pathfinder falls back on the same planner when a walk sticks.",
         "inputSchema": {
           "$schema": "https://json-schema.org/draft/2020-12/schema",
           "type": "object",
@@ -3269,7 +3269,7 @@
       },
       {
         "name": "climb_out",
-        "description": "Get out of a pit, shaft or cave straight up to open sky: dig the block above if needed, jump and place a block underneath, repeat. Without blocks it carves stair steps up into the wall instead.",
+        "description": "Get out of a pit, shaft, cave or water up to open sky: the local planner digs, pillars, carves stairs or swims, whichever is cheapest with the blocks and air it has (never into lava, never through protected blocks).",
         "inputSchema": {
           "$schema": "https://json-schema.org/draft/2020-12/schema",
           "type": "object",
@@ -3318,7 +3318,7 @@
       },
       {
         "name": "get_down",
-        "description": "Get down from a tree top, a pillar or another perch like a player: walk to the edge and drop onto ground or into water (only falls that leave descend.healthMargin health, never onto lava, powder snow or cactus), or break the leaves or log underfoot (not in protected areas or spawn protection). goto, go_home and the stuck watchdog use it on their own.",
+        "description": "Get down from a tree top, a pillar or another perch like a player: walk to the edge and drop onto ground or into water (only falls that leave localMove.healthMargin health, never onto lava, powder snow or cactus), or break the leaves or log underfoot (not in protected areas or spawn protection). The pathfinder falls back on the same planner when a walk sticks.",
         "inputSchema": {
           "$schema": "https://json-schema.org/draft/2020-12/schema",
           "type": "object",
@@ -7396,7 +7396,7 @@
       },
       {
         "name": "climb_out",
-        "description": "Get out of a pit, shaft or cave straight up to open sky: dig the block above if needed, jump and place a block underneath, repeat. Without blocks it carves stair steps up into the wall instead.",
+        "description": "Get out of a pit, shaft, cave or water up to open sky: the local planner digs, pillars, carves stairs or swims, whichever is cheapest with the blocks and air it has (never into lava, never through protected blocks).",
         "inputSchema": {
           "$schema": "https://json-schema.org/draft/2020-12/schema",
           "type": "object",
@@ -7445,7 +7445,7 @@
       },
       {
         "name": "get_down",
-        "description": "Get down from a tree top, a pillar or another perch like a player: walk to the edge and drop onto ground or into water (only falls that leave descend.healthMargin health, never onto lava, powder snow or cactus), or break the leaves or log underfoot (not in protected areas or spawn protection). goto, go_home and the stuck watchdog use it on their own.",
+        "description": "Get down from a tree top, a pillar or another perch like a player: walk to the edge and drop onto ground or into water (only falls that leave localMove.healthMargin health, never onto lava, powder snow or cactus), or break the leaves or log underfoot (not in protected areas or spawn protection). The pathfinder falls back on the same planner when a walk sticks.",
         "inputSchema": {
           "$schema": "https://json-schema.org/draft/2020-12/schema",
           "type": "object",
@@ -11176,7 +11176,7 @@
       },
       {
         "name": "climb_out",
-        "description": "Get out of a pit, shaft or cave straight up to open sky: dig the block above if needed, jump and place a block underneath, repeat. Without blocks it carves stair steps up into the wall instead.",
+        "description": "Get out of a pit, shaft, cave or water up to open sky: the local planner digs, pillars, carves stairs or swims, whichever is cheapest with the blocks and air it has (never into lava, never through protected blocks).",
         "inputSchema": {
           "$schema": "https://json-schema.org/draft/2020-12/schema",
           "type": "object",
@@ -11225,7 +11225,7 @@
       },
       {
         "name": "get_down",
-        "description": "Get down from a tree top, a pillar or another perch like a player: walk to the edge and drop onto ground or into water (only falls that leave descend.healthMargin health, never onto lava, powder snow or cactus), or break the leaves or log underfoot (not in protected areas or spawn protection). goto, go_home and the stuck watchdog use it on their own.",
+        "description": "Get down from a tree top, a pillar or another perch like a player: walk to the edge and drop onto ground or into water (only falls that leave localMove.healthMargin health, never onto lava, powder snow or cactus), or break the leaves or log underfoot (not in protected areas or spawn protection). The pathfinder falls back on the same planner when a walk sticks.",
         "inputSchema": {
           "$schema": "https://json-schema.org/draft/2020-12/schema",
           "type": "object",
@@ -12073,7 +12073,7 @@
       },
       {
         "name": "climb_out",
-        "description": "Get out of a pit, shaft or cave straight up to open sky: dig the block above if needed, jump and place a block underneath, repeat. Without blocks it carves stair steps up into the wall instead.",
+        "description": "Get out of a pit, shaft, cave or water up to open sky: the local planner digs, pillars, carves stairs or swims, whichever is cheapest with the blocks and air it has (never into lava, never through protected blocks).",
         "inputSchema": {
           "$schema": "https://json-schema.org/draft/2020-12/schema",
           "type": "object",
@@ -12122,7 +12122,7 @@
       },
       {
         "name": "get_down",
-        "description": "Get down from a tree top, a pillar or another perch like a player: walk to the edge and drop onto ground or into water (only falls that leave descend.healthMargin health, never onto lava, powder snow or cactus), or break the leaves or log underfoot (not in protected areas or spawn protection). goto, go_home and the stuck watchdog use it on their own.",
+        "description": "Get down from a tree top, a pillar or another perch like a player: walk to the edge and drop onto ground or into water (only falls that leave localMove.healthMargin health, never onto lava, powder snow or cactus), or break the leaves or log underfoot (not in protected areas or spawn protection). The pathfinder falls back on the same planner when a walk sticks.",
         "inputSchema": {
           "$schema": "https://json-schema.org/draft/2020-12/schema",
           "type": "object",
@@ -13032,7 +13032,7 @@
       },
       {
         "name": "climb_out",
-        "description": "Get out of a pit, shaft or cave straight up to open sky: dig the block above if needed, jump and place a block underneath, repeat. Without blocks it carves stair steps up into the wall instead.",
+        "description": "Get out of a pit, shaft, cave or water up to open sky: the local planner digs, pillars, carves stairs or swims, whichever is cheapest with the blocks and air it has (never into lava, never through protected blocks).",
         "inputSchema": {
           "$schema": "https://json-schema.org/draft/2020-12/schema",
           "type": "object",
@@ -13081,7 +13081,7 @@
       },
       {
         "name": "get_down",
-        "description": "Get down from a tree top, a pillar or another perch like a player: walk to the edge and drop onto ground or into water (only falls that leave descend.healthMargin health, never onto lava, powder snow or cactus), or break the leaves or log underfoot (not in protected areas or spawn protection). goto, go_home and the stuck watchdog use it on their own.",
+        "description": "Get down from a tree top, a pillar or another perch like a player: walk to the edge and drop onto ground or into water (only falls that leave localMove.healthMargin health, never onto lava, powder snow or cactus), or break the leaves or log underfoot (not in protected areas or spawn protection). The pathfinder falls back on the same planner when a walk sticks.",
         "inputSchema": {
           "$schema": "https://json-schema.org/draft/2020-12/schema",
           "type": "object",

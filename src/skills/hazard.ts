@@ -1,9 +1,8 @@
 // Mineflayer glue for hazard blocks (hazardPlan.ts): what the bot wears, the blocks around a
-// position, the pathfinder step cost (adapter.ts adds it to every Movements), and the
-// `leave_hazard` action the reflexes run when the bot is stuck in powder snow or another hazard.
+// position, the pathfinder step cost (adapter.ts adds it to every Movements). The reflexes'
+// leave_hazard action (survival.ts) gets out with the local planner.
 import type { Bot } from 'mineflayer'
-import { defineAction, noParams, ok, fail, goals, gotoTimed, checkAborted } from '../core/index.ts'
-import { hazardStepCost, hazardExit, inHazard, pillarRefusal, type Wear } from './hazardPlan.ts'
+import { hazardStepCost, inHazard, pillarRefusal, type Wear } from './hazardPlan.ts'
 
 export function wearOf (bot: Bot): Wear {
   const effects = (bot.entity as any)?.effects as Record<string, { id?: number }> | undefined
@@ -44,27 +43,3 @@ export function pillarRefusalHere (bot: Bot): string | null {
 export function stuckIn (bot: Bot): string | null {
   return inHazard(cellsAt(bot), wearOf(bot))
 }
-
-export const leaveHazard = defineAction({
-  name: 'leave_hazard',
-  capabilities: ['move'],
-  description: 'Get out of powder snow, fire, a cobweb or another hazard block the bot is standing in, to the nearest safe spot (used by reflexes).',
-  params: noParams,
-  internal: true,
-  async run ({ bot, signal }) {
-    const what = stuckIn(bot)
-    if (!what) return ok('not in a hazard')
-    const me = bot.entity.position.floored()
-    const exit = hazardExit((dx, dy, dz) => {
-      const b = bot.blockAt(me.offset(dx, dy, dz))
-      return b ? { name: b.name, solid: b.boundingBox === 'block' } : null
-    }, wearOf(bot))
-    if (!exit) return fail(`stuck in ${what}: no safe spot within 4 blocks`)
-    try {
-      await gotoTimed(bot, new goals.GoalBlock(me.x + exit.dx, me.y + exit.dy, me.z + exit.dz), signal, 6000)
-    } catch (e) { checkAborted(signal); return fail(`stuck in ${what}: ${(e as Error).message}`) }
-    const still = stuckIn(bot)
-    return still ? fail(`still in ${still}`) : ok(`got out of ${what}`)
-  }
-})
-

@@ -1,6 +1,5 @@
-import { defineSkill, defineAction, z, noParams, ok, fail, goals, goto, surfaceY, roofed, TravelUndergroundError, holdGoal, playerEntity, fmtPos, checkAborted } from '../core/index.ts'
-import { climbOut, escapeBox, ShelteredError } from './survival.ts'
-import { travelOrGetDown } from './descend.ts'
+import { defineSkill, defineAction, z, noParams, ok, fail, goals, goto, travel, surfaceY, roofed, TravelUndergroundError, holdGoal, playerEntity, fmtPos, checkAborted } from '../core/index.ts'
+import { climbOut, assertNotSheltered, ShelteredError } from './survival.ts'
 
 const come = defineAction({
   name: 'come',
@@ -65,18 +64,15 @@ const gotoAction = defineAction({
       }
       return `couldn't climb out (${last})`
     }
-    // sealed in a shallow pit (an interrupted bunker): out through the lid first
-    // (a flooded shaft or a pit with walls at the head too: the pathfinder can't swim up a 1x1 shaft or dig next to water)
-    let box: Awaited<ReturnType<typeof escapeBox>> = null
-    try { box = await escapeBox(ctx) } catch (e) { if (e instanceof ShelteredError) return fail(`${e.message}, at ${fmtPos(bot.entity.position)}`); throw e }
-    if (box && !box.ok) return fail(`${box.note}, at ${fmtPos(bot.entity.position)}`)
+    // sealed in a pit at night: stay (any other hole is the local planner's when the pathfinder finds no way)
+    try { assertNotSheltered(ctx) } catch (e) { if (e instanceof ShelteredError) return fail(`${e.message}, at ${fmtPos(bot.entity.position)}`); throw e }
     const sy = surfaceY(bot, bot.entity.position.x, bot.entity.position.z)
     if (total > 24 && roofed(bot, 32) && sy !== null && sy - bot.entity.position.y > 8) {
       const err = await climb('starting underground')
       if (err) return fail(`${err}; I'm underground at ${fmtPos(bot.entity.position)} (target ${p.x} ${p.y ?? '~'} ${p.z})`)
     }
-    // up a tree or on a perch when the walk sticks: get down like a player, then walk again (descend.ts)
-    const go = () => travelOrGetDown(ctx, p, signal, { onProgress: ({ remaining, at }) => log.debug('travel progress', { remaining, at, total }) })
+    // a walk that sticks without moving (a tree top, a pit, water) falls back on the local planner (localMove.ts)
+    const go = () => travel(bot, p, signal, { onProgress: ({ remaining, at }) => log.debug('travel progress', { remaining, at, total }) })
     try {
       try {
         await go()

@@ -1,0 +1,8 @@
+- [x] localPlan.ts: grid, moves, costs, air and damage, goals, partial plans, situation, settings, window; tests on hand-built worlds
+- [x] localMove.ts: world snapshot, executor, re-planning, refused digs, path-fail handler
+- [x] helpers.ts: setPathFailHandler, fallback in goto and gotoTimed; tests with a fake pathfinder
+- [x] climb_out, get_down, leave_hazard, air, unstick, bunker exit on the planner; sheltered-at-night check for goto, go_home, chop_tree
+- [x] delete climbOutNow, escapeBox, escapeShaft/shaftExit, planDescent/getDown/travelOrGetDown, hazardExit, climbForHome, the ladder's climb/dig/swim steps, climbOntoLedge, pitPlan.ts
+- [x] toggles (localMove.*; removed climbOut.*, goHome.climb*, descend.radius), live-config and config docs, world.md
+- [x] golden fixtures
+- [ ] live scenarios (randomised podman server, another branch)

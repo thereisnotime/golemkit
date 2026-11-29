@@ -36,24 +36,27 @@ can't change their own.
 | `reflexes.air` | on/off | when drowning, stop and get air: swim up, break ice or a roof above, or swim to an opening, then to dry land (default on; [air](/concepts/world#air)) |
 | `reflexes.airBelow` | 0–20 | go for air at or below this much air of 20, 3 earlier at 12 health or less and 6 earlier at 6 or less (default 10) |
 | `reflexes.airShoreRadius` | 12–128 | after getting air, look for dry land this far out, blocks (default 48) |
-| `goHome.climbBelow` | 0–128 | go_home: home this many blocks or more straight above (a shaft or cave under it) climbs up to the sky first (default 6, 0 = never) |
-| `goHome.climbNear` | 1–32 | go_home: blocks across that count as straight under home (default 8) |
-| `goHome.climbMax` | 8–256 | go_home: give up climbing after this many blocks (default 96) |
 | `reflexes.airLoopRuns` | 0–20 | air runs in the same spot that count as a loop; then it digs out to the sky instead of breathing in the pocket again (default 3, 0 = never) |
 | `reflexes.airLoopMinutes` | 0.5–30 | window for `airLoopRuns`, minutes (default 3) |
 | `reflexes.airLoopRadius` | 1–64 | blocks within which air runs count as the same spot (default 8) |
-| `descend.enabled` | on/off | get down from tree tops and perches like a player: when a walk (goto, go_home, recover_drops) sticks up high, or the stuck watchdog finds it up there, `get_down` walks to the edge and drops onto ground or into water, or breaks the leaves or log underfoot; the pathfinder may also plan bigger drops when health allows (default on) |
-| `descend.healthMargin` | 1–20 | health a drop must leave (fall damage is the fall minus 3; none into water or onto slime, a fifth onto hay; leaves don't soften it), for `get_down` and the pathfinder (default 6) |
+| `descend.enabled` | on/off | the pathfinder may plan bigger drops when health allows, drops that hurt costing extra (default on; off = never more than 3 blocks). Getting down from a perch itself is the [local planner](../concepts/world#local-movement-planner)'s |
+| `descend.healthMargin` | 1–20 | health a pathfinder drop must leave (fall damage is the fall minus 3; none into water or onto slime, a fifth onto hay; leaves don't soften it) (default 6) |
 | `descend.maxDrop` | 3–40 | longest fall the pathfinder may plan at full health, blocks; the limit follows health, and drops that hurt cost 4 per point of damage, so it only takes them when nothing better (default 10; 3 = never a hurting drop) |
-| `descend.radius` | 1–12 | `get_down`: how far across it looks for a landing (default 5) |
-| `unstick.enabled` | on/off | stuck watchdog: in one spot for `unstick.minutes` while actions keep failing, it gets down first when up a tree or on a perch, climbs out to the sky, digs out sideways in the most open direction, swims up, walks a few blocks, then whispers an owner; logs the blocks around its feet when it starts (default on) |
+| `localMove.enabled` | on/off | [local movement planner](../concepts/world#local-movement-planner): when the pathfinder finds no way (or stalls) and the bot hasn't moved, plan a few blocks of digging, pillaring, bridging, swimming, climbing and dropping around it, then hand back to the pathfinder. `climb_out`, `get_down`, `leave_hazard`, the air reflex and the stuck watchdog always use it (default on) |
+| `localMove.radius` | 3–16 | blocks across it looks, each way (default 8: a 17 x 17 window) |
+| `localMove.height` | 8–48 | window height, a third of it below the feet (default 24) |
+| `localMove.maxNodes` | 1000–500000 | search budget in nodes (default 50000) |
+| `localMove.maxMs` | 5–500 | search budget in ms (default 30) |
+| `localMove.healthMargin` | 1–20 | health its falls must leave, all falls of a plan together (default 6) |
+| `localMove.allowDamage` | on/off | falls that hurt are allowed within the margin (default on; off = only harmless falls) |
+| `localMove.digCapSeconds` | 0.5–60 | longest single dig it plans (with the best tool carried, x5 under water, x5 afloat), seconds (default 10) |
+| `localMove.maxReplans` | 1–64 | plans per run: re-plans after the bot ends up off the plan or a dig is refused, and partial plans when the goal is beyond the window (default 12) |
+| `unstick.enabled` | on/off | stuck watchdog: in one spot for `unstick.minutes` while actions keep failing, it runs the [local planner](../concepts/world#local-movement-planner) (out of water or a hazard, off a perch, up to the sky), walks a few blocks, then whispers an owner; a bot free to walk around only walks; logs the blocks around its feet when it starts (default on) |
 | `unstick.minutes` | 1–240 | minutes within `unstick.radius` before it counts as stuck (default 10) |
 | `unstick.radius` | 1–32 | blocks it may move and still be in the same spot (default 3) |
 | `unstick.failures` | 0–100 | failed actions in that time needed, and more failures than successes (default 3) |
 | `unstick.stepSeconds` | 5–3600 | seconds between two steps of the ladder (default 30) |
 | `unstick.reportMinutes` | 1–1440 | tell an owner at most this often (default 60) |
-| `climbOut.intoWater` | on/off | climb_out digs into water above (a flooded bunker lid) and swims up when no stair sideways is possible (default on; never into lava) |
-| `climbOut.intoWaterAir` | 0–20 | air of 20 needed before digging into water above (default 15) |
 | `woodcutting.treeTries` | 1–16 | trees tried per felling when the nearest ones are out of reach (default 4) |
 | `woodcutting.unreachableMinutes` | 0–1440 | skip a tree it couldn't reach for this long (default 20, 0 = never skip) |
 | `combat.adaptiveWeapon` | on/off | best weapon per target (damage × speed, enchantments, one-hit finishers, axe vs shields; default on) |

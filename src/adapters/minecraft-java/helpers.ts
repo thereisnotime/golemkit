@@ -11,7 +11,7 @@ export const { goals, Movements } = pf
 export type Goal = InstanceType<typeof pf.goals.GoalBlock> | any
 
 /** pathfinder.goto that stops when the signal aborts. */
-export async function goto (bot: Bot, goal: Goal, signal: AbortSignal): Promise<void> {
+async function gotoOnce (bot: Bot, goal: Goal, signal: AbortSignal): Promise<void> {
   if (signal.aborted) throw new ActionAbortedError()
   let force: NodeJS.Timeout | undefined
   let onAbort = () => {}
@@ -39,17 +39,96 @@ export async function goto (bot: Bot, goal: Goal, signal: AbortSignal): Promise<
   if (signal.aborted) throw new ActionAbortedError()
 }
 
+/** What the fallback did: got to the goal, moved the bot (worth another pathfinder try), or nothing. */
+export type PathFailOutcome = 'reached' | 'moved' | 'no'
+/** Runs when the pathfinder fails or stalls without moving the bot (skills/localMove.ts installs one). */
+export type PathFailHandler = (goal: Goal, signal: AbortSignal, err: Error) => Promise<PathFailOutcome>
+
+const pathFail = new WeakMap<object, PathFailHandler>()
+const inFallback = new WeakSet<object>()
+
+/** Sets the bot's pathfinder fallback; returns the function that removes it (only if still the same one). */
+export function setPathFailHandler (bot: Bot, fn: PathFailHandler): () => void {
+  pathFail.set(bot, fn)
+  return () => { if (pathFail.get(bot) === fn) pathFail.delete(bot) }
+}
+
+/** Blocks the bot may move during a failed path and still count as not having moved. */
+const STUCK_MOVE = 2
+
+/**
+ * After a pathfinder failure: when the bot hardly moved, the fallback (the local planner) gets a
+ * go. Null when it doesn't apply (no fallback, already in one, the bot moved, a goal change).
+ */
+function posOf (bot: Bot): { x: number, y: number, z: number } | undefined {
+  const p = bot.entity?.position
+  return p ? { x: p.x, y: p.y, z: p.z } : undefined
+}
+
+async function fallback (bot: Bot, goal: Goal, signal: AbortSignal, err: unknown, from: { x: number, y: number, z: number } | undefined): Promise<PathFailOutcome | null> {
+  const fn = pathFail.get(bot)
+  const name = (err as Error)?.name
+  if (!fn || inFallback.has(bot) || !from || !bot.entity || signal.aborted) return null
+  if (name === 'GoalChanged' || name === 'PathStopped' || err instanceof ActionAbortedError) return null
+  const p = bot.entity.position
+  if (Math.hypot(p.x - from.x, p.y - from.y, p.z - from.z) > STUCK_MOVE) return null
+  inFallback.add(bot)
+  try {
+    return await fn(goal, signal, err as Error)
+  } catch (e) {
+    checkAborted(signal)
+    return 'no'
+  } finally {
+    inFallback.delete(bot)
+  }
+}
+
+/**
+ * pathfinder.goto that stops when the signal aborts. When the pathfinder finds no way and the bot
+ * hasn't moved, the local planner (skills/localMove.ts, set with setPathFailHandler) tries, then
+ * the pathfinder gets one more go from wherever that left the bot.
+ */
+export async function goto (bot: Bot, goal: Goal, signal: AbortSignal): Promise<void> {
+  const from = posOf(bot)
+  try {
+    await gotoOnce(bot, goal, signal)
+    // the pathfinder also "arrives" with an empty path when there is none (seen live: done in 5 ms, 80 blocks out)
+    if (!short(bot, goal)) return
+    const r = await fallback(bot, goal, signal, new Error('the path ended short of the goal'), from)
+    if (r === 'moved') await gotoOnce(bot, goal, signal)
+  } catch (e) {
+    const r = await fallback(bot, goal, signal, e, from)
+    if (r === 'reached') return
+    if (r !== 'moved') throw e
+    await gotoOnce(bot, goal, signal)
+  }
+}
+
+/** Stopped without reaching a goal it can check (isEnd). */
+function short (bot: Bot, goal: Goal): boolean {
+  try {
+    const p = bot.entity?.position
+    return !!p && typeof goal?.isEnd === 'function' && !goal.isEnd({ x: Math.floor(p.x), y: Math.floor(p.y), z: Math.floor(p.z) })
+  } catch { return false }
+}
+
 /** goto with a time limit; throws "took too long" when it runs out. */
 export async function gotoTimed (bot: Bot, goal: Goal, signal: AbortSignal, ms: number): Promise<void> {
   const ctl = new AbortController()
   const onAbort = () => ctl.abort()
   signal.addEventListener('abort', onAbort, { once: true })
   const timer = setTimeout(() => ctl.abort(), ms)
+  const from = posOf(bot)
   try {
     await goto(bot, goal, ctl.signal)
   } catch (e) {
     checkAborted(signal)
-    if (ctl.signal.aborted) throw new Error('took too long to get there')
+    if (ctl.signal.aborted) {
+      // stalled the whole time without moving: the local planner, on the caller's signal
+      const r = await fallback(bot, goal, signal, new Error('took too long to get there'), from)
+      if (r === 'reached') return
+      throw new Error('took too long to get there')
+    }
     throw e
   } finally {
     clearTimeout(timer)

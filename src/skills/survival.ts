@@ -1,21 +1,16 @@
 import type { Bot } from 'mineflayer'
 import type { ActionContext, ActionResult } from '../core/index.ts'
-import { defineSkill, defineAction, z, noParams, ok, fail, goals, goto, fmtPos, sleep, checkAborted, itemName, getAir, oxygen, climbOntoLedge } from '../core/index.ts'
+import { defineSkill, defineAction, z, noParams, ok, fail, goals, goto, fmtPos, sleep, checkAborted } from '../core/index.ts'
 import { findItem, placeAt, digBlock, DigRefusedError, gotoWithin } from './world.ts'
-import { climbStep, canStepOut, pitSituation, inBunker, openSide, describeSurroundings, type Cell, type SideView, type PitSituation, type BunkerMark } from './unstickPlan.ts'
-import { air, escapeShaft } from './air.ts'
+import { sheltered, describeSurroundings, type Cell } from './unstickPlan.ts'
+import { air } from './air.ts'
 import { floodsIfDug } from './airPlan.ts'
-import { leaveHazard, pillarRefusalHere } from './hazard.ts'
-import { getDown, getDownAction, installDescend, isElevated } from './descend.ts'
+import { pillarRefusalHere, stuckIn } from './hazard.ts'
+import { installDescend } from './descend.ts'
+import { unstickGoals, type LocalGoal } from './localPlan.ts'
+import { localMove, installLocalMove, situationHere, fillerBlock, pillarUp } from './localMove.ts'
 
-/** Cheap full blocks that don't fall, for pillars and emergency shelters. */
-const FILLER = /^(dirt|coarse_dirt|grass_block|rooted_dirt|mud|clay|cobblestone|cobbled_deepslate|mossy_cobblestone|netherrack|stone|deepslate|andesite|diorite|granite|calcite|tuff|blackstone|basalt|end_stone|sandstone|red_sandstone|terracotta|.*_terracotta|.*_planks|.*_log|snow_block)$/
-
-/** The most plentiful cheap filler block in the inventory, or null. */
-export function fillerBlock (bot: Bot): string | null {
-  const it = bot.inventory.items().filter(i => FILLER.test(itemName(i))).sort((a, b) => b.count - a.count)[0]
-  return it ? itemName(it) : null
-}
+export { fillerBlock, isFiller, pillarUp, isClimbingOut } from './localMove.ts'
 
 const BAD_FOOD = new Set(['rotten_flesh', 'spider_eye', 'poisonous_potato', 'pufferfish', 'suspicious_stew', 'chorus_fruit'])
 
@@ -94,64 +89,6 @@ const pillar = defineAction({
   }
 })
 
-/** Whether an item is a cheap filler block (FILLER), for callers that rank their own pick. */
-export function isFiller (name: string): boolean {
-  return FILLER.test(name)
-}
-
-/**
- * The cell its feet are in: floor(y), or the layer above when it stands on a block lower than a
- * full one (a path block, farmland, soul sand: floor(y) is that block itself).
- */
-function feetCell (bot: Bot) {
-  const p = bot.entity.position.floored()
-  return bot.blockAt(p)?.boundingBox === 'block' ? p.offset(0, 1, 0) : p
-}
-
-/**
- * Jumps and places `block` underneath, `height` times (stops at a ceiling or when out of blocks).
- * Returns how many blocks it rose. The pillar action's body, also used to build cover. Waits
- * (briefly) to be on the ground before each jump, since a jump only starts from the ground; `log`
- * hears why it stopped early.
- */
-export async function pillarUp (bot: Bot, signal: AbortSignal, block: string, height: number, log?: (why: string) => void): Promise<number> {
-  const up = bot.entity.position.floored().scaled(0).offset(0, 1, 0)
-  let placed = 0
-  const stop = (why: string) => { log?.(why); return placed }
-  try {
-    await bot.look(bot.entity.yaw, -Math.PI / 2, true)
-    for (let i = 0; i < height; i++) {
-      checkAborted(signal)
-      const settle = Date.now() + 600
-      while (!bot.entity.onGround && Date.now() < settle) await sleep(50, signal)
-      const feet = feetCell(bot)
-      if (bot.blockAt(feet.offset(0, 2, 0))?.boundingBox !== 'empty') return stop('a block above the head')
-      const it = findItem(bot, block)
-      if (!it) return stop(`no ${block} left`)
-      await bot.equip(it, 'hand')
-      const ground = bot.blockAt(feet.offset(0, -1, 0))
-      if (!ground || ground.boundingBox !== 'block') return stop(`nothing solid under the feet (${ground?.name ?? 'unloaded'})`)
-      bot.setControlState('jump', true)
-      const until = Date.now() + 1500
-      while (bot.entity.position.y < feet.y + 1.05 && Date.now() < until) await sleep(50, signal)
-      try {
-        await bot.placeBlock(ground, up)
-        placed++
-      } catch (e) {
-        await sleep(200, signal)
-        if (bot.blockAt(ground.position.offset(0, 1, 0))?.boundingBox === 'block') placed++
-        else return stop(`could not place under itself: ${(e as Error).message}`)
-      } finally {
-        bot.setControlState('jump', false)
-      }
-      await sleep(250, signal)
-    }
-  } finally {
-    bot.setControlState('jump', false)
-  }
-  return placed
-}
-
 /** Highest solid block above the head (within `range`), or null when the sky is open. */
 export function roofAbove (bot: Bot, range = 24): number | null {
   const p = bot.entity.position.floored()
@@ -163,59 +100,6 @@ export function roofAbove (bot: Bot, range = 24): number | null {
 }
 
 const SIDES = [[1, 0], [-1, 0], [0, 1], [0, -1]] as const
-const LIQUID = /water|lava/
-
-/** Carves one step up into a wall (dig the 2 blocks of the next step, then walk/jump onto it). No blocks needed. */
-async function stairStep (ctx: any, waterOk = false): Promise<boolean> {
-  const { bot, agent, signal } = ctx
-  const p = bot.entity.position.floored()
-  const solid = (b: any) => b && b.boundingBox === 'block'
-  // Try the side whose step is cheapest: the step block itself must be solid (to stand on).
-  for (const [dx, dz] of SIDES) {
-    const step = p.offset(dx, 0, dz) // we'll stand on top of this
-    const a = p.offset(dx, 1, dz)
-    const b = p.offset(dx, 2, dz)
-    if (!solid(bot.blockAt(step))) continue
-    const around = [a, b, b.offset(0, 1, 0), p.offset(0, 2, 0)].flatMap((q: any) => [q, ...SIDES.map(([sx, sz]) => q.offset(sx, 0, sz))])
-    // never next to lava; next to water only when it may (climbOut.intoWater with air to spare): it then swims up
-    if (around.some((q: any) => /lava/.test(bot.blockAt(q)?.name ?? ''))) continue
-    if (!waterOk && around.some((q: any) => LIQUID.test(bot.blockAt(q)?.name ?? ''))) continue
-    if ([a, b].some((q: any) => agent.protectedAreas.isProtected(q))) continue
-    try {
-      for (const q of [p.offset(0, 2, 0), b, a]) {
-        const blk = bot.blockAt(q)
-        if (!solid(blk)) continue
-        if (blk.hardness === null || blk.hardness < 0) throw new Error('unbreakable')
-        const tool = (bot.pathfinder as any).bestHarvestTool?.(blk)
-        if (tool) await bot.equip(tool, 'hand').catch(() => {})
-        await digBlock(bot, blk, signal)
-      }
-      // Jump onto the step.
-      await bot.lookAt(a.offset(0.5, 0.5, 0.5), true)
-      bot.setControlState('forward', true)
-      bot.setControlState('jump', true)
-      const until = Date.now() + 1500
-      while (Date.now() < until && Math.floor(bot.entity.position.y) < a.y) await sleep(50, signal)
-      bot.setControlState('jump', false)
-      await sleep(250, signal)
-      bot.setControlState('forward', false)
-      if (Math.floor(bot.entity.position.y) >= a.y) return true
-    } catch (e) {
-      bot.setControlState('jump', false); bot.setControlState('forward', false)
-      checkAborted(signal)
-      if (e instanceof DigRefusedError) return false
-    }
-  }
-  return false
-}
-
-/** Bots in the middle of climb_out (on their own or inside goto). Reflexes read it. */
-const climbingBots = new WeakSet<object>()
-
-/** Whether this bot is climbing out of a cave or pit right now. */
-export function isClimbingOut (bot: object): boolean {
-  return climbingBots.has(bot)
-}
 
 /** Where an attacker is, relative to the bot, for keepClimbing. */
 export interface ClimbThreat {
@@ -245,162 +129,45 @@ export function keepClimbing (t: ClimbThreat): boolean {
 export const climbOut = defineAction({
   name: 'climb_out',
   capabilities: ['move', 'dig'],
-  description: 'Get out of a pit, shaft or cave straight up to open sky: dig the block above if needed, jump and place ' +
-    'a block underneath, repeat. Without blocks it carves stair steps up into the wall instead.',
+  description: 'Get out of a pit, shaft, cave or water up to open sky: the local planner digs, pillars, carves stairs ' +
+    'or swims, whichever is cheapest with the blocks and air it has (never into lava, never through protected blocks).',
   params: z.object({ maxBlocks: z.number().int().min(1).max(256).default(96).describe('give up after rising this many blocks') }),
   async run (ctx, { maxBlocks }) {
-    climbingBots.add(ctx.bot)
-    try {
-      return await climbOutNow(ctx, maxBlocks)
-    } finally {
-      climbingBots.delete(ctx.bot)
-    }
+    return await localMove(ctx, { kind: 'sky' }, { maxRise: maxBlocks, maxReplans: Math.max(12, Math.ceil(maxBlocks / 6)) })
   }
 })
 
-/** What a block cell is, for the climb and pit plans (unstickPlan.ts). */
-export function cellAt (bot: Bot, p: { x: number, y: number, z: number }, seeThrough = false): Cell {
+/** What a block cell is, for the shelter check. */
+function cellAt (bot: Bot, p: { x: number, y: number, z: number }): Cell {
   const b = bot.blockAt(p as any)
   if (!b) return 'unknown'
-  // leaves and glass don't count as a roof (roofAbove): a tree over its head is no cave
-  if (seeThrough && /leaves|glass/.test(b.name)) return 'air'
   if (/^(water|bubble_column|kelp|kelp_plant|seagrass|tall_seagrass)$/.test(b.name) || (b.getProperties?.() as { waterlogged?: unknown } | undefined)?.waterlogged === true) return 'water'
   if (b.name === 'lava') return 'lava'
   return b.boundingBox === 'block' ? 'solid' : 'air'
 }
 
-/** Cells straight up from the feet: [feet, head, ...] (`n` of them). */
-export function columnAt (bot: Bot, n = 8, seeThrough = false): Cell[] {
-  const feet = bot.entity.position.floored()
-  // the cells beside the body are always read as they are; leaves high above don't make a roof
-  return Array.from({ length: n }, (_, dy) => cellAt(bot, feet.offset(0, dy, 0), seeThrough && dy > 2))
-}
-
-/** The 4 cells beside the feet, then the 4 beside the head. */
-function sidesAt (bot: Bot): Cell[] {
-  const feet = bot.entity.position.floored()
-  return [0, 1].flatMap(dy => SIDES.map(([dx, dz]) => cellAt(bot, feet.offset(dx, dy, dz))))
-}
-
-function sideViews (bot: Bot): SideView[] {
-  const feet = bot.entity.position.floored()
-  return SIDES.map(([dx, dz]) => ({ feet: cellAt(bot, feet.offset(dx, 0, dz)), head: cellAt(bot, feet.offset(dx, 1, dz)), above: cellAt(bot, feet.offset(dx, 2, dz)) }))
-}
-
-/** settings.climbOut: intoWater (dig into water above when there is no other way, default true), intoWaterAir (air needed, default 15). */
-function climbSettings (agent: ActionContext['agent']): { intoWater: boolean, intoWaterAir: number } {
-  const r = ((agent.settings as { climbOut?: unknown } | undefined)?.climbOut ?? {}) as { intoWater?: unknown, intoWaterAir?: unknown }
-  return {
-    intoWater: typeof r.intoWater === 'boolean' ? r.intoWater : true,
-    intoWaterAir: typeof r.intoWaterAir === 'number' && r.intoWaterAir >= 0 && r.intoWaterAir <= 20 ? r.intoWaterAir : 15
-  }
-}
-
-/**
- * Up and out of water: get air, then onto a ledge beside it, else out of the shaft one step at a
- * time (air.ts escapeShaft: raise the floor, pillar, or dig a step). True when it is out of the water.
- */
-async function swimOut (ctx: ActionContext): Promise<boolean> {
-  const { bot, agent, signal, log } = ctx
-  const opts = { canDig: agent.canDig, isProtected: (p: { x: number, y: number, z: number }) => agent.protectedAreas.isProtected(p as any), log: (m: string) => log.debug(m) }
-  for (let round = 0; round < 3; round++) {
-    checkAborted(signal)
-    const r = await getAir(bot, signal, opts)
-    if (!r.ok) return false
-    if (await climbOntoLedge(bot, signal)) return true
-    const out = await escapeShaft(bot, signal, opts, m => log.debug(m))
-    if (out === 'out') return true
-    if (out !== 'low') return false
-  }
-  return false
-}
-
-export async function climbOutNow (ctx: ActionContext, maxBlocks: number): Promise<ActionResult> {
-  const { bot, agent, signal, log } = ctx
-  const startY = Math.floor(bot.entity.position.y)
-  const cfg = climbSettings(agent)
-  let fails = 0
-  let last = ''
-  while (Math.floor(bot.entity.position.y) - startY < maxBlocks) {
-    checkAborted(signal)
-    const feet = bot.entity.position.floored()
-    const column = columnAt(bot, 26, true)
-    const block = [1, 2].find(dy => column[dy] === 'solid')
-    const step = climbStep({
-      column,
-      stepOut: canStepOut(sideViews(bot), column[2] ?? 'air'),
-      blocks: !!fillerBlock(bot),
-      canDig: agent.canDig,
-      protectedAbove: block !== undefined && agent.protectedAreas.isProtected(feet.offset(0, block, 0)),
-      oxygen: oxygen(bot),
-      intoWater: cfg.intoWater,
-      intoWaterAir: cfg.intoWaterAir
-    })
-    const said = `climb_out at ${fmtPos(feet)}: ${step.act}${'why' in step ? ` (${step.why})` : ''}`
-    if (said !== last) { log.debug(said); last = said }
-    if (step.act === 'done') return ok(`out in the open at ${fmtPos(bot.entity.position)} (rose ${Math.floor(bot.entity.position.y) - startY} blocks)`)
-    if (step.act === 'fail') return fail(step.why)
-    if (step.act === 'swim') {
-      if (await swimOut(ctx)) { fails = 0; continue }
-      if (++fails > 3) return fail(`couldn't get out of the water, at ${fmtPos(bot.entity.position)}`)
-      continue
-    }
-    if (step.act === 'dig') {
-      const b = bot.blockAt(feet.offset(0, step.dy, 0))
-      if (b && b.boundingBox === 'block') {
-        if (step.intoWater) log.info(`climb_out: digging into the water above at ${fmtPos(b.position)}, then swimming up`)
-        const tool = (bot.pathfinder as any).bestHarvestTool?.(b)
-        if (tool) await bot.equip(tool, 'hand').catch(() => {})
-        try { await digBlock(bot, b, signal) } catch (e) { checkAborted(signal); if (e instanceof DigRefusedError) return fail(e.message); if (++fails > 6) return fail(`couldn't dig the way up at ${fmtPos(b.position)}: ${(e as Error).message}`) }
-        await sleep(300, signal)
-      }
-      continue
-    }
-    if (step.act === 'pillar') {
-      const r = await (pillar as any).run(ctx, { height: 1 }).catch(() => null)
-      if (r?.ok) { fails = 0; continue }
-    }
-    // no blocks, lava or water above, or the pillar failed: carve one stair step up into a wall
-    if (await stairStep(ctx) || (cfg.intoWater && oxygen(bot) >= cfg.intoWaterAir && await stairStep(ctx, true))) { fails = 0; continue }
-    if (++fails > 6) return fail(`couldn't climb further (${'why' in step ? step.why : 'the pillar failed'}, and no wall I can carve steps into), at ${fmtPos(bot.entity.position)}`)
-    await sleep(400, signal)
-  }
-  return fail(`rose ${maxBlocks} blocks and still no open sky, at ${fmtPos(bot.entity.position)}`)
-}
-
-/** Thrown by escapeBox at night: the bot is sealed in a pit and stays there until morning. */
+/** Thrown before walking when the bot is sealed in a pit at night: it stays there until morning. */
 export class ShelteredError extends Error {
   constructor () { super('sheltered in a sealed pit, staying until morning') }
 }
 
-/** Storage key of the bunker it dug (unstickPlan.BunkerMark). */
-export const BUNKER_KEY = 'bunker.at'
-
-/** The hole it is in right now and what to do about it (unstickPlan.pitSituation); null without a world to read. */
-export function pitHere (bot: Bot, agent: ActionContext['agent']): PitSituation | null {
+/** Sealed in a pit at night (unstickPlan.sheltered); false without a world to read. */
+export function shelteredHere (bot: Bot): boolean {
   try {
-    const mark = agent.storage?.get<BunkerMark>(BUNKER_KEY)
-    const here = inBunker(bot.entity.position, mark, Date.now())
-    if (mark && !here && bot.entity.position.y >= mark.y - 0.2) agent.storage.delete(BUNKER_KEY)
-    return pitSituation({ sides: sidesAt(bot), column: columnAt(bot, 6), night: isNight(bot), inBunker: here })
-  } catch { return null } // not spawned yet, a test double
+    const feet = bot.entity.position.floored()
+    const sides = [0, 1].flatMap(dy => SIDES.map(([dx, dz]) => cellAt(bot, feet.offset(dx, dy, dz))))
+    const column = Array.from({ length: 6 }, (_, dy) => cellAt(bot, feet.offset(0, dy, 0)))
+    return sheltered({ sides, column, night: isNight(bot) })
+  } catch { return false } // not spawned yet, a test double
 }
 
 /**
- * Climbs out first when in a hole it may not walk out of (unstickPlan.pitSituation: a sealed box
- * by day, a flooded shaft, a pit with walls at the head, its own bunker by day); at night a sealed
- * box is where it stays (throws ShelteredError). An interrupted bunker leaves the bot in a shaft
- * the pathfinder never gets out of. Returns null when not in one, else { ok, note }.
+ * Before walking: at night a sealed pit is where it stays (Pax climbed out at night and was killed
+ * twice in 10 minutes), so travel fails with ShelteredError. Any other hole is the pathfinder's,
+ * and the local planner's when the pathfinder finds no way out (localMove.ts).
  */
-export async function escapeBox (ctx: ActionContext): Promise<{ ok: boolean, note: string } | null> {
-  const { bot, agent } = ctx
-  const pit = pitHere(bot, agent)
-  if (!pit || pit.act === 'none') return null
-  if (pit.act === 'stay') throw new ShelteredError()
-  agent.log.info(`${pit.why} at ${fmtPos(bot.entity.position)}: climbing out first`)
-  const r = await climbOutNow(ctx, 16).catch((e: Error) => { checkAborted(ctx.signal); return fail(e.message) })
-  if (r.ok) { agent.storage?.delete(BUNKER_KEY); return { ok: true, note: `climbed out first (${pit.why}: ${r.message})` } }
-  return { ok: false, note: `${pit.why} and couldn't climb out: ${r.message}` }
+export function assertNotSheltered (ctx: Pick<ActionContext, 'bot'>): void {
+  if (shelteredHere(ctx.bot)) throw new ShelteredError()
 }
 
 const isNight = (bot: Bot) => { const t = bot.time.timeOfDay; return t >= 12_500 && t <= 23_500 }
@@ -468,8 +235,6 @@ const bunker = defineAction({
     try { await placeAt(bot, filler, cover, signal) } catch (e) { checkAborted(signal); log.debug('seal failed', { error: (e as Error).message }) }
     const sealed = bot.blockAt(cover)?.boundingBox === 'block'
     log.info(`bunkered ${dug} deep${sealed ? ', sealed' : ', NOT sealed'}`, { at: fmtPos(start) })
-    // remembered so travel knows it is in its own bunker (and climbs out first by day) after a restart or an interruption
-    agent.storage?.set(BUNKER_KEY, { x: start.x, y: start.y, z: start.z, at: Date.now() } satisfies BunkerMark)
     // Wait it out.
     const until = Date.now() + maxMinutes * 60_000
     while (Date.now() < until) {
@@ -479,31 +244,13 @@ const bunker = defineAction({
       if (untilDay ? !night : !threat) break
       await sleep(3000, signal)
     }
-    // Climb out: climbOutNow breaks the seal (into water above it too, then swims up) and pillars
-    // or carves steps. Run inline (agent.act from inside an action would preempt this very action),
-    // then check we're really back at the surface; if not, dig a staircase up.
+    // Climb out with the local planner (it breaks the seal, into water above it too when there is
+    // air for it), then check we're really back at the surface.
     const outside = () => bot.entity.position.y >= start.y - 0.2
-    let how = 'climbed back out'
-    if (!outside()) await (climbOut as any).run(ctx, { maxBlocks: dug + 8 }).catch(() => null)
-    if (!outside()) {
-      try { await goto(bot, new goals.GoalNear(start.x, start.y, start.z, 1), signal); how = 'dug a staircase out' } catch (e) { checkAborted(signal) }
-    }
-    const out = { ok: outside() }
-    if (out.ok) agent.storage?.delete(BUNKER_KEY)
-    return ok(`sheltered ${dug} blocks down${sealed ? ' (sealed)' : ''} and ${out.ok ? how : `am still in the hole at ${fmtPos(bot.entity.position)} (couldn't climb out)`}`)
+    if (!outside()) await localMove(ctx, { kind: 'sky' }).catch(() => { checkAborted(signal) })
+    return ok(`sheltered ${dug} blocks down${sealed ? ' (sealed)' : ''} and ${outside() ? 'climbed back out' : `am still in the hole at ${fmtPos(bot.entity.position)} (couldn't climb out)`}`)
   }
 })
-
-/** In a hole, a shaft or water, or walled in so it can't step out: where the stuck watchdog may climb and dig. */
-export function confinedHere (bot: Bot, agent: ActionContext['agent']): boolean {
-  try {
-    const pit = pitHere(bot, agent)
-    if (pit && pit.act !== 'none') return true
-    const col = columnAt(bot, 3)
-    if (col[0] === 'water' || col[1] === 'water') return true
-    return !canStepOut(sideViews(bot), col[2] ?? 'air')
-  } catch { return false }
-}
 
 /** The blocks in a 3x3 around the feet, from the layer below the feet to the one above the head (4 layers), for the logs. */
 export function surroundingsText (bot: Bot): string {
@@ -515,44 +262,6 @@ export function surroundingsText (bot: Bot): string {
     layers.push(row)
   }
   return describeSurroundings(layers, feet.y - 1)
-}
-
-/** Tunnels up to 4 blocks out sideways in the most open direction (unstickPlan.openSide), then climbs if it still can't step out. */
-async function digOut (ctx: ActionContext): Promise<ActionResult> {
-  const { bot, agent, signal } = ctx
-  if (!agent.canDig) return fail('digging is disabled for this bot')
-  const p = bot.entity.position.floored()
-  const rays = SIDES.map(([dx, dz]) => [1, 2, 3, 4].map(d => ({ feet: cellAt(bot, p.offset(dx * d, 0, dz * d)), head: cellAt(bot, p.offset(dx * d, 1, dz * d)) })))
-  const side = openSide(rays)
-  if (side === null) return fail('liquid on every side')
-  const [dx, dz] = SIDES[side]!
-  let went = 0
-  for (let d = 1; d <= 4; d++) {
-    checkAborted(signal)
-    const cells = [p.offset(dx * d, 0, dz * d), p.offset(dx * d, 1, dz * d)]
-    if (cells.some(q => agent.protectedAreas.isProtected(q))) break
-    if (cells.some(q => [q, q.offset(0, 1, 0), ...SIDES.map(([sx, sz]) => q.offset(sx, 0, sz))].some(n => cellAt(bot, n) === 'lava'))) break
-    for (const q of cells) {
-      const b = bot.blockAt(q)
-      if (!b || b.boundingBox !== 'block') continue
-      if (b.hardness === null || b.hardness < 0) return went ? ok(`dug ${went} blocks out`) : fail(`${b.name} in the way`)
-      const tool = (bot.pathfinder as any).bestHarvestTool?.(b)
-      if (tool) await bot.equip(tool, 'hand').catch(() => {})
-      try { await digBlock(bot, b, signal) } catch (e) { checkAborted(signal); return went ? ok(`dug ${went} blocks out`) : fail((e as Error).message) }
-    }
-    await bot.lookAt(cells[1]!.offset(0.5, 0.5, 0.5), true)
-    bot.setControlState('forward', true)
-    const until = Date.now() + 1500
-    while (Date.now() < until && bot.entity.position.floored().distanceTo(cells[0]!) > 0.5) await sleep(50, signal)
-    bot.setControlState('forward', false)
-    went++
-    if (canStepOut(sideViews(bot), cellAt(bot, bot.entity.position.floored().offset(0, 2, 0)))) break
-  }
-  if (!canStepOut(sideViews(bot), cellAt(bot, bot.entity.position.floored().offset(0, 2, 0))) || roofAbove(bot) !== null) {
-    const r = await climbOutNow(ctx, 32)
-    return r.ok ? ok(`dug ${went} out, then ${r.message}`) : fail(`dug ${went} out, then: ${r.message}`)
-  }
-  return ok(`dug ${went} blocks out to ${fmtPos(bot.entity.position)}`)
 }
 
 /** A walk to a free spot 3-8 blocks away, in a random direction. */
@@ -576,47 +285,80 @@ async function shortWalk (ctx: ActionContext): Promise<ActionResult> {
   return fail('found nowhere close to walk to')
 }
 
+/** Gets unstuck with the local planner: out of water or a hazard, down from a perch, then up to the sky (localPlan.unstickGoals). */
+async function moveOut (ctx: ActionContext, only?: LocalGoal): Promise<ActionResult> {
+  const sit = situationHere(ctx.bot, ctx.agent)
+  const goals = only ? [only] : sit ? unstickGoals(sit) : [{ kind: 'dry' as const }, { kind: 'sky' as const }]
+  const notes: string[] = []
+  for (const g of goals) {
+    const r = await localMove(ctx, g, { why: 'unstick' })
+    if (r.ok && r.moved > 0) return ok(r.message)
+    notes.push(r.message)
+  }
+  return fail(notes.join('; '))
+}
+
 const unstick = defineAction({
   name: 'unstick',
   capabilities: ['move'],
-  description: 'Get unstuck after staying in one spot while everything fails (used by the stuck watchdog): get_down from a tree top or perch, climb_out to the sky, dig_out sideways in the most open direction, swim_up out of water, walk a short random distance, or report to the owner.',
+  description: 'Get unstuck after staying in one spot while everything fails (used by the stuck watchdog): move (the local planner: out of water or a hazard, down from a perch, up to the sky, digging, pillaring and swimming as needed), walk a short random distance, or report to the owner.',
   params: z.object({
-    step: z.enum(['get_down', 'climb_out', 'dig_out', 'swim_up', 'walk', 'report']).describe('which way to try'),
+    step: z.enum(['move', 'get_down', 'climb_out', 'dig_out', 'swim_up', 'walk', 'report']).describe('which way to try (get_down, climb_out, dig_out and swim_up are the planner with one goal)'),
     why: z.string().max(300).optional().describe('what it is stuck on, for the report')
   }),
   internal: true,
   async run (ctx, { step, why }) {
     const { bot, agent } = ctx
-    climbingBots.add(bot)
-    try {
-      switch (step) {
-        case 'get_down': return isElevated(bot, agent) ? await getDown(ctx) : fail('not up anywhere')
-        case 'climb_out': return agent.canDig ? await climbOutNow(ctx, 96) : fail('digging is disabled for this bot')
-        case 'dig_out': return await digOut(ctx)
-        case 'swim_up': {
-          if (columnAt(bot, 2).every(c => c !== 'water')) return fail('not in water')
-          return await swimOut(ctx) ? ok(`out of the water at ${fmtPos(bot.entity.position)}`) : fail('couldn\'t get out of the water')
-        }
-        case 'walk': return await shortWalk(ctx)
-        case 'report': {
-          const text = `I'm stuck at ${fmtPos(bot.entity.position)}${why ? ` (${why})` : ''} and couldn't get out on my own; a hand would help.`
-          const owner = agent.owners.find(o => (bot.players as Record<string, unknown> | undefined)?.[o])
-          if (owner) agent.whisper(owner, text)
-          else agent.log.info(`stuck report (no owner online): ${text}`)
-          return ok(owner ? `told ${owner}` : 'no owner online, logged it')
-        }
+    switch (step) {
+      case 'move': case 'dig_out': return await moveOut(ctx)
+      case 'get_down': return await moveOut(ctx, { kind: 'ground' })
+      case 'climb_out': return await moveOut(ctx, { kind: 'sky' })
+      case 'swim_up': return await moveOut(ctx, { kind: 'dry' })
+      case 'walk': return await shortWalk(ctx)
+      case 'report': {
+        const text = `I'm stuck at ${fmtPos(bot.entity.position)}${why ? ` (${why})` : ''} and couldn't get out on my own; a hand would help.`
+        const owner = agent.owners.find(o => (bot.players as Record<string, unknown> | undefined)?.[o])
+        if (owner) agent.whisper(owner, text)
+        else agent.log.info(`stuck report (no owner online): ${text}`)
+        return ok(owner ? `told ${owner}` : 'no owner online, logged it')
       }
-    } finally {
-      climbingBots.delete(bot)
     }
+  }
+})
+
+const getDown = defineAction({
+  name: 'get_down',
+  capabilities: ['move'],
+  description: 'Get down from a tree top, a pillar or another perch like a player: walk to the edge and drop onto ground or into water ' +
+    '(only falls that leave localMove.healthMargin health, never onto lava, powder snow or cactus), or break the leaves or log underfoot ' +
+    '(not in protected areas or spawn protection). The pathfinder falls back on the same planner when a walk sticks.',
+  params: noParams,
+  async run (ctx) {
+    return await localMove(ctx, { kind: 'ground' }, { why: 'get_down' })
+  }
+})
+
+const leaveHazard = defineAction({
+  name: 'leave_hazard',
+  capabilities: ['move'],
+  description: 'Get out of powder snow, fire, a cobweb or another hazard block the bot is standing in, to the nearest safe spot (used by reflexes).',
+  params: noParams,
+  internal: true,
+  async run (ctx) {
+    const what = stuckIn(ctx.bot)
+    if (!what) return ok('not in a hazard')
+    const r = await localMove(ctx, { kind: 'dry' }, { why: 'leave_hazard', maxReplans: 4 })
+    const still = stuckIn(ctx.bot)
+    return still ? fail(`still in ${still}: ${r.message}`) : ok(`got out of ${what}`)
   }
 })
 
 export const survival = () => defineSkill({
   name: 'survival',
-  description: 'Eating, sleeping, emergency pillars, getting air and getting down from heights.',
-  actions: [eat, sleepInBed, wake, pillar, climbOut, bunker, air, leaveHazard, unstick, getDownAction],
-  // the pathfinder's drop limit follows health, hurting drops cost, the spawn square is no-break (descend.ts)
-  setup: (agent, bot, scope) => installDescend(agent, bot as Bot, scope),
+  description: 'Eating, sleeping, emergency pillars, getting air, and getting out of holes, water, hazards and off heights (the local planner).',
+  actions: [eat, sleepInBed, wake, pillar, climbOut, bunker, air, leaveHazard, unstick, getDown],
+  // the pathfinder's drop limit follows health, hurting drops cost, the spawn square is no-break (descend.ts);
+  // when the pathfinder finds no way and the bot hasn't moved, the local planner takes over (localMove.ts)
+  setup: (agent, bot, scope) => { installDescend(agent, bot as Bot, scope); installLocalMove(agent, bot as Bot, scope) },
   observe: (_agent, bot) => ({ hasFood: !!bestFood(bot), sleeping: bot.isSleeping })
 })

@@ -1,6 +1,5 @@
 // Hazard blocks, pure and unit tested (test/hazard-plan.test.ts): which blocks hurt or trap the
-// bot to stand in or on, what that costs the pathfinder, where it may not pillar, and the
-// nearest cell to step out to.
+// bot to stand in or on, what that costs the pathfinder, and where it may not pillar.
 //
 // Why: Pax fled two zombies at 11 health into a field of powder snow, sank in, tried to pillar
 // out ("Server refused to place spruce_log ...: the block is still powder_snow": a block can't go
@@ -72,30 +71,4 @@ export function pillarRefusal (cells: { feet?: string | null, head?: string | nu
 /** Whether it is stuck in a hazard now (feet or head), and which. */
 export function inHazard (cells: { feet?: string | null, head?: string | null }, wear: Wear = {}): string | null {
   return hazardOf(cells.feet, wear) ?? hazardOf(cells.head, wear)
-}
-
-/**
- * The nearest cell to step out to: feet and head free of hazards and passable, solid ground that
- * is not a hazard. `cell(dx, dy, dz)` names the block at that offset from the feet (null:
- * unknown). Searches `r` blocks across and one up or down. Nearest first (horizontal, then
- * vertical); null when there is none.
- */
-export function hazardExit (cell: (dx: number, dy: number, dz: number) => { name: string, solid: boolean } | null, wear: Wear = {}, r = 4): { dx: number, dy: number, dz: number } | null {
-  let best: { dx: number, dy: number, dz: number, d: number } | null = null
-  for (let dx = -r; dx <= r; dx++) {
-    for (let dz = -r; dz <= r; dz++) {
-      for (const dy of [0, 1, -1]) {
-        const d = Math.hypot(dx, dz) + Math.abs(dy) * 0.5
-        if ((dx === 0 && dz === 0) || d > r || (best && d >= best.d)) continue
-        const feet = cell(dx, dy, dz)
-        const head = cell(dx, dy + 1, dz)
-        const floor = cell(dx, dy - 1, dz)
-        if (!feet || !head || !floor) continue
-        if (feet.solid || head.solid || !floor.solid) continue
-        if (hazardOf(feet.name, wear) || hazardOf(head.name, wear) || hazardOf(floor.name, wear) || feet.name === 'powder_snow' || /water|lava/.test(feet.name)) continue
-        best = { dx, dy, dz, d }
-      }
-    }
-  }
-  return best ? { dx: best.dx, dy: best.dy, dz: best.dz } : null
 }
