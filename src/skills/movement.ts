@@ -1,5 +1,6 @@
-import { defineSkill, defineAction, z, noParams, ok, fail, goals, goto, travel, surfaceY, roofed, TravelUndergroundError, holdGoal, playerEntity, fmtPos, checkAborted } from '../core/index.ts'
+import { defineSkill, defineAction, z, noParams, ok, fail, goals, goto, surfaceY, roofed, TravelUndergroundError, holdGoal, playerEntity, fmtPos, checkAborted } from '../core/index.ts'
 import { climbOut, escapeBox, ShelteredError } from './survival.ts'
+import { travelOrGetDown } from './descend.ts'
 
 const come = defineAction({
   name: 'come',
@@ -74,7 +75,8 @@ const gotoAction = defineAction({
       const err = await climb('starting underground')
       if (err) return fail(`${err}; I'm underground at ${fmtPos(bot.entity.position)} (target ${p.x} ${p.y ?? '~'} ${p.z})`)
     }
-    const go = () => travel(bot, p, signal, { onProgress: ({ remaining, at }) => log.debug('travel progress', { remaining, at, total }) })
+    // up a tree or on a perch when the walk sticks: get down like a player, then walk again (descend.ts)
+    const go = () => travelOrGetDown(ctx, p, signal, { onProgress: ({ remaining, at }) => log.debug('travel progress', { remaining, at, total }) })
     try {
       try {
         await go()

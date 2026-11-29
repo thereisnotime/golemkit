@@ -17,6 +17,7 @@
 // cobweb for over a second, it steps out (leave_hazard), whatever runs.
 import { defineBrain, PRIORITY, nearestHostile, isHostile, FLYING, needsSurvival, fmtPos, type ActionInfo, type ActionResult } from '../../../core/index.ts'
 import { bestFood, isClimbingOut, keepClimbing, pitHere, surroundingsText, confinedHere } from '../../../skills/survival.ts'
+import { isElevated } from '../../../skills/descend.ts'
 import { newStuckWatch, noteStuckResult, noteStuckSample, unstickDue, afterUnstick, unstickSettings } from '../../../skills/unstickPlan.ts'
 import { isRangedMob } from '../../../skills/weapons.ts'
 import { threats, leftMobs } from '../../../skills/combat.ts'
@@ -493,19 +494,21 @@ export const reflexes = (defaults: ReflexOptions = {}) => {
         const pit = pitHere(bot, agent)
         const wet = headInWater(bot) || bot.blockAt(bot.entity.position.floored())?.name === 'water'
         const confined = confinedHere(bot, agent)
+        const high = isElevated(bot, agent as never)
         const step = unstickDue(stuck, now, s, {
           sheltering: pit?.act === 'stay' || cur === 'bunker',
           inWater: wet,
           confined,
+          elevated: high,
           busy: unstickBusy || bot.isSleeping || bot.health <= 0 || cur === 'sleep' || cur === 'air'
         })
         if (!step) return
         const mins = Math.round((now - stuck.since) / 60_000)
         const around = surroundingsText(bot)
-        agent.log.info(`stuck: within ${s.radius} blocks of ${fmtPos(stuck.anchor!)} for ${mins} min, ${stuck.failures} failed actions (${stuck.successes} ok)${pit && pit.act !== 'none' ? `, ${pit.why}` : ''}${wet ? ', in water' : ''}; trying ${step}; around the feet ${around}`)
+        agent.log.info(`stuck: within ${s.radius} blocks of ${fmtPos(stuck.anchor!)} for ${mins} min, ${stuck.failures} failed actions (${stuck.successes} ok)${pit && pit.act !== 'none' ? `, ${pit.why}` : ''}${wet ? ', in water' : ''}${high ? ', up high' : ''}; trying ${step}; around the feet ${around}`)
         const why = `${mins} min in one spot${pit && pit.act !== 'none' ? `, ${pit.why}` : ''}${lastFail ? `; last failure: ${lastFail.slice(0, 160)}` : ''}`
         unstickBusy = true
-        stuck = afterUnstick(stuck, step, now, s, wet, confined)
+        stuck = afterUnstick(stuck, step, now, s, wet, confined, high)
         void agent.act('unstick', { step, why }, { caller, priority: PRIORITY.reflex })
           .then(r => agent.log.info(`unstick ${step}: ${r.ok ? 'ok' : 'failed'}: ${r.message}`))
           .catch(e => agent.log.info(`unstick ${step} threw: ${(e as Error).message}`))

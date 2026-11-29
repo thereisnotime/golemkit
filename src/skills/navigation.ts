@@ -4,11 +4,12 @@ import type { Bot } from 'mineflayer'
 import type { Agent } from '../core/index.ts'
 import {
   defineSkill, defineAction, z, noParams, ok, fail, goals, fmtPos, nearestHostile,
-  checkAborted, travel, swimUp, oxygen, dangerMemory, DEATH_ZONE_KIND
+  checkAborted, swimUp, oxygen, dangerMemory, DEATH_ZONE_KIND
 } from '../core/index.ts'
 import { gotoWithin as walkWithin, GotoTimeoutError } from './world.ts'
 import { prepareTripAction } from './trip.ts'
 import { escapeBox, ShelteredError, climbOutNow } from './survival.ts'
+import { travelOrGetDown, isElevated, getDown } from './descend.ts'
 import { climbForHome, climbHomeSettings } from './pitPlan.ts'
 import { surfaceAt } from './food.ts'
 
@@ -329,7 +330,7 @@ const goHome = defineAction({
       if (homeOffset(bot.entity.position, home) > FAR_HOME) {
         const trip = AbortSignal.any([signal, AbortSignal.timeout(FAR_HOME_MS)])
         try {
-          await travel(bot, home, trip, { range: Math.max(range, 3) })
+          await travelOrGetDown(ctx, home, trip, { range: Math.max(range, 3) })
         } catch (e) {
           checkAborted(signal)
           if (trip.aborted) throw new Error(`took over ${FAR_HOME_MS / 1000}s`)
@@ -340,6 +341,15 @@ const goHome = defineAction({
     } catch (e) {
       checkAborted(signal)
       if (atHome(bot.entity.position, home, range)) return ok(`home at ${fmtPos(home)}`)
+      // up a tree or on a perch near home (travelOrGetDown covers the far walk): get down, one more try
+      if (isElevated(bot, agent)) {
+        const down = await getDown(ctx)
+        climbed += `${down.ok ? 'got down first' : 'tried to get down'} (${down.message}); `
+        if (down.ok) {
+          try { arrived = await gotoWithin(bot, new goals.GoalNear(home.x, home.y, home.z, range), signal, 60000) } catch { checkAborted(signal) }
+          if (atHome(bot.entity.position, home, range + 1)) return ok(`${climbed}home at ${fmtPos(home)}`)
+        }
+      }
       // the walk got it under home (through a cave): climb now, then one more try
       if (climbed === boxNote && await climbUp()) {
         try { arrived = await gotoWithin(bot, new goals.GoalNear(home.x, home.y, home.z, range), signal, 60000) } catch { checkAborted(signal) }

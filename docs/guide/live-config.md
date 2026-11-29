@@ -42,7 +42,11 @@ can't change their own.
 | `reflexes.airLoopRuns` | 0–20 | air runs in the same spot that count as a loop; then it digs out to the sky instead of breathing in the pocket again (default 3, 0 = never) |
 | `reflexes.airLoopMinutes` | 0.5–30 | window for `airLoopRuns`, minutes (default 3) |
 | `reflexes.airLoopRadius` | 1–64 | blocks within which air runs count as the same spot (default 8) |
-| `unstick.enabled` | on/off | stuck watchdog: in one spot for `unstick.minutes` while actions keep failing, it climbs out to the sky, digs out sideways in the most open direction, swims up, walks a few blocks, then whispers an owner; logs the blocks around its feet when it starts (default on) |
+| `descend.enabled` | on/off | get down from tree tops and perches like a player: when a walk (goto, go_home, recover_drops) sticks up high, or the stuck watchdog finds it up there, `get_down` walks to the edge and drops onto ground or into water, or breaks the leaves or log underfoot; the pathfinder may also plan bigger drops when health allows (default on) |
+| `descend.healthMargin` | 1–20 | health a drop must leave (fall damage is the fall minus 3; none into water or onto slime, a fifth onto hay; leaves don't soften it), for `get_down` and the pathfinder (default 6) |
+| `descend.maxDrop` | 3–40 | longest fall the pathfinder may plan at full health, blocks; the limit follows health, and drops that hurt cost 4 per point of damage, so it only takes them when nothing better (default 10; 3 = never a hurting drop) |
+| `descend.radius` | 1–12 | `get_down`: how far across it looks for a landing (default 5) |
+| `unstick.enabled` | on/off | stuck watchdog: in one spot for `unstick.minutes` while actions keep failing, it gets down first when up a tree or on a perch, climbs out to the sky, digs out sideways in the most open direction, swims up, walks a few blocks, then whispers an owner; logs the blocks around its feet when it starts (default on) |
 | `unstick.minutes` | 1–240 | minutes within `unstick.radius` before it counts as stuck (default 10) |
 | `unstick.radius` | 1–32 | blocks it may move and still be in the same spot (default 3) |
 | `unstick.failures` | 0–100 | failed actions in that time needed, and more failures than successes (default 3) |
@@ -444,7 +448,7 @@ can't change their own.
 | `build.creativeMethod` | auto / hand / commands | how a creative bot builds: hand = block by block like a player (auto means hand), commands = `/fill` and `/setblock` when it is op (each command shows to other ops as an admin message); survival always builds by hand (see [creative builds](./goals-and-building#creative-mode)) |
 | `build.handDelayMs` | 0–5000 | pause after each block in a creative hand build (default 150, jittered ±50) |
 | `world.viewDistance` | tiny / short / normal / far, 2–32 | chunks around the bot the client asks for (default far, 12; the server caps it at its own view-distance); fewer = less memory, but trees, food and mobs further out are not seen (see [memory](./deployment#memory)) |
-| `world.spawnProtection` | 0–256 | the server's spawn-protection radius (default 16): crafting tables and furnaces go outside it (see [tool progression](./progression#where-the-crafting-table-and-furnace-go)) |
+| `world.spawnProtection` | 0–256 | the server's spawn-protection radius (default 16): crafting tables and furnaces go outside it (see [tool progression](./progression#where-the-crafting-table-and-furnace-go)); once a dig near world spawn is refused, the whole square around world spawn is no-break for pathing and `get_down`, so plans there walk and drop instead of digging |
 | `road.width` | 1–5 | lanes of a new [road](./roads.md) (even widths round up; default 3) |
 | `road.palette` | stone_bricks / cobblestone / stone / oak / spruce | what roads are made of (default stone_bricks: stone brick floor and stairs, cobblestone base, stone brick wall railings) |
 | `road.maxCut` / `road.maxFill` | 0–16 / 0–24 | deepest cut into the ground and highest fill above it for any lane (default 6 / 6) |

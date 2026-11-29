@@ -549,6 +549,14 @@
       }
     },
     {
+      "name": "get_down",
+      "description": "Get down from a tree top, a pillar or another perch like a player: walk to the edge and drop onto ground or into water (only falls that leave descend.healthMargin health, never onto lava, powder snow or cactus), or break the leaves or log underfoot (not in protected areas or spawn protection). goto, go_home and the stuck watchdog use it on their own.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {}
+      }
+    },
+    {
       "name": "inventory",
       "description": "List what the bot is carrying.",
       "inputSchema": {
@@ -4301,6 +4309,14 @@
             "type": "boolean"
           }
         }
+      }
+    },
+    {
+      "name": "get_down",
+      "description": "Get down from a tree top, a pillar or another perch like a player: walk to the edge and drop onto ground or into water (only falls that leave descend.healthMargin health, never onto lava, powder snow or cactus), or break the leaves or log underfoot (not in protected areas or spawn protection). goto, go_home and the stuck watchdog use it on their own.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {}
       }
     },
     {

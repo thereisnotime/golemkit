@@ -41,6 +41,7 @@
       "air (internal)",
       "leave_hazard (internal)",
       "unstick (internal)",
+      "get_down",
       "inventory",
       "drop",
       "equip",
@@ -604,6 +605,17 @@
         "longRunning": true
       },
       {
+        "name": "get_down",
+        "description": "Get down from a tree top, a pillar or another perch like a player: walk to the edge and drop onto ground or into water (only falls that leave descend.healthMargin health, never onto lava, powder snow or cactus), or break the leaves or log underfoot (not in protected areas or spawn protection). goto, go_home and the stuck watchdog use it on their own.",
+        "inputSchema": {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "type": "object",
+          "properties": {}
+        },
+        "exclusive": true,
+        "longRunning": false
+      },
+      {
         "name": "inventory",
         "description": "List what the bot is carrying.",
         "inputSchema": {
@@ -918,7 +930,7 @@
         "longRunning": false
       }
     ],
-    "help": "commands: !pos !hp !stop !say !config_list !config_get !config_set !config_reset !come !follow !goto !goto_player !look_at !jump !attack !guard !hunt !gear_up !pvp !attack_player !spare_player !hunt_player !pvp_list !eat !sleep !wake !pillar !climb_out !bunker !inventory !drop !equip !collect !recall_events !last_death !history !goto_death !protect !feed_player !scene_start !scene_stop !scene_status !scene_list !status !reload !autonomy (!help <command> for details)"
+    "help": "commands: !pos !hp !stop !say !config_list !config_get !config_set !config_reset !come !follow !goto !goto_player !look_at !jump !attack !guard !hunt !gear_up !pvp !attack_player !spare_player !hunt_player !pvp_list !eat !sleep !wake !pillar !climb_out !bunker !get_down !inventory !drop !equip !collect !recall_events !last_death !history !goto_death !protect !feed_player !scene_start !scene_stop !scene_status !scene_list !status !reload !autonomy (!help <command> for details)"
   },
   "variant:apprentice": {
     "actions": [
@@ -958,6 +970,7 @@
       "air (internal)",
       "leave_hazard (internal)",
       "unstick (internal)",
+      "get_down",
       "inventory",
       "drop",
       "equip",
@@ -1448,6 +1461,17 @@
         "longRunning": true
       },
       {
+        "name": "get_down",
+        "description": "Get down from a tree top, a pillar or another perch like a player: walk to the edge and drop onto ground or into water (only falls that leave descend.healthMargin health, never onto lava, powder snow or cactus), or break the leaves or log underfoot (not in protected areas or spawn protection). goto, go_home and the stuck watchdog use it on their own.",
+        "inputSchema": {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "type": "object",
+          "properties": {}
+        },
+        "exclusive": true,
+        "longRunning": false
+      },
+      {
         "name": "inventory",
         "description": "List what the bot is carrying.",
         "inputSchema": {
@@ -1734,7 +1758,7 @@
         "longRunning": false
       }
     ],
-    "help": "commands: !pos !hp !stop !say !come !follow !goto !goto_player !look_at !jump !attack !guard !hunt !gear_up !pvp !attack_player !spare_player !hunt_player !pvp_list !eat !sleep !wake !pillar !climb_out !bunker !inventory !drop !equip !wander !set_home !go_home !remember_place !forget_place !places !goto_place !flee !prepare_trip !status !reload !autonomy (!help <command> for details)"
+    "help": "commands: !pos !hp !stop !say !come !follow !goto !goto_player !look_at !jump !attack !guard !hunt !gear_up !pvp !attack_player !spare_player !hunt_player !pvp_list !eat !sleep !wake !pillar !climb_out !bunker !get_down !inventory !drop !equip !wander !set_home !go_home !remember_place !forget_place !places !goto_place !flee !prepare_trip !status !reload !autonomy (!help <command> for details)"
   },
   "variant:buddy": {
     "actions": [
@@ -1778,6 +1802,7 @@
       "air (internal)",
       "leave_hazard (internal)",
       "unstick (internal)",
+      "get_down",
       "inventory",
       "drop",
       "equip",
@@ -2333,6 +2358,17 @@
         "longRunning": true
       },
       {
+        "name": "get_down",
+        "description": "Get down from a tree top, a pillar or another perch like a player: walk to the edge and drop onto ground or into water (only falls that leave descend.healthMargin health, never onto lava, powder snow or cactus), or break the leaves or log underfoot (not in protected areas or spawn protection). goto, go_home and the stuck watchdog use it on their own.",
+        "inputSchema": {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "type": "object",
+          "properties": {}
+        },
+        "exclusive": true,
+        "longRunning": false
+      },
+      {
         "name": "inventory",
         "description": "List what the bot is carrying.",
         "inputSchema": {
@@ -2589,7 +2625,7 @@
         "longRunning": false
       }
     ],
-    "help": "commands: !pos !hp !stop !say !config_list !config_get !config_set !config_reset !come !follow !goto !goto_player !look_at !jump !attack !guard !hunt !gear_up !pvp !attack_player !spare_player !hunt_player !pvp_list !eat !sleep !wake !pillar !climb_out !bunker !inventory !drop !equip !collect !recall_events !last_death !history !goto_death !protect !feed_player !status !reload !autonomy (!help <command> for details)"
+    "help": "commands: !pos !hp !stop !say !config_list !config_get !config_set !config_reset !come !follow !goto !goto_player !look_at !jump !attack !guard !hunt !gear_up !pvp !attack_player !spare_player !hunt_player !pvp_list !eat !sleep !wake !pillar !climb_out !bunker !get_down !inventory !drop !equip !collect !recall_events !last_death !history !goto_death !protect !feed_player !status !reload !autonomy (!help <command> for details)"
   },
   "variant:companion": {
     "actions": [
@@ -2633,6 +2669,7 @@
       "air (internal)",
       "leave_hazard (internal)",
       "unstick (internal)",
+      "get_down",
       "inventory",
       "drop",
       "equip",
@@ -3278,6 +3315,17 @@
         },
         "exclusive": true,
         "longRunning": true
+      },
+      {
+        "name": "get_down",
+        "description": "Get down from a tree top, a pillar or another perch like a player: walk to the edge and drop onto ground or into water (only falls that leave descend.healthMargin health, never onto lava, powder snow or cactus), or break the leaves or log underfoot (not in protected areas or spawn protection). goto, go_home and the stuck watchdog use it on their own.",
+        "inputSchema": {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "type": "object",
+          "properties": {}
+        },
+        "exclusive": true,
+        "longRunning": false
       },
       {
         "name": "inventory",
@@ -6785,7 +6833,7 @@
         "longRunning": false
       }
     ],
-    "help": "commands: !pos !hp !stop !say !config_list !config_get !config_set !config_reset !come !follow !goto !goto_player !look_at !jump !attack !guard !hunt !gear_up !pvp !attack_player !spare_player !hunt_player !pvp_list !eat !sleep !wake !pillar !climb_out !bunker !inventory !drop !equip !collect !recall_events !last_death !history !goto_death !protect !feed_player !wander !set_home !go_home !remember_place !forget_place !places !goto_place !flee !prepare_trip !craft !smelt !deposit !withdraw !list_container !check_chests !where_stored !place_chest !harvest !plant !till !find_food !start_farm !tend_farm !gather_seeds !forage !breed !repair_farm !plot_farm !fish !food_sources !find_target !bring_item !fetch_drops !chop_tree !place_block !break_block !build !build_plan !build_road !connect_buildings !remove_road !road_list !blueprint_list !blueprint_search !blueprint_show !blueprint_pick !blueprint_import !blueprint_capture !blueprint_design !blueprint_delete !blueprint_rename !gather_materials !upgrade_tools !dig_mine !pickup_items !we_status !we_select !we_set !we_replace !we_walls !we_outline !we_hollow !we_copy !we_cut !we_paste !we_rotate !we_flip !we_undo !we_redo !we_schem_list !we_schem_load !we_schem_save !we_raw !we_build !place_bed !set_spawn !shear !light_up !recover_items !projects !project !plan_base !work_on_base !check_base !secure_base !start_over !mods !mod_items !creative_get !status !reload !autonomy (!help <command> for details)"
+    "help": "commands: !pos !hp !stop !say !config_list !config_get !config_set !config_reset !come !follow !goto !goto_player !look_at !jump !attack !guard !hunt !gear_up !pvp !attack_player !spare_player !hunt_player !pvp_list !eat !sleep !wake !pillar !climb_out !bunker !get_down !inventory !drop !equip !collect !recall_events !last_death !history !goto_death !protect !feed_player !wander !set_home !go_home !remember_place !forget_place !places !goto_place !flee !prepare_trip !craft !smelt !deposit !withdraw !list_container !check_chests !where_stored !place_chest !harvest !plant !till !find_food !start_farm !tend_farm !gather_seeds !forage !breed !repair_farm !plot_farm !fish !food_sources !find_target !bring_item !fetch_drops !chop_tree !place_block !break_block !build !build_plan !build_road !connect_buildings !remove_road !road_list !blueprint_list !blueprint_search !blueprint_show !blueprint_pick !blueprint_import !blueprint_capture !blueprint_design !blueprint_delete !blueprint_rename !gather_materials !upgrade_tools !dig_mine !pickup_items !we_status !we_select !we_set !we_replace !we_walls !we_outline !we_hollow !we_copy !we_cut !we_paste !we_rotate !we_flip !we_undo !we_redo !we_schem_list !we_schem_load !we_schem_save !we_raw !we_build !place_bed !set_spawn !shear !light_up !recover_items !projects !project !plan_base !work_on_base !check_base !secure_base !start_over !mods !mod_items !creative_get !status !reload !autonomy (!help <command> for details)"
   },
   "variant:villager": {
     "actions": [
@@ -6825,6 +6873,7 @@
       "air (internal)",
       "leave_hazard (internal)",
       "unstick (internal)",
+      "get_down",
       "inventory",
       "drop",
       "equip",
@@ -7393,6 +7442,17 @@
         },
         "exclusive": true,
         "longRunning": true
+      },
+      {
+        "name": "get_down",
+        "description": "Get down from a tree top, a pillar or another perch like a player: walk to the edge and drop onto ground or into water (only falls that leave descend.healthMargin health, never onto lava, powder snow or cactus), or break the leaves or log underfoot (not in protected areas or spawn protection). goto, go_home and the stuck watchdog use it on their own.",
+        "inputSchema": {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "type": "object",
+          "properties": {}
+        },
+        "exclusive": true,
+        "longRunning": false
       },
       {
         "name": "inventory",
@@ -10633,7 +10693,7 @@
         "longRunning": false
       }
     ],
-    "help": "commands: !pos !hp !stop !say !come !follow !goto !goto_player !look_at !jump !attack !guard !hunt !gear_up !pvp !attack_player !spare_player !hunt_player !pvp_list !eat !sleep !wake !pillar !climb_out !bunker !inventory !drop !equip !wander !set_home !go_home !remember_place !forget_place !places !goto_place !flee !prepare_trip !craft !smelt !deposit !withdraw !list_container !check_chests !where_stored !place_chest !harvest !plant !till !find_food !start_farm !tend_farm !gather_seeds !forage !breed !repair_farm !plot_farm !fish !food_sources !find_target !bring_item !fetch_drops !chop_tree !place_block !break_block !build !build_plan !build_road !connect_buildings !remove_road !road_list !blueprint_list !blueprint_search !blueprint_show !blueprint_pick !blueprint_import !blueprint_capture !blueprint_design !blueprint_delete !blueprint_rename !gather_materials !upgrade_tools !dig_mine !pickup_items !we_status !we_select !we_set !we_replace !we_walls !we_outline !we_hollow !we_copy !we_cut !we_paste !we_rotate !we_flip !we_undo !we_redo !we_schem_list !we_schem_load !we_schem_save !we_raw !we_build !place_bed !set_spawn !shear !light_up !recover_items !projects !project !plan_base !work_on_base !check_base !secure_base !start_over !status !reload !autonomy (!help <command> for details)"
+    "help": "commands: !pos !hp !stop !say !come !follow !goto !goto_player !look_at !jump !attack !guard !hunt !gear_up !pvp !attack_player !spare_player !hunt_player !pvp_list !eat !sleep !wake !pillar !climb_out !bunker !get_down !inventory !drop !equip !wander !set_home !go_home !remember_place !forget_place !places !goto_place !flee !prepare_trip !craft !smelt !deposit !withdraw !list_container !check_chests !where_stored !place_chest !harvest !plant !till !find_food !start_farm !tend_farm !gather_seeds !forage !breed !repair_farm !plot_farm !fish !food_sources !find_target !bring_item !fetch_drops !chop_tree !place_block !break_block !build !build_plan !build_road !connect_buildings !remove_road !road_list !blueprint_list !blueprint_search !blueprint_show !blueprint_pick !blueprint_import !blueprint_capture !blueprint_design !blueprint_delete !blueprint_rename !gather_materials !upgrade_tools !dig_mine !pickup_items !we_status !we_select !we_set !we_replace !we_walls !we_outline !we_hollow !we_copy !we_cut !we_paste !we_rotate !we_flip !we_undo !we_redo !we_schem_list !we_schem_load !we_schem_save !we_raw !we_build !place_bed !set_spawn !shear !light_up !recover_items !projects !project !plan_base !work_on_base !check_base !secure_base !start_over !status !reload !autonomy (!help <command> for details)"
   },
   "profile:apprentice": {
     "actions": [
@@ -10673,6 +10733,7 @@
       "air (internal)",
       "leave_hazard (internal)",
       "unstick (internal)",
+      "get_down",
       "inventory",
       "drop",
       "equip",
@@ -11163,6 +11224,17 @@
         "longRunning": true
       },
       {
+        "name": "get_down",
+        "description": "Get down from a tree top, a pillar or another perch like a player: walk to the edge and drop onto ground or into water (only falls that leave descend.healthMargin health, never onto lava, powder snow or cactus), or break the leaves or log underfoot (not in protected areas or spawn protection). goto, go_home and the stuck watchdog use it on their own.",
+        "inputSchema": {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "type": "object",
+          "properties": {}
+        },
+        "exclusive": true,
+        "longRunning": false
+      },
+      {
         "name": "inventory",
         "description": "List what the bot is carrying.",
         "inputSchema": {
@@ -11449,7 +11521,7 @@
         "longRunning": false
       }
     ],
-    "help": "commands: !pos !hp !stop !say !come !follow !goto !goto_player !look_at !jump !attack !guard !hunt !gear_up !pvp !attack_player !spare_player !hunt_player !pvp_list !eat !sleep !wake !pillar !climb_out !bunker !inventory !drop !equip !wander !set_home !go_home !remember_place !forget_place !places !goto_place !flee !prepare_trip !status !reload !autonomy (!help <command> for details)"
+    "help": "commands: !pos !hp !stop !say !come !follow !goto !goto_player !look_at !jump !attack !guard !hunt !gear_up !pvp !attack_player !spare_player !hunt_player !pvp_list !eat !sleep !wake !pillar !climb_out !bunker !get_down !inventory !drop !equip !wander !set_home !go_home !remember_place !forget_place !places !goto_place !flee !prepare_trip !status !reload !autonomy (!help <command> for details)"
   },
   "profile:example": {
     "actions": [
@@ -11493,6 +11565,7 @@
       "air (internal)",
       "leave_hazard (internal)",
       "unstick (internal)",
+      "get_down",
       "inventory",
       "drop",
       "equip",
@@ -12048,6 +12121,17 @@
         "longRunning": true
       },
       {
+        "name": "get_down",
+        "description": "Get down from a tree top, a pillar or another perch like a player: walk to the edge and drop onto ground or into water (only falls that leave descend.healthMargin health, never onto lava, powder snow or cactus), or break the leaves or log underfoot (not in protected areas or spawn protection). goto, go_home and the stuck watchdog use it on their own.",
+        "inputSchema": {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "type": "object",
+          "properties": {}
+        },
+        "exclusive": true,
+        "longRunning": false
+      },
+      {
         "name": "inventory",
         "description": "List what the bot is carrying.",
         "inputSchema": {
@@ -12304,7 +12388,7 @@
         "longRunning": false
       }
     ],
-    "help": "commands: !pos !hp !stop !say !config_list !config_get !config_set !config_reset !come !follow !goto !goto_player !look_at !jump !attack !guard !hunt !gear_up !pvp !attack_player !spare_player !hunt_player !pvp_list !eat !sleep !wake !pillar !climb_out !bunker !inventory !drop !equip !collect !recall_events !last_death !history !goto_death !protect !feed_player !status !reload !autonomy (!help <command> for details)"
+    "help": "commands: !pos !hp !stop !say !config_list !config_get !config_set !config_reset !come !follow !goto !goto_player !look_at !jump !attack !guard !hunt !gear_up !pvp !attack_player !spare_player !hunt_player !pvp_list !eat !sleep !wake !pillar !climb_out !bunker !get_down !inventory !drop !equip !collect !recall_events !last_death !history !goto_death !protect !feed_player !status !reload !autonomy (!help <command> for details)"
   },
   "profile:pax": {
     "actions": [
@@ -12348,6 +12432,7 @@
       "air (internal)",
       "leave_hazard (internal)",
       "unstick (internal)",
+      "get_down",
       "inventory",
       "drop",
       "equip",
@@ -12993,6 +13078,17 @@
         },
         "exclusive": true,
         "longRunning": true
+      },
+      {
+        "name": "get_down",
+        "description": "Get down from a tree top, a pillar or another perch like a player: walk to the edge and drop onto ground or into water (only falls that leave descend.healthMargin health, never onto lava, powder snow or cactus), or break the leaves or log underfoot (not in protected areas or spawn protection). goto, go_home and the stuck watchdog use it on their own.",
+        "inputSchema": {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "type": "object",
+          "properties": {}
+        },
+        "exclusive": true,
+        "longRunning": false
       },
       {
         "name": "inventory",
@@ -16500,6 +16596,6 @@
         "longRunning": false
       }
     ],
-    "help": "commands: !pos !hp !stop !say !config_list !config_get !config_set !config_reset !come !follow !goto !goto_player !look_at !jump !attack !guard !hunt !gear_up !pvp !attack_player !spare_player !hunt_player !pvp_list !eat !sleep !wake !pillar !climb_out !bunker !inventory !drop !equip !collect !recall_events !last_death !history !goto_death !protect !feed_player !wander !set_home !go_home !remember_place !forget_place !places !goto_place !flee !prepare_trip !craft !smelt !deposit !withdraw !list_container !check_chests !where_stored !place_chest !harvest !plant !till !find_food !start_farm !tend_farm !gather_seeds !forage !breed !repair_farm !plot_farm !fish !food_sources !find_target !bring_item !fetch_drops !chop_tree !place_block !break_block !build !build_plan !build_road !connect_buildings !remove_road !road_list !blueprint_list !blueprint_search !blueprint_show !blueprint_pick !blueprint_import !blueprint_capture !blueprint_design !blueprint_delete !blueprint_rename !gather_materials !upgrade_tools !dig_mine !pickup_items !we_status !we_select !we_set !we_replace !we_walls !we_outline !we_hollow !we_copy !we_cut !we_paste !we_rotate !we_flip !we_undo !we_redo !we_schem_list !we_schem_load !we_schem_save !we_raw !we_build !place_bed !set_spawn !shear !light_up !recover_items !projects !project !plan_base !work_on_base !check_base !secure_base !start_over !mods !mod_items !creative_get !status !reload !autonomy (!help <command> for details)"
+    "help": "commands: !pos !hp !stop !say !config_list !config_get !config_set !config_reset !come !follow !goto !goto_player !look_at !jump !attack !guard !hunt !gear_up !pvp !attack_player !spare_player !hunt_player !pvp_list !eat !sleep !wake !pillar !climb_out !bunker !get_down !inventory !drop !equip !collect !recall_events !last_death !history !goto_death !protect !feed_player !wander !set_home !go_home !remember_place !forget_place !places !goto_place !flee !prepare_trip !craft !smelt !deposit !withdraw !list_container !check_chests !where_stored !place_chest !harvest !plant !till !find_food !start_farm !tend_farm !gather_seeds !forage !breed !repair_farm !plot_farm !fish !food_sources !find_target !bring_item !fetch_drops !chop_tree !place_block !break_block !build !build_plan !build_road !connect_buildings !remove_road !road_list !blueprint_list !blueprint_search !blueprint_show !blueprint_pick !blueprint_import !blueprint_capture !blueprint_design !blueprint_delete !blueprint_rename !gather_materials !upgrade_tools !dig_mine !pickup_items !we_status !we_select !we_set !we_replace !we_walls !we_outline !we_hollow !we_copy !we_cut !we_paste !we_rotate !we_flip !we_undo !we_redo !we_schem_list !we_schem_load !we_schem_save !we_raw !we_build !place_bed !set_spawn !shear !light_up !recover_items !projects !project !plan_base !work_on_base !check_base !secure_base !start_over !mods !mod_items !creative_get !status !reload !autonomy (!help <command> for details)"
   }
 }

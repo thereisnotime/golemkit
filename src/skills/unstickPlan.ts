@@ -160,7 +160,7 @@ export function openSide (rays: readonly (readonly { feet: Cell, head: Cell }[])
 
 // ---------------------------------------------------------------- the stuck watchdog
 
-export type UnstickStepName = 'climb_out' | 'dig_out' | 'swim_up' | 'walk' | 'report'
+export type UnstickStepName = 'get_down' | 'climb_out' | 'dig_out' | 'swim_up' | 'walk' | 'report'
 export const UNSTICK_STEPS: readonly UnstickStepName[] = ['climb_out', 'dig_out', 'swim_up', 'walk', 'report']
 
 export interface UnstickSettings {
@@ -225,15 +225,18 @@ export function noteStuckResult (w: StuckWatch, ok: boolean): StuckWatch {
   return ok ? { ...w, successes: w.successes + 1 } : { ...w, failures: w.failures + 1 }
 }
 
-/** The ladder for now: in water, swimming up comes first. */
 /**
  * The ladder for now: in water, swimming up comes first. Not confined (it could step out, no pit,
  * no water: a bot standing at home while its chores fail) only the short walk: climbing out
- * there would dig through a roof, and the status alert already tells the owner.
+ * there would dig through a roof, and the status alert already tells the owner. Up a tree or on
+ * a perch (descendPlan.elevated), getting down comes first: climbing out to the sky does nothing
+ * on a tree top (Pax, spawn spruce, 29 Nov 2026).
  */
-export function unstickLadder (inWater: boolean, confined = true): UnstickStepName[] {
-  if (!confined && !inWater) return ['walk']
-  return inWater ? ['swim_up', ...UNSTICK_STEPS.filter(s => s !== 'swim_up')] : [...UNSTICK_STEPS]
+export function unstickLadder (inWater: boolean, confined = true, elevated = false): UnstickStepName[] {
+  const base: UnstickStepName[] = !confined && !inWater
+    ? ['walk']
+    : inWater ? ['swim_up', ...UNSTICK_STEPS.filter(s => s !== 'swim_up')] : [...UNSTICK_STEPS]
+  return elevated && !inWater ? ['get_down', ...base] : base
 }
 
 export interface StuckNow {
@@ -242,6 +245,8 @@ export interface StuckNow {
   inWater: boolean
   /** In a hole or shaft, or boxed in so it can't step out (default true). */
   confined?: boolean
+  /** Up a tree or on a perch it can't walk down from (default false). */
+  elevated?: boolean
   /** Sleeping, dead, or an unstick step running. */
   busy: boolean
 }
@@ -257,7 +262,7 @@ export function unstickDue (w: StuckWatch, now: number, s: UnstickSettings, n: S
   if (now - w.since < s.stuckMs) return null
   if (w.failures < s.failures || w.failures <= w.successes) return null
   if (now < w.nextAt) return null
-  const ladder = unstickLadder(n.inWater, n.confined ?? true)
+  const ladder = unstickLadder(n.inWater, n.confined ?? true, n.elevated ?? false)
   for (let i = 0; i < ladder.length; i++) {
     const step = ladder[(w.level + i) % ladder.length]!
     if (step === 'report' && now - w.lastReportAt < s.reportMs) continue
@@ -267,8 +272,8 @@ export function unstickDue (w: StuckWatch, now: number, s: UnstickSettings, n: S
 }
 
 /** After running `step`: next one up the ladder after stepMs. Pure. */
-export function afterUnstick (w: StuckWatch, step: UnstickStepName, now: number, s: UnstickSettings, inWater: boolean, confined = true): StuckWatch {
-  const ladder = unstickLadder(inWater, confined)
+export function afterUnstick (w: StuckWatch, step: UnstickStepName, now: number, s: UnstickSettings, inWater: boolean, confined = true, elevated = false): StuckWatch {
+  const ladder = unstickLadder(inWater, confined, elevated)
   const i = ladder.indexOf(step)
   return {
     ...w,

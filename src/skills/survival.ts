@@ -6,6 +6,7 @@ import { climbStep, canStepOut, pitSituation, inBunker, openSide, describeSurrou
 import { air, escapeShaft } from './air.ts'
 import { floodsIfDug } from './airPlan.ts'
 import { leaveHazard, pillarRefusalHere } from './hazard.ts'
+import { getDown, getDownAction, installDescend, isElevated } from './descend.ts'
 
 /** Cheap full blocks that don't fall, for pillars and emergency shelters. */
 const FILLER = /^(dirt|coarse_dirt|grass_block|rooted_dirt|mud|clay|cobblestone|cobbled_deepslate|mossy_cobblestone|netherrack|stone|deepslate|andesite|diorite|granite|calcite|tuff|blackstone|basalt|end_stone|sandstone|red_sandstone|terracotta|.*_terracotta|.*_planks|.*_log|snow_block)$/
@@ -578,9 +579,9 @@ async function shortWalk (ctx: ActionContext): Promise<ActionResult> {
 const unstick = defineAction({
   name: 'unstick',
   capabilities: ['move'],
-  description: 'Get unstuck after staying in one spot while everything fails (used by the stuck watchdog): climb_out to the sky, dig_out sideways in the most open direction, swim_up out of water, walk a short random distance, or report to the owner.',
+  description: 'Get unstuck after staying in one spot while everything fails (used by the stuck watchdog): get_down from a tree top or perch, climb_out to the sky, dig_out sideways in the most open direction, swim_up out of water, walk a short random distance, or report to the owner.',
   params: z.object({
-    step: z.enum(['climb_out', 'dig_out', 'swim_up', 'walk', 'report']).describe('which way to try'),
+    step: z.enum(['get_down', 'climb_out', 'dig_out', 'swim_up', 'walk', 'report']).describe('which way to try'),
     why: z.string().max(300).optional().describe('what it is stuck on, for the report')
   }),
   internal: true,
@@ -589,6 +590,7 @@ const unstick = defineAction({
     climbingBots.add(bot)
     try {
       switch (step) {
+        case 'get_down': return isElevated(bot, agent) ? await getDown(ctx) : fail('not up anywhere')
         case 'climb_out': return agent.canDig ? await climbOutNow(ctx, 96) : fail('digging is disabled for this bot')
         case 'dig_out': return await digOut(ctx)
         case 'swim_up': {
@@ -612,7 +614,9 @@ const unstick = defineAction({
 
 export const survival = () => defineSkill({
   name: 'survival',
-  description: 'Eating, sleeping, emergency pillars and getting air.',
-  actions: [eat, sleepInBed, wake, pillar, climbOut, bunker, air, leaveHazard, unstick],
+  description: 'Eating, sleeping, emergency pillars, getting air and getting down from heights.',
+  actions: [eat, sleepInBed, wake, pillar, climbOut, bunker, air, leaveHazard, unstick, getDownAction],
+  // the pathfinder's drop limit follows health, hurting drops cost, the spawn square is no-break (descend.ts)
+  setup: (agent, bot, scope) => installDescend(agent, bot as Bot, scope),
   observe: (_agent, bot) => ({ hasFood: !!bestFood(bot), sleeping: bot.isSleeping })
 })

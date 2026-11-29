@@ -179,3 +179,16 @@ test('trip remedies: a refused trip works on what it lacks', () => {
   assert.deepEqual(tripRemedies(['health'], { makeWeapon: true, getMaterials: true, getFood: true }), [])
   assert.deepEqual(tripRemedies(['food'], { makeWeapon: true, getMaterials: true, getFood: false }), [])
 })
+
+test('up a tree or on a perch: getting down comes first (the spawn spruce, 29 Nov 2026)', () => {
+  assert.deepEqual(unstickLadder(false, false, true), ['get_down', 'walk'])
+  assert.equal(unstickLadder(false, true, true)[0], 'get_down')
+  assert.equal(unstickLadder(true, true, true)[0], 'swim_up', 'in water it is not up anywhere')
+  const s = UNSTICK_DEFAULTS
+  let w = noteStuckSample(newStuckWatch(), { x: 547, y: 77, z: 33 }, 0, s)
+  for (let i = 0; i < 4; i++) w = noteStuckResult(w, false)
+  const t = s.stuckMs + 1
+  assert.equal(unstickDue(w, t, s, { sheltering: false, inWater: false, confined: false, elevated: true, busy: false }), 'get_down')
+  w = afterUnstick(w, 'get_down', t, s, false, false, true)
+  assert.equal(unstickDue(w, t + s.stepMs, s, { sheltering: false, inWater: false, confined: false, elevated: true, busy: false }), 'walk')
+})

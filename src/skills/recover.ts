@@ -5,7 +5,8 @@
 // things up, puts the armour and weapon back on and says what came back; the recover_drops
 // behaviour runs it right after a respawn. Decisions are pure in recoverPlan.ts.
 import type { Bot } from 'mineflayer'
-import { defineSkill, defineAction, z, ok, fail, travel, isHostile, checkAborted, fmtPos, itemName, type Agent, type ActionResult, Scope } from '../core/index.ts'
+import { travelOrGetDown } from './descend.ts'
+import { defineSkill, defineAction, z, ok, fail, isHostile, checkAborted, fmtPos, itemName, type Agent, type ActionResult, Scope } from '../core/index.ts'
 import { pickupNearby, droppedItemName, unreachableDrop } from './pickup.ts'
 import { vec } from './world.ts'
 import { equipGear } from './gear.ts'
@@ -208,7 +209,7 @@ export async function recoverTrip (agent: Agent, bot: Bot, d: OwnDeath, signal: 
   log.info(`going back for ${sum(Object.fromEntries(d.lost.map(i => [i.name, i.count])))} items at ${fmtPos(at)}`)
   try {
     try {
-      await travel(bot, at, trip, { range: 2 })
+      await travelOrGetDown({ bot, agent, signal, log }, at, trip, { range: 2 })
     } catch (e) {
       checkAborted(signal)
       if (!why && dist3(bot.entity.position, at) > radius) why = `couldn't get there: ${(e as Error).message}`

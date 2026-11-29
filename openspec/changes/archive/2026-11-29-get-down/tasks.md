@@ -1,0 +1,5 @@
+- [x] descendPlan.ts: fall damage, health margin, dynamic maxDropDown, spawn square, elevated, planDescent; tests
+- [x] descend.ts: get_down, travelOrGetDown, installDescend (maxDropDown by health, fall cost, spawn-square no-break)
+- [x] goto, go_home and recover_drops walk with travelOrGetDown; go_home's approach gets down too
+- [x] stuck watchdog: get_down first when elevated
+- [x] toggles, live-config and config docs, golden fixtures

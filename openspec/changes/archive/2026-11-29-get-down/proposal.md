@@ -1,0 +1,11 @@
+## Why
+Pax respawned at world spawn on 2026-11-29 and ended up on top of a spruce at 547 76 33 with no tools or blocks. goto, go_home and recover_drops all ended with "stuck at ..., N blocks left" or "couldn't reach the exact spot, stopped 4 blocks away". climb_out saw open sky and did nothing. It asked the owner to dig the trunk out from under it, then broke one leaf and stayed in the tree.
+
+Root causes: the pathfinder never plans a fall of more than 3 blocks (maxDropDown 4) whatever the health, and the drop off that canopy is about 6. Its other way down was breaking leaves and logs, which vanilla spawn protection refuses within 16 blocks of world spawn; the protected zone recorded at 542 71 42 made those digs cost Infinity, so no path existed at all. Nothing outside the pathfinder knew how to get down from a height, and the stuck watchdog only walks when the bot is not confined (a tree top is not).
+
+## What Changes
+- descendPlan.ts (pure): fall damage (fall minus 3; water and slime none, hay and honey a fifth, beds half, leaves full), the health margin a fall must leave, the pathfinder's maxDropDown from health, the spawn-protection square inferred from refusals near world spawn, `elevated` (on leaves or a log with the ground more than 3 below, or a perch with a drop on every side) and `planDescent`: walk across the perch to an edge and drop onto ground or into water, or dig the leaf or log underfoot, never onto or beside lava, powder snow, cactus and the other hazards, never digging a no-break cell.
+- descend.ts: the `get_down` action drives it with the controls a round at a time and remembers refused digs (inside spawn protection recorded as a zone at once). `travelOrGetDown` (goto, go_home's far walk, recover_drops) gets down and walks once more when a walk fails up high; go_home's final approach does the same.
+- Per session (survival skill setup): maxDropDown follows health (`descend.healthMargin`, capped by `descend.maxDrop`), drops that hurt cost 4 per point of damage so they are a last resort, and the inferred spawn square is no-break for pathing (`world.spawnProtection` radius).
+- Stuck watchdog: when up a tree or on a perch, `get_down` comes first on the ladder.
+- Toggles `descend.enabled`, `descend.healthMargin`, `descend.maxDrop`, `descend.radius`; docs in live-config and config.
