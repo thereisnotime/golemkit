@@ -315,6 +315,13 @@ export class CodeReloader {
       const changes = this.scanChanges()
       report.filesChanged = changes.reloadable + changes.stable.length
       report.stableChanged = changes.stable
+      // New reloadable code may import exports that only exist in the new stable files, which stay
+      // on their old copy until a restart: don't load it against the old core, restart instead.
+      if (changes.stable.length) {
+        this.scheduleRestart(`stable files changed (${changes.stable.slice(0, 3).join(', ')}${changes.stable.length > 3 ? ', ...' : ''}); they load only on a restart`)
+        report.error = 'core files changed: restarting at a quiet moment instead of reloading'
+        return report
+      }
       const defs = new Map<string, BotDefinition>()
       this.loaded++
       try {
@@ -336,7 +343,7 @@ export class CodeReloader {
       report.ok = report.agents.length > 0 && report.agents.every(a => a.outcome.ok)
       if (report.agents.some(a => a.outcome.ok)) this.generation = gen
       if (!report.ok) report.error = report.agents.filter(a => !a.outcome.ok).map(a => `${a.name}: ${a.outcome.error}`).join('; ') || 'no agents'
-      if (changes.stable.length) this.scheduleRestart(`stable files changed (${changes.stable.slice(0, 3).join(', ')}${changes.stable.length > 3 ? ', ...' : ''}); they load only on a restart`)
+
       return report
     } finally {
       report.generation = this.generation
