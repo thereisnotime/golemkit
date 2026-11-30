@@ -48,7 +48,12 @@ function encloseCells (bot: Bot): any[] {
   const p = bot.entity.position.floored()
   const cells: any[] = []
   for (const dy of [0, 1]) for (const [dx, dz] of SIDES) if (!solid(bot, p.offset(dx, dy, dz))) cells.push(p.offset(dx, dy, dz))
-  if (!solid(bot, p.offset(0, 2, 0))) cells.push(p.offset(0, 2, 0))
+  if (!solid(bot, p.offset(0, 2, 0))) {
+    // the roof needs a block beside it to go against (the walls are only diagonal to it): one on
+    // top of a wall first, unless there is one already
+    if (!SIDES.some(([dx, dz]) => solid(bot, p.offset(dx, 2, dz)))) cells.push(p.offset(SIDES[0][0], 2, SIDES[0][1]))
+    cells.push(p.offset(0, 2, 0))
+  }
   return cells
 }
 
@@ -113,7 +118,9 @@ export function readSituation (bot: Bot, agent: Agent, o: SituationOpts = {}): S
     const lit = t.name === 'creeper' && e ? creeperFuseLit(e) : false
     return {
       name: t.name, dist: t.dist, los: t.los, lit, litMs: lit ? litFor(bot, e) : 0,
-      baby: md?.[16] === true, inWater: bot.blockAt(t.pos as any)?.name === 'water', health: typeof md?.[9] === 'number' ? md[9] as number : null
+      baby: md?.[16] === true, inWater: bot.blockAt(t.pos as any)?.name === 'water', health: typeof md?.[9] === 'number' ? md[9] as number : null,
+      // a helmet (equipment slot 5) keeps an undead from burning by day; the planner knows which burn
+      ...(e?.equipment?.[5] ? { burns: false } : {})
     }
   })
   const home = getHome(agent)
@@ -148,6 +155,7 @@ export function readSituation (bot: Bot, agent: Agent, o: SituationOpts = {}): S
     threats,
     roofed: roofAbove(bot, 12) !== null,
     sealed: shelteredHere(bot) || agent.currentAction?.name === 'bunker',
+    perched: perchedHere(bot),
     onIce,
     inWater,
     diggable: !!floor && floor.boundingBox === 'block' && !onIce && (blocks > 0 || HAND_DROPS.test(floor.name) || items.some(i => /_pickaxe$/.test(i.name))),
@@ -167,6 +175,19 @@ export function readSituation (bot: Bot, agent: Agent, o: SituationOpts = {}): S
     current: o.current,
     allow: { go_home: !!agent.getAction?.('go_home'), shelter: !!agent.getAction?.('shelter'), cover: !!agent.getAction?.('ranged_defense'), ...o.allow }
   }
+}
+
+/** On a pillar: a block underfoot, and beside it (8 around) nothing to stand on at its feet level or one below. */
+export function perchedHere (bot: Bot): boolean {
+  const feet = bot.entity.position.floored()
+  if (bot.blockAt(feet.offset(0, -1, 0))?.boundingBox !== 'block') return false
+  for (let dx = -1; dx <= 1; dx++) {
+    for (let dz = -1; dz <= 1; dz++) {
+      if (!dx && !dz) continue
+      for (const dy of [-1, -2]) if (bot.blockAt(feet.offset(dx, dy, dz))?.boundingBox !== 'empty') return false
+    }
+  }
+  return true
 }
 
 /** Open ground to run on away from the melee mobs within 16 (null with none). */

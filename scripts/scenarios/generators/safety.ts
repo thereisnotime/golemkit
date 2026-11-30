@@ -209,9 +209,10 @@ const nightShelterNeeds: Generator = {
     const food = rng.int(10, 14)
     return {
       title: `night, ${sealed ? 'sealed in a hole' : 'open ground, 8 dirt'}, no bed, food ${food}, sheep 40 out`,
+      // it ends just before dawn (23 460): at dawn leaving the shelter is right
       timeLimitS: 150,
       pass: 'survive',
-      setup: { origin: c, area, build, bot: { pos, inventory: ['oak_planks 10', ...(sealed ? [] : ['dirt 8'])], food }, time: 20_500, afterSpawn: mobs, tag: tag(seed) },
+      setup: { origin: c, area, build, bot: { pos, inventory: ['oak_planks 10', ...(sealed ? [] : ['dirt 8'])], food }, time: 20_000, afterSpawn: mobs, tag: tag(seed) },
       goal: { type: 'never' },
       endGoal: { type: 'sheltered', near: start, radius: 6 }
     }
@@ -239,4 +240,72 @@ const dawnLeave: Generator = {
   }
 }
 
-export const SAFETY: Generator[] = [nightOpen, respawnFar, mobGroup, skeletonOpen, creeperBusy, lowHpMobs, drownedWater, nightShelterNeeds, dawnLeave]
+
+// From production deaths (2026-11-30): the planner left a fight it was winning to dig in or wall
+// itself in with the mobs a few blocks off, and died in the half-dug hole; creepers came up while it
+// fought or built; a skeleton kept shooting while a zombie chased it out of cover.
+
+const mixedNight: Generator = {
+  kind: 'mixed_night',
+  category: 'safety',
+  description: 'night on open ground with 2 or 3 of zombie, spider and creeper 6 to 14 blocks out (always a zombie), a wooden or stone sword or none, no blocks or 6 dirt; survive 150 seconds',
+  make (rng, c, seed) {
+    const area = around(c, 40, G - 6, G + 16)
+    const n = rng.int(2, 3)
+    const kinds = ['zombie', ...Array.from({ length: n - 1 }, () => rng.pick(['zombie', 'spider', 'creeper']))]
+    const mobs = kinds.map(m => summon(m, ground(offset(rng, c, rng.int(6, 14))), tag(seed)))
+    const sword = rng.chance(0.6) ? rng.pick(['wooden_sword', 'stone_sword']) : null
+    const dirt = rng.chance(0.5)
+    return {
+      title: `night, ${kinds.join(', ')}; ${sword ?? 'no sword'}${dirt ? ', 6 dirt' : ''}`,
+      timeLimitS: 150,
+      pass: 'survive',
+      setup: { origin: c, area, build: resetGround(area, 6, 16), bot: { pos: ground(c), inventory: [...(sword ? [sword] : []), ...(dirt ? ['dirt 6'] : [])] }, time: rng.int(13_500, 15_000), afterSpawn: mobs, tag: tag(seed) },
+      goal: { type: 'never' }
+    }
+  }
+}
+
+const skeletonZombie: Generator = {
+  kind: 'skeleton_zombie',
+  category: 'safety',
+  description: 'a skeleton 12 to 18 blocks out and a zombie 6 to 10 out (both helmeted), by day, on open ground or in a walled yard, a sword or not, 8 cobblestone or not; survive 2 minutes (killing both ends it early)',
+  make (rng, c, seed) {
+    const area = around(c, 32, G - 4, G + 20)
+    const y = yard(rng, c)
+    const mobs = [summon('skeleton', ground(offset(rng, c, rng.int(12, 18))), tag(seed), { helmet: true }), summon('zombie', ground(offset(rng, c, rng.int(6, 10))), tag(seed), { helmet: true })]
+    const sword = rng.chance(0.6) ? rng.pick(SWORDS) : null
+    const blocks = rng.chance(0.5)
+    return {
+      title: `skeleton and zombie, ${sword ?? 'no sword'}${blocks ? ', 8 cobblestone' : ''}; ${y.note}`,
+      timeLimitS: 120,
+      pass: 'survive',
+      setup: { origin: c, area, build: [...resetGround(area, 4, 20), ...y.cmds], bot: { pos: ground(c), inventory: [...(sword ? [sword] : []), ...(blocks ? ['cobblestone 8'] : [])] }, time: 6000, afterSpawn: mobs, tag: tag(seed) },
+      goal: gone(seed)
+    }
+  }
+}
+
+const creeperFight: Generator = {
+  kind: 'creeper_fight',
+  category: 'safety',
+  description: 'one or two zombies (helmeted) 4 to 7 blocks out by day and a creeper 12 to 16 out walking up during the fight, a wooden, stone or iron sword, sometimes 8 dirt; survive 90 seconds',
+  make (rng, c, seed) {
+    const area = around(c, 32, G - 4, G + 16)
+    const n = rng.chance(0.4) ? 2 : 1
+    const mobs: string[] = []
+    for (let i = 0; i < n; i++) mobs.push(summon('zombie', ground(offset(rng, c, rng.int(4, 7))), tag(seed), { helmet: true }))
+    mobs.push(summon('creeper', ground(offset(rng, c, rng.int(12, 16))), tag(seed)))
+    const sword = rng.pick(SWORDS)
+    const dirt = rng.chance(0.4)
+    return {
+      title: `${n} zombie(s) close, a creeper coming; ${sword}${dirt ? ', 8 dirt' : ''}`,
+      timeLimitS: 90,
+      pass: 'survive',
+      setup: { origin: c, area, build: resetGround(area, 4, 16), bot: { pos: ground(c), inventory: [sword, ...(dirt ? ['dirt 8'] : [])] }, time: 6000, afterSpawn: mobs, tag: tag(seed) },
+      goal: { type: 'never' }
+    }
+  }
+}
+
+export const SAFETY: Generator[] = [nightOpen, respawnFar, mobGroup, skeletonOpen, creeperBusy, lowHpMobs, drownedWater, nightShelterNeeds, dawnLeave, mixedNight, skeletonZombie, creeperFight]

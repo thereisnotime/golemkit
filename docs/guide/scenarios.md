@@ -139,6 +139,9 @@ whatever the planner did and proved nothing.
 | `low_hp_mobs` | 4 to 8 health, 1 to 3 zombies, bread and/or a sword or not |
 | `night_shelter_needs` | late at night, sealed 3 deep or on open ground with 8 dirt, no bed, food 10 to 14, sheep 36 to 44 out, sometimes a zombie; must still be sheltered near the start at dawn |
 | `dawn_leave` | sealed 3 deep in a hole (dark inside) just after dawn, food 8 to 12, 5 to 7 sheep 20 to 30 out: out of the hole within 120 s |
+| `mixed_night` | night on open ground, 2 or 3 of zombie, spider, creeper 6 to 14 out (always a zombie), a wooden or stone sword or none, no blocks or 6 dirt; survive 150 s |
+| `skeleton_zombie` | a skeleton 12 to 18 out and a zombie 6 to 10 out, by day, open or a yard, a sword or not, 8 cobblestone or not |
+| `creeper_fight` | 1 or 2 zombies 4 to 7 out by day, a creeper 12 to 16 out walking up, a sword, sometimes 8 dirt; survive 90 s |
 | `drowned_water` | middle of a pool 13 to 19 wide, 4 to 6 deep, 1 or 2 drowned |
 
 ### Needs

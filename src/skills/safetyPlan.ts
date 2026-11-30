@@ -87,6 +87,8 @@ export interface SafetyThreat {
   inWater?: boolean
   /** Health from its metadata, when known. */
   health?: number | null
+  /** Burns in daylight (an undead with no helmet). Default by name: zombie, zombie villager, drowned, skeleton, stray. */
+  burns?: boolean
 }
 
 export interface SafetySituation {
@@ -116,6 +118,8 @@ export interface SafetySituation {
   roofed?: boolean
   /** Closed in: its own bunker, a sealed pit. */
   sealed?: boolean
+  /** On a pillar or perch, nothing to stand on beside it within 2 below: melee mobs that don't climb can't reach it. */
+  perched?: boolean
   onIce?: boolean
   inWater?: boolean
   /** Head under water and the air running out (airPlan.airTrigger). */
@@ -198,12 +202,37 @@ const BOW_MIN = 5
 /** Share of arrows a shield raised while closing in on a shooter stops. */
 const SHIELD_RAISED = 0.9
 /** Open ground a run needs to shake melee mobs off, blocks. */
-export const FLEE_ROOM = 16
+export const FLEE_ROOM = 8
 const FLYERS = new Set(['phantom', 'ghast', 'vex', 'blaze', 'breeze', 'bee'])
 /** Mobs a pillar doesn't keep off: they climb, teleport or reach up. */
 const CLIMBERS = new Set(['spider', 'cave_spider', 'enderman', 'ravager', 'slime', 'magma_cube'])
 /** Undead shooters that burn by day. */
 const BURNS = new Set(['skeleton', 'stray', 'bogged'])
+/** Mobs that burn in daylight unless they wear a helmet (husks and strays' cousins don't). */
+const SUN_BURNS = new Set(['zombie', 'zombie_villager', 'drowned', 'skeleton', 'stray', 'bogged', 'phantom'])
+const burnsByDay = (t: SafetyThreat) => t.burns ?? SUN_BURNS.has(t.name)
+/**
+ * Seconds a block of a shelter hole takes by hand, dig, drop in and land (dirt digs in 0.75 s, but
+ * on the test server the first block dug inside the hole takes 3 s or more), and the lid. Shorter
+ * estimates had it start digging with a zombie 10 blocks off and get caught in the hole.
+ */
+const DIG_BLOCK_S = 3
+const SEAL_S = 2.5
+const DIG_SHELTER_S = 3 * DIG_BLOCK_S + SEAL_S
+
+/**
+ * While digging in: go on or give up, by whether the nearest melee mob gets to the hole before it
+ * is sealed (the lid goes in the ground above the head, so only the full depth can be sealed). A
+ * mob there first stands at the rim and hits down into it. Up to one deep it can still step out
+ * and fight or run, so it gives up; deeper, climbing out takes longer than finishing. Pure.
+ */
+export function digInRace (dug: number, depth: number, threats: readonly SafetyThreat[]): 'dig' | 'abort' {
+  if (dug >= 2) return 'dig'
+  const melee = threats.filter(t => !t.lit && !ranged(t) && !FLYERS.has(t.name) && mobHit(t.name))
+  if (!melee.length) return 'dig'
+  const first = Math.min(...melee.map(arrival))
+  return first >= (depth - dug) * DIG_BLOCK_S + SEAL_S ? 'dig' : 'abort'
+}
 /** Health per mob when its metadata doesn't say. */
 const MOB_HP: Record<string, number> = {
   zombie: 20, husk: 20, drowned: 20, zombie_villager: 20, skeleton: 20, stray: 20, bogged: 16, creeper: 20, spider: 16, cave_spider: 12,
@@ -348,7 +377,12 @@ function flee (c: Ctx, threats = c.s.threats): Cost {
     const runFor = s.runRoom! / (sprint ? SPRINT : WALK)
     for (const t of close) if (!ranged(t)) damage += dps(t, c) * o.landed * Math.max(0, H - arrival(t) - runFor)
   }
-  damage += exposure(c, 'open') * Math.max(0, H - 4)
+  // the rest of the night out in the open, unless it can dig or wall itself in once it is clear of
+  // them (running first buys the time a shelter needs: a creeper 6 off, a zombie 4 off)
+  const rest = exposure(c, 'open') * Math.max(0, H - 4)
+  const shelterAfter = (s.night || s.dark) && s.allow?.shelter !== false && !s.onIce && !s.inWater && !s.protectedHere &&
+    ((s.canDig && !!s.diggable && !s.roofed) || (s.canDig && s.canPlace && s.blocks >= (s.encloseBlocks ?? 9)))
+  damage += shelterAfter ? Math.min(rest, exposure(c, 'open') * DIG_SHELTER_S + o.shelterCost) : rest
   return { damage, extra: s.escorting ? o.escortCost : 0, params: { distance: 20 }, why: `run${sprint ? '' : ' (too hungry to sprint)'}${cornered ? ` (only ${Math.round(s.runRoom!)} blocks of room)` : ''}` }
 }
 
@@ -406,13 +440,13 @@ function shelter (c: Ctx): Cost {
     params.land = true
     notes.push(`get to land ${Math.round(s.landDist)} blocks off`)
   }
-  // the bunker refuses under a roof: it would dig into a cave
-  const dig = s.canDig && (wet ? !enclose : !!s.diggable && !s.roofed)
+  // the bunker refuses under a roof: it would dig into a cave; on a perch it would dig the perch away
+  const dig = s.canDig && !s.perched && (wet ? !enclose : !!s.diggable && !s.roofed)
   const pillarOk = s.canPlace && s.blocks >= 2 && (s.headroom ?? 4) >= 2 && !s.inWater &&
     !s.threats.some(t => ranged(t) || FLYERS.has(t.name) || CLIMBERS.has(t.name))
   const methods: [ShelterMethod, number][] = []
-  if (dig) methods.push(['dig', 3.5])
-  if (enclose) methods.push(['enclose', need * 0.45])
+  if (dig) methods.push(['dig', DIG_SHELTER_S])
+  if (enclose) methods.push(['enclose', need * 0.9])
   if (pillarOk && !params.land && s.threats.length) methods.push(['pillar', 1.2])
   if (!methods.length) {
     if (!s.canDig && !s.canPlace) return 'may neither dig nor place'
@@ -425,14 +459,30 @@ function shelter (c: Ctx): Cost {
     let damage = exposure(c, here(s)) * busy
     for (const t of s.threats) {
       if (t.lit) continue
+      // a creeper that gets there before it is closed in swells next to it (production Pax was
+      // blown up twice walling itself in with one 6 blocks off); a pillar 2 up is still in its blast
+      if (t.name === 'creeper') { if (arrival(t) < busy + (method === 'pillar' ? 3 : 0)) damage += blast(1.5, s.defence, s.difficulty) * 0.8; continue }
       if (ranged(t) || FLYERS.has(t.name)) { damage += dps(t, c) * busy * (method === 'dig' ? 0.5 : 1); continue }
       // break contact first (a few blocks' sprint), then it catches up while the bot digs or builds
       const turn = t.dist <= 3 ? perHit(t, c) * o.turnHits : 0
       const after = arrival({ ...t, dist: t.dist + (t.dist <= 3 ? 7 : 0) })
-      damage += turn + dps(t, c) * Math.max(0, busy - after) + (!sprint && t.dist <= 6 ? perHit(t, c) : 0)
+      // there before the hole is sealed or the wall closed, it stands at the hole and hits down into
+      // it (or into the gap) for good: the shelter never closes and the bot can't space or run.
+      // A pillar is quick and out of reach once up, so only the build time counts there.
+      const caught = method !== 'pillar' && after < busy
+      damage += turn + dps(t, c) * Math.max(0, (caught ? H : busy) - after) + (!sprint && t.dist <= 6 ? perHit(t, c) : 0)
     }
     const rest = Math.max(0, H - busy)
     damage += method === 'pillar' ? exposure(c, 'open') * 0.3 * rest : 0
+    // by day it hides until the mobs leave, and ones that don't burn wait at the hole: they still
+    // have to be fought when it comes out
+    if (!s.night && !s.dark) {
+      const wait = s.threats.filter(t => !t.lit && !ranged(t) && !FLYERS.has(t.name) && t.dist <= RANGED_REACH && !burnsByDay(t))
+      if (wait.length) {
+        const f = fight({ ...c, s: { ...s, health: Math.max(1, s.health - damage) } }, wait.map(t => ({ ...t, dist: MELEE_REACH })))
+        damage += typeof f === 'string' ? undefended(wait, c, H) : f.damage
+      }
+    }
     const extra = (method === 'pillar' ? o.shelterCost / 2 : o.shelterCost) + (s.escorting ? o.escortCost : 0)
     if (!best || damage + extra < best.damage + best.extra) best = { damage, extra, method }
   }
@@ -561,6 +611,8 @@ export function safetyPlan (s: SafetySituation, o: SafetySettings = SAFETY_DEFAU
   if (hard) return hard
   if (!o.enabled || s.health <= 0) return { option: 'none', params: {}, why: o.enabled ? 'dead' : 'safety planner off', gain: 0, urgent: false, scores: [], refused: [] }
   const H = s.night ? Math.max(o.horizon, Math.min(o.nightHorizon, s.toDawnS ?? o.nightHorizon)) : o.horizon
+  // up on a perch the walkers below can't reach it (it hits down at them from there): they don't count
+  if (s.perched) s = { ...s, threats: s.threats.filter(t => ranged(t) || FLYERS.has(t.name) || CLIMBERS.has(t.name) || t.name === 'creeper') }
   const { scores, refused, base } = scoreAll({ s, o, H }, true)
   const best = scores[0]
   const gain = best ? round(base.loss - best.loss) : 0

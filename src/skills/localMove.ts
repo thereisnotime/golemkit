@@ -61,7 +61,7 @@ export async function pillarUp (bot: Bot, signal: AbortSignal, block: string, he
   const stop = (why: string) => { log?.(why); return placed }
   try {
     await bot.look(bot.entity.yaw, -Math.PI / 2, true)
-    for (let i = 0; i < height; i++) {
+    for (let i = 0, tries = 0; i < height; i++) {
       checkAborted(signal)
       const settle = Date.now() + (inWaterNow(bot) ? 1500 : 600)
       while (!bot.entity.onGround && Date.now() < settle) await sleep(50, signal)
@@ -73,15 +73,19 @@ export async function pillarUp (bot: Bot, signal: AbortSignal, block: string, he
       const ground = bot.blockAt(feet.offset(0, -1, 0))
       if (!ground || ground.boundingBox !== 'block') return stop(`nothing solid under the feet (${ground?.name ?? 'unloaded'})`)
       bot.setControlState('jump', true)
-      // in water it swims up rather than jumps: slower
+      // in water it swims up rather than jumps: slower. Place near the top of the jump: the server
+      // sees the player a tick behind and refuses a block that still overlaps it
       const until = Date.now() + (inWaterNow(bot) ? 3000 : 1500)
-      while (bot.entity.position.y < feet.y + 1.05 && Date.now() < until) await sleep(50, signal)
+      while (bot.entity.position.y < feet.y + 1.15 && Date.now() < until) await sleep(25, signal)
       try {
         await bot.placeBlock(ground, up)
         placed++
+        tries = 0
       } catch (e) {
         await sleep(200, signal)
-        if (bot.blockAt(ground.position.offset(0, 1, 0))?.boundingBox === 'block') placed++
+        if (bot.blockAt(ground.position.offset(0, 1, 0))?.boundingBox === 'block') { placed++; tries = 0 }
+        // refused (the player or a mob still in the cell): land and jump again, twice at most
+        else if (++tries <= 2) i--
         else return stop(`could not place under itself: ${(e as Error).message}`)
       } finally {
         bot.setControlState('jump', false)
@@ -248,7 +252,7 @@ const inWaterNow = (bot: Bot) => !!(bot.entity as { isInWater?: boolean }).isInW
 const standingOnBlock = (bot: Bot) => bot.blockAt(feetCell(bot).offset(0, -1, 0))?.boundingBox === 'block'
 
 /** Holds the controls toward a cell centre until `done` or the time runs out. */
-async function steer (bot: Bot, target: Vec3, signal: AbortSignal, ms: number, controls: { jump?: boolean, sprint?: boolean, sneak?: boolean, forward?: boolean }, done: () => boolean): Promise<boolean> {
+export async function steer (bot: Bot, target: Vec3, signal: AbortSignal, ms: number, controls: { jump?: boolean, sprint?: boolean, sneak?: boolean, forward?: boolean }, done: () => boolean): Promise<boolean> {
   const until = Date.now() + ms
   try {
     bot.setControlState('sprint', !!controls.sprint)

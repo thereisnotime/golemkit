@@ -300,7 +300,9 @@ export const reflexes = (defaults: ReflexOptions = {}) => {
           bot.nearestEntity((e: any) => isHostile(e) && FLYING.has(e.name ?? '') && e.position.distanceTo(bot.entity.position) < 20)
         if (!mob) return
         const cur = agent.currentAction?.name
-        if (cur === 'bunker' || cur === 'shelter' || cur === 'creeper' || PVP_ACTIONS.has(cur ?? '') || cur === 'water_bucket' || cur === 'air' || isEscaping(bot)) return
+        if (cur === 'bunker' || cur === 'creeper' || PVP_ACTIONS.has(cur ?? '') || cur === 'water_bucket' || cur === 'air' || isEscaping(bot)) return
+        // shelter too: left alone while the planner still picks it; hit in a hole it never sealed
+        // (the mob got there first, or into it) the planner says fight, and it does
         if (plannerRunning(cur ?? '')) return
         if (climbingAway(mob)) return
         if (undergroundEscape()) return

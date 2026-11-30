@@ -7,7 +7,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
-  safetyPlan, safetySettings, deathChance, swellChance, exitPoint, toDawnS, runRoom, SAFETY_DEFAULTS, SafetySchema,
+  safetyPlan, safetySettings, deathChance, swellChance, exitPoint, toDawnS, runRoom, digInRace, SAFETY_DEFAULTS, SafetySchema,
   type SafetySituation, type SafetyThreat
 } from '../src/skills/safetyPlan.ts'
 import { safetyScore } from '../src/adapters/minecraft-java/behaviors/safety.ts'
@@ -109,7 +109,7 @@ test('respawned at night with nothing: never a long walk home in the dark; digs 
   const stuck = safetyPlan(sit({ ...night, weapon: fist, hasFood: false, home: { dist: 330 }, protectedHere: true, exitDist: null }))
   assert.match(stuck.refused.find(x => x.option === 'shelter')!.why, /protected/)
   // gear makes a longer night walk worth it
-  const mid = { ...night, home: { dist: 70 } }
+  const mid = { ...night, home: { dist: 110 } }
   assert.equal(safetyPlan(sit({ ...mid, weapon: fist, hasFood: false })).option, 'shelter')
   assert.equal(safetyPlan(sit({ ...mid, weapon: diamond, defence: ironSet })).option, 'go_home')
 })
@@ -325,10 +325,59 @@ test('settings: defaults, a bad value keeps the default, every key has a toggle,
   assert.equal(safetyPlan(sit({ drowning: true }), { ...SAFETY_DEFAULTS, enabled: false }).option, 'air', 'hard rules stay')
 })
 
+test('no digging in with a melee mob arriving before the hole is sealed: it would hit down into the hole for good', () => {
+  const r = rng(21)
+  for (let i = 0; i < 300; i++) {
+    const dist = between(r, 1.5, 13)
+    const d = safetyPlan(sit({ ...night, weapon: pick(r, [fist, wood]), blocks: 0, threats: [{ name: pick(r, ['zombie', 'husk', 'zombie_villager']), dist }] }))
+    assert.ok(!(d.option === 'shelter' && d.params.method === 'dig'), `${dist.toFixed(1)}: ${d.why}`)
+  }
+  // far enough to finish the hole first: dig in
+  const far = safetyPlan(sit({ ...night, weapon: fist, blocks: 0, threats: [{ name: 'zombie', dist: 32 }] }))
+  assert.equal(far.option, 'shelter')
+  assert.equal(far.params.method, 'dig')
+})
+
+test('by day a shelter only waits out mobs that burn: helmeted zombies and husks are still there when it comes out', () => {
+  const r = rng(22)
+  for (let i = 0; i < 200; i++) {
+    const threats: SafetyThreat[] = [{ name: 'husk', dist: between(r, 6, 16) }, { name: 'zombie_villager', dist: between(r, 6, 16), burns: false }]
+    const d = safetyPlan(sit({ weapon: pick(r, [stone, iron, diamond]), defence: r() > 0.5 ? { points: 7, toughness: 0 } : bare, threats, runRoom: 12 }))
+    assert.notEqual(d.option, 'shelter', d.why)
+  }
+})
+
+test('digInRace: dig on while the first melee mob is further than the hole takes; give up up to one deep, finish deeper', () => {
+  assert.equal(digInRace(0, 3, []), 'dig')
+  assert.equal(digInRace(0, 3, [{ name: 'zombie', dist: 30 }]), 'dig')
+  assert.equal(digInRace(0, 3, [{ name: 'zombie', dist: 6 }]), 'abort')
+  assert.equal(digInRace(1, 3, [{ name: 'zombie', dist: 5 }]), 'abort')
+  assert.equal(digInRace(2, 3, [{ name: 'zombie', dist: 3 }]), 'dig')
+  // shooters and flyers don't stand at the rim
+  assert.equal(digInRace(0, 3, [{ name: 'skeleton', dist: 6 }, { name: 'phantom', dist: 4 }]), 'dig')
+})
+
+test('on a pillar at night with zombies below: stay up there (they can\'t reach), never dig the pillar away; spiders still count', () => {
+  const zombies: SafetyThreat[] = [{ name: 'zombie', dist: 2 }, { name: 'zombie', dist: 3 }]
+  const up = safetyPlan(sit({ ...night, weapon: fist, blocks: 4, perched: true, threats: zombies }))
+  assert.equal(up.option, 'hold', up.why)
+  assert.notEqual(up.scores.find(x => x.option === 'shelter')?.params.method, 'dig')
+  const spider = safetyPlan(sit({ ...night, weapon: fist, blocks: 4, perched: true, threats: [{ name: 'spider', dist: 2 }] }))
+  assert.notEqual(spider.option, 'hold', spider.why)
+})
+
 test('sealed in by day, even where it is dark: carry on (leave the shelter); at night: hold', () => {
   for (const dark of [false, true]) {
     const day = safetyPlan(sit({ sealed: true, roofed: true, dark, health: 20, food: 12, weapon: fist }))
     assert.equal(day.option, 'none', `dark ${dark}: ${day.why}`)
   }
   assert.equal(safetyPlan(sit({ ...night, sealed: true, roofed: true, weapon: fist })).option, 'hold')
+})
+
+test('a creeper coming: no walling in or digging in that it reaches first', () => {
+  const r = rng(23)
+  for (let i = 0; i < 200; i++) {
+    const d = safetyPlan(sit({ ...night, weapon: wood, blocks: 16, encloseBlocks: 10, threats: [{ name: 'creeper', dist: between(r, 4, 8) }] }))
+    assert.ok(!(d.option === 'shelter' && ['enclose', 'dig'].includes(d.params.method as string)), d.why)
+  }
 })

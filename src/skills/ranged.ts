@@ -564,6 +564,9 @@ export const rangedDefense = defineAction({
           continue
         }
         quietSince = 0
+        // arrows in the air but no shooter seen with a line to it (it stepped behind something, or
+        // died): nothing to pick a target from yet (production: a TypeError here every few nights)
+        if (!s.active.length) { await sleep(200, signal); continue }
         // losing with a melee mob on it as well: cover and walls don't stop a zombie, take an escape route (retreat.ts)
         if (flags.retreat?.enabled && escapes < flags.retreat.maxEscapes && meleeNear(bot, 4) > 0) {
           const why = retreatCheck(bot, flags.retreat, flags.disengageToHeal ?? true)

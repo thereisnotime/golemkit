@@ -1,6 +1,7 @@
 import type { Bot } from 'mineflayer'
 import type { ActionContext, ActionResult } from '../core/index.ts'
-import { defineSkill, defineAction, z, noParams, ok, fail, goals, goto, fmtPos, sleep, checkAborted } from '../core/index.ts'
+import { defineSkill, defineAction, z, noParams, ok, fail, goals, goto, fmtPos, sleep, checkAborted, isHostile } from '../core/index.ts'
+import { digInRace, type SafetyThreat } from './safetyPlan.ts'
 import { findItem, placeAt, digBlock, DigRefusedError, gotoWithin } from './world.ts'
 import { sheltered, describeSurroundings, type Cell } from './unstickPlan.ts'
 import { air } from './air.ts'
@@ -8,7 +9,7 @@ import { floodsIfDug } from './airPlan.ts'
 import { pillarRefusalHere, stuckIn } from './hazard.ts'
 import { installDescend } from './descend.ts'
 import { unstickGoals, type LocalGoal } from './localPlan.ts'
-import { localMove, installLocalMove, situationHere, fillerBlock, pillarUp } from './localMove.ts'
+import { localMove, installLocalMove, situationHere, fillerBlock, pillarUp, steer } from './localMove.ts'
 
 export { fillerBlock, isFiller, pillarUp, isClimbingOut } from './localMove.ts'
 
@@ -203,8 +204,28 @@ const bunker = defineAction({
     if (wetBy) return fail(`${bot.blockAt(wetBy)?.name} next to this spot at ${fmtPos(wetBy)}; it would flood a shelter here`)
     // Dig down under our feet, but never into liquid, air pockets or bedrock.
     let dug = 0
+    // the mobs around, for the race against the first one to the hole
+    const around = (): SafetyThreat[] => {
+      const me = bot.entity.position
+      const out: SafetyThreat[] = []
+      for (const e of Object.values(bot.entities)) {
+        if (e === bot.entity || !e.position || !isHostile(e)) continue
+        const dist = e.position.distanceTo(me)
+        if (dist <= 24) out.push({ name: e.name ?? '', dist })
+      }
+      return out
+    }
     for (let i = 1; i <= depth; i++) {
       checkAborted(signal)
+      // a mob that gets to the hole before it is sealed stands at the rim and hits down into it
+      if (digInRace(dug, depth, around()) === 'abort') return fail(`a mob is coming and there is no time to dig in (${dug} deep)`)
+      // stand in the middle of the cell first (on the surface; in the hole the walls do it): off
+      // centre it stays on the hole's edge when the block under it goes ("too thin")
+      if (i === 1) {
+        const mid = bot.entity.position.floored().offset(0.5, 0, 0.5)
+        const centred = () => Math.hypot(bot.entity.position.x - mid.x, bot.entity.position.z - mid.z) < 0.25 && bot.entity.onGround
+        if (!centred()) await steer(bot, mid, signal, 800, {}, centred).catch(e => { checkAborted(signal); void e })
+      }
       const feet = bot.entity.position.floored()
       const below = bot.blockAt(feet.offset(0, -1, 0))
       const under = bot.blockAt(feet.offset(0, -2, 0))
@@ -216,25 +237,35 @@ const bunker = defineAction({
       try {
         const tool = (bot.pathfinder as any).bestHarvestTool?.(below)
         if (tool) await bot.equip(tool, 'hand').catch(() => {})
+        const t0 = Date.now()
+        const expect = bot.digTime(below)
         await digBlock(bot, below, signal)
+        log.debug(`bunker: dug ${below.name} at ${fmtPos(below.position)} in ${Date.now() - t0} ms (expected ${expect}, on ground ${bot.entity.onGround})`)
       } catch (e) {
         checkAborted(signal)
         if (e instanceof DigRefusedError) { agent.markProtected(below.position); return fail(e.message) }
         break
       }
-      await sleep(500, signal) // fall into the hole
+      // fall into the hole (and land: digging from mid-air is 5 times slower)
+      const fallBy = Date.now() + 1000
+      do await sleep(100, signal); while ((bot.entity.position.y > below.position.y + 0.01 || !bot.entity.onGround) && Date.now() < fallBy)
       dug++
     }
     if (dug < 2) return fail('ground here is too thin or unsafe to dig a shelter')
-    await sleep(900, signal) // let the dug blocks drop into our inventory
+    await sleep(400, signal) // let the dug blocks drop into our inventory
     // Seal the opening: the block at the original feet level, two above our head is open sky.
     const feet = bot.entity.position.floored()
     const cover = feet.offset(0, 2, 0)
     const filler = fillerBlock(bot)
     if (!filler) return fail('dug in but have no block to seal the hole with')
+    // a mob that got into the hole first would be sealed in with it
+    const inside = bot.nearestEntity(e => (e.type === 'hostile' || e.type === 'mob') && e !== bot.entity && Math.hypot(e.position.x - (feet.x + 0.5), e.position.z - (feet.z + 0.5)) < 1 && e.position.y >= feet.y - 0.5 && e.position.y < cover.y + 0.5)
+    if (inside) return fail(`a ${inside.name ?? 'mob'} got into the hole before I could seal it`)
     try { await placeAt(bot, filler, cover, signal) } catch (e) { checkAborted(signal); log.debug('seal failed', { error: (e as Error).message }) }
     const sealed = bot.blockAt(cover)?.boundingBox === 'block'
     log.info(`bunkered ${dug} deep${sealed ? ', sealed' : ', NOT sealed'}`, { at: fmtPos(start) })
+    // an open hole is no shelter: say so now, so the planner picks again (fight from it, climb out)
+    if (!sealed) return fail(`dug in ${dug} deep but couldn't seal the hole above me`)
     // Wait it out.
     const until = Date.now() + maxMinutes * 60_000
     while (Date.now() < until) {

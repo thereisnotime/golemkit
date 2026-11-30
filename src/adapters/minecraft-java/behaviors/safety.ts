@@ -93,8 +93,11 @@ export const staySafe = defineBehavior({
       }
     }
     return {
-      failureCooldownMs: 4000,
-      maxFailureCooldownMs: 30_000,
+      // a failed shelter or walk home doesn't make the danger go away: think again soon (the
+      // planner's own shelterFails and go_home back-off stop it repeating what failed), instead of
+      // handing the body to a food search with a zombie at arm's length
+      failureCooldownMs: 1000,
+      maxFailureCooldownMs: 8000,
       score (ctx) {
         if (!needsSurvival(ctx.bot) || !ctx.bot.entity) return 0 // creative/spectator: mobs can't hurt us
         if (agent.currentAction?.name === 'dig_mine') return 0 // its own mine trip has its own retreat rules and comes back up on its own

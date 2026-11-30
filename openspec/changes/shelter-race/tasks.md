@@ -1,0 +1,8 @@
+- [x] shelter costs: dig/enclose times, caught by an early mob, day waits only for burning mobs
+- [x] digInRace and the bunker checks (centre, race, unsealed or occupied hole fails)
+- [x] perched in the snapshot and the planner
+- [x] hurt reflex: shelter through plannerRunning
+- [x] FLEE_ROOM 8
+- [x] driver: day build, kill before the real bot; night_shelter_needs timing
+- [x] creeper blast in shelter, flee then shelter, ranged_defense crash, generators mixed_night, skeleton_zombie, creeper_fight
+- [x] tests (safety-plan.test.ts), docs (world.md, scenarios.md)
