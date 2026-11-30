@@ -301,6 +301,43 @@ test('stuck in a powder snow field: gets out onto dry ground, never steps onto p
   assert.ok(Math.max(Math.abs(e.x), Math.abs(e.z)) >= 4, 'out of the field')
 })
 
+test('powder snow in a hollow: digs the snow ahead and steps up out of it (it can\'t jump while in it)', () => {
+  const w = new World(0)
+  w.box(-2, -1, -2, 2, -1, 2, POWDER) // a 5x5 patch sunk one block into the ground
+  const p = planLocal(w.view(), { x: 0, y: -1, z: 0 }, { kind: 'dry' }, opts())
+  assert.ok(p.ok && p.complete, p.why)
+  assert.ok(moves(p).includes('up'), moves(p).join(' '))
+  assert.equal(end(p, { x: 0, y: -1, z: 0 }).y, 0)
+})
+
+test('deep powder snow: sinks to the floor by digging the snow under it, then climbs out', () => {
+  for (const depth of [2, 3, 4]) {
+    const w = new World(0)
+    w.box(-2, -depth, -2, 2, -1, 2, POWDER) // a 5x5 pit full of powder snow
+    const p = planLocal(w.view(), { x: 0, y: -1, z: 0 }, { kind: 'dry' }, opts({ blocks: 8 }))
+    assert.ok(p.ok && p.complete, `depth ${depth}: ${p.why}`)
+    assert.equal(end(p, { x: 0, y: -1, z: 0 }).y, 0, `depth ${depth}: out on the ground`)
+  }
+})
+
+test('powder snow in a one-block shaft: clears it where it stands and pillars out', () => {
+  const w = new World(0)
+  w.box(0, -3, 0, 0, -1, 0, POWDER)
+  const p = planLocal(w.view(), { x: 0, y: -1, z: 0 }, { kind: 'dry' }, opts({ blocks: 8, canDig: false }))
+  assert.ok(p.ok && p.complete, p.why)
+  assert.ok(moves(p).includes('pillar'), moves(p).join(' '))
+})
+
+test('dry ground beside powder snow counts: a field of patches is not a trap', () => {
+  const w = new World(0)
+  // powder snow in every other row across the window: every dry cell has powder snow beside it
+  for (let x = -8; x <= 8; x += 2) w.box(x, 0, -8, x, 0, 8, POWDER)
+  const p = planLocal(w.view(), { x: 0, y: 0, z: 0 }, { kind: 'dry' }, opts())
+  assert.ok(p.ok && p.complete, p.why)
+  const e = end(p, { x: 0, y: 0, z: 0 })
+  assert.notEqual(w.get(e.x, e.y, e.z).kind, 'hazard')
+})
+
 test('gap: sprint-jumps a 3 block gap when there is no other way', () => {
   const w = new World(0)
   w.box(-8, -6, 1, 8, -1, 3, AIR) // a trench at z 1..3, 5 deep
