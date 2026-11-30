@@ -10,7 +10,7 @@ problem the bot runs into belongs to one of three categories, each owned by one 
 
 | category | the problem | examples |
 |---|---|---|
-| movement | can't get from here to there | tree tops, flooded or sealed shafts, frozen lakes, protected ground, drops and cliffs, gaps, chasms, ladders, sheer blocks |
+| movement | can't get from here to there | tree tops, flooded or sealed shafts, frozen lakes, protected ground, drops and cliffs, gaps, chasms, ladders, sheer blocks, powder snow |
 | safety | not safe right now | night without gear, mob groups, skeletons in the open, creepers, low health, drowned |
 | needs | missing something it needs | no weapon, wood, tools, food or bed; a gate that waits forever |
 
@@ -123,9 +123,13 @@ stuck time (seconds spent within 1.5 blocks for 15 s or more while the goal was 
 | `bridge_gap` | a chasm 4 to 7 wide, 8 to 14 deep, across the whole cell, 16 dirt or cobblestone: bridge it |
 | `pillar_up` | the goal on a sheer stone block 3 to 6 high (3x3 to 7x7), blocks in hand: pillar up beside it |
 | `ladder` | the goal on a deepslate brick block 5 to 12 high (too hard to dig by hand), a ladder or vines up one face |
+| `powder_snow` | spawned inside powder snow: a drift on the ground or a hollow sunk into it (1 to 4 deep, 3x3 to 13x13, solid or in strips with dry ground between) or a 1x1 shaft; nothing, blocks, or a shovel |
 
-`powder_snow` was dropped: mineflayer's physics walks on powder snow, so the scenario passed
-whatever the planner did and proved nothing.
+An earlier `powder_snow` scenario put the snow between the bot and the goal and was dropped:
+mineflayer's physics treats powder snow as a full block, so the bot walked over it and the scenario
+proved nothing. The bot only ends up inside powder snow when the server puts it there (Pax did,
+and leave_hazard failed 14 times in a row), so this one spawns it inside: it has to dig the snow at
+its head, feet and under it, then dig or climb its way out.
 
 ### Safety
 
