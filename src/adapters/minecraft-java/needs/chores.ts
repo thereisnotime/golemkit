@@ -14,6 +14,7 @@ import { woodStock, depositWhenFull } from '../behaviors/work.ts'
 import { chestSeedCount } from '../behaviors/keepFed.ts'
 import { tripRun } from '../behaviors/trip.ts'
 import { heldItems } from './index.ts'
+import { shelteredHere } from '../../../skills/survival.ts'
 
 const bot = (ctx: NpcContext) => ctx.bot as Bot
 const day = (ctx: NpcContext) => !ctx.bb.facts.isNight
@@ -71,7 +72,8 @@ export function minecraftChores (agent: Agent): ChoreDef[] {
       get spare () { return !!spareCraft(held()) },
       get lightFuel () { const i = held(); return (i.torch ?? 0) + (i.coal ?? 0) + (i.charcoal ?? 0) > 0 },
       get scoutTarget () { return nextTarget(SCOUT) },
-      get tidy () { return tidyBody().score(ctx) > 0 }
+      get tidy () { return tidyBody().score(ctx) > 0 },
+      get sheltered () { return shelteredHere(b) }
     }
   }
   const wants = (name: string, ctx: NpcContext, o: { radius: number }) => choreIdle(name, stateFor(ctx, o)) === null

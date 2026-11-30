@@ -105,6 +105,8 @@ bench); `--bot` picks it (default `pax`).
 The run loop (`src/core/scenarios/runner.ts`, game-agnostic) samples health and position every
 second and records: passed, time to goal, damage taken (health lost, deaths included), deaths and
 stuck time (seconds spent within 1.5 blocks for 15 s or more while the goal was open).
+A setup's `failLimit: { match, max }` makes more than `max` failed actions whose message matches
+`match` a violation, for refusals the bot should see coming instead of retrying.
 
 ## Generators
 
@@ -137,7 +139,7 @@ whatever the planner did and proved nothing.
 | `skeleton_open` | 1 or 2 skeletons 12 to 20 out, no shield, sword or not, cobblestone or not |
 | `creeper_busy` | walking 30 to 40 blocks when a creeper comes from 10 to 14 behind |
 | `low_hp_mobs` | 4 to 8 health, 1 to 3 zombies, bread and/or a sword or not |
-| `night_shelter_needs` | late at night, sealed 3 deep or on open ground with 8 dirt, no bed, food 10 to 14, sheep 36 to 44 out, sometimes a zombie; must still be sheltered near the start at dawn |
+| `night_shelter_needs` | late at night, sealed 3 deep or on open ground with 8 dirt, no bed, food 10 to 14, sheep 36 to 44 out, sometimes a zombie, half the time a home 30 to 44 blocks off; must still be sheltered near the start at dawn, with at most 2 walks refused from the pit (`failLimit`) |
 | `dawn_leave` | sealed 3 deep in a hole (dark inside) just after dawn, food 8 to 12, 5 to 7 sheep 20 to 30 out: out of the hole within 120 s |
 | `drowned_water` | middle of a pool 13 to 19 wide, 4 to 6 deep, 1 or 2 drowned |
 

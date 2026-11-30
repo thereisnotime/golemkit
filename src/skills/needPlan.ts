@@ -186,6 +186,8 @@ export interface ChoreState {
   scoutTarget: string | null
   /** deposit_when_full (at half full) would store something. */
   tidy: boolean
+  /** Sealed in a pit at night (survival.shelteredHere): every walk refuses until morning. */
+  sheltered?: boolean
 }
 
 /** Seeds a farm wants on hand; start_farm needs 8. */
@@ -198,6 +200,9 @@ export const LOG_STOCK = 16
  */
 export function choreIdle (name: string, s: ChoreState): string | null {
   const near = (r: number) => s.homeDistance !== null && s.homeDistance <= r
+  // Sealed in for the night, every chore but a glance around walks out and the walk refuses
+  // (ShelteredError): Pax's go_home and rest_by_bed chores failed 9 times in a night from its pit.
+  if (s.sheltered && name !== 'look_around') return 'sealed in for the night'
   switch (name) {
     case 'look_around': return null
     case 'go_home': return s.homeDistance === null ? 'no home' : s.homeDistance > s.radius ? null : 'at home'

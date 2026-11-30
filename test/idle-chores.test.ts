@@ -30,6 +30,20 @@ test("Pax's conditions: each chore says why it has nothing to do", () => {
   assert.match(choreIdle('extend_farm', { ...pax, seeds: 3 })!, /8 to start one/)
 })
 
+test('sealed in a pit at night: no chore walks out, only looking around is left', () => {
+  // Pax in its pit 230 blocks from home: go_home and rest_by_bed failed 9 times a night
+  const pit: ChoreState = { ...pax, homeDistance: 230, sheltered: true, spare: true, wood: 0, seeds: 0 }
+  for (const c of chores) {
+    if (c.name === 'look_around') assert.equal(choreIdle(c.name, pit), null)
+    else assert.equal(choreIdle(c.name, pit), 'sealed in for the night', c.name)
+  }
+  // anywhere: by home, out of the pit, the walk home is a chore again
+  assert.equal(choreIdle('go_home', { ...pit, sheltered: false }), null)
+  assert.equal(choreIdle('rest_by_bed', { ...pit, homeDistance: 2 }), 'sealed in for the night')
+  const pick = explainChores(chores, input(pit, { isNight: true, hour: 22, mode: 'active' })).pick
+  assert.ok(!pick || pick.name === 'look_around', `picked ${pick?.name}`)
+})
+
 test('active mode with Pax: start a farm, then scout, then stroll, then look around; never stuck on nothing', () => {
   let last: Record<string, number> = {}
   const quietUntil: Record<string, number> = {}
