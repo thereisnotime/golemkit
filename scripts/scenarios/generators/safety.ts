@@ -65,6 +65,35 @@ const respawnFar: Generator = {
   }
 }
 
+const respawnMobs: Generator = {
+  kind: 'respawn_mobs',
+  category: 'safety',
+  description: 'just respawned with nothing at night, 2 to 4 mixed hostiles (zombie, skeleton, creeper, spider) 6 to 14 blocks out, on open ground or in a walled yard, home 50 to 70 blocks off or none; survive 3 minutes (live: Pax died 7 times in 30 min, its reflexes fighting mobs bare-handed after the safety planner had picked shelter or the walk home)',
+  make (rng, c, seed) {
+    const far = rng.chance(0.6)
+    const dist = far ? rng.int(50, 70) : 0
+    const area = around(c, far ? dist + 8 : 32, G - 4, G + 16)
+    const y = yard(rng, c)
+    const n = rng.int(2, 4)
+    const kinds: string[] = []
+    const mobs: string[] = []
+    // a shooter and a melee mob in every case: the mix that pulled it into ranged_defense and defend
+    const pool = ['skeleton', 'zombie', ...Array.from({ length: n - 2 }, () => rng.pick(['zombie', 'skeleton', 'creeper', 'spider']))]
+    for (const m of pool) {
+      kinds.push(m)
+      mobs.push(summon(m, ground(offset(rng, c, rng.int(6, 14))), tag(seed)))
+    }
+    const home = far ? (h => ({ x: h.x, y: G + 1, z: h.z }))(offset(rng, c, dist)) : null
+    return {
+      title: `respawned at night with nothing, ${kinds.join(', ')}${home ? `, home ${dist} off` : ', no home'}; ${y.note}`,
+      timeLimitS: 180,
+      pass: 'survive',
+      setup: { origin: c, area, build: [...resetGround(area, 4, 16), ...y.cmds], bot: { pos: ground(c), inventory: [], ...(home ? { home } : {}) }, time: rng.int(13_500, 16_000), afterSpawn: mobs, tag: tag(seed) },
+      goal: { type: 'never' }
+    }
+  }
+}
+
 const mobGroup: Generator = {
   kind: 'mob_group',
   category: 'safety',
@@ -239,4 +268,4 @@ const dawnLeave: Generator = {
   }
 }
 
-export const SAFETY: Generator[] = [nightOpen, respawnFar, mobGroup, skeletonOpen, creeperBusy, lowHpMobs, drownedWater, nightShelterNeeds, dawnLeave]
+export const SAFETY: Generator[] = [nightOpen, respawnFar, respawnMobs, mobGroup, skeletonOpen, creeperBusy, lowHpMobs, drownedWater, nightShelterNeeds, dawnLeave]

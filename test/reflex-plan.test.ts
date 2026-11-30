@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mayReplace, HOLD_MS } from '../src/skills/reflexPlan.ts'
+import { mayReplace, HOLD_MS, combatReflexStep, type CombatReflexState } from '../src/skills/reflexPlan.ts'
 
 const s = (o: Partial<Parameters<typeof mayReplace>[0]>) => ({ current: 'defend', currentIsReflex: true, sinceStartMs: 5000, healthDrop: 0, next: 'retreat', meleeDist: Infinity, ...o })
 
@@ -49,4 +49,27 @@ test('arbiter: the creeper watch (death 3: blown up during climb_out)', () => {
 test('arbiter: stepping out of powder snow or fire is urgent too (Pax froze in powder snow during defend)', () => {
   assert.equal(mayReplace(s({ current: 'defend', next: 'leave_hazard', urgent: true, sinceStartMs: 100 })), null)
   assert.match(mayReplace(s({ current: 'water_bucket', next: 'leave_hazard', urgent: true }))!, /water_bucket first/)
+})
+
+test('combat reflexes follow the safety planner: no fight against its pick to get away (Pax, 7 deaths in 30 min after night respawns)', () => {
+  const step = (o: Partial<CombatReflexState>) => combatReflexStep({ next: 'defend', plan: 'fight', planRunning: false, current: null, ...o }).do
+  // the planner fights, or nothing beats carrying on: the reflex starts as before
+  for (const plan of ['fight', 'none', 'hold', 'eat', 'creeper']) {
+    assert.equal(step({ plan }), 'start', `defend on ${plan}`)
+    assert.equal(step({ plan, next: 'ranged_defense' }), 'start', `ranged_defense on ${plan}`)
+  }
+  assert.equal(step({ plan: 'cover', next: 'ranged_defense' }), 'start', 'cover is what ranged_defense does')
+  // the planner gets away: never a fight; its escape starts unless one already runs
+  for (const plan of ['flee', 'shelter', 'go_home']) {
+    for (const next of ['defend', 'ranged_defense'] as const) {
+      for (const current of [null, '', 'chop_tree', 'gather_food', 'defend', 'ranged_defense']) assert.equal(step({ plan, next, current }), 'follow', `${next} on ${plan} during ${current}`)
+      for (const current of ['shelter', 'go_home', 'retreat', 'bunker', 'pillar', 'climb_out']) assert.equal(step({ plan, next, current }), 'leave', `${next} on ${plan} during ${current}`)
+    }
+  }
+  // hiding from shooters: a melee mob within 4 doesn't turn it into a fist fight
+  assert.equal(step({ plan: 'cover', current: 'chop_tree' }), 'follow')
+  assert.equal(step({ plan: 'cover', current: 'ranged_defense' }), 'leave')
+  // the planner's own pick still running (shelter walking out of spawn, a skeleton aims): left alone
+  for (const next of ['defend', 'ranged_defense'] as const) assert.equal(step({ next, plan: 'shelter', planRunning: true, current: 'shelter' }), 'leave')
+  assert.equal(step({ next: 'ranged_defense', plan: 'fight', planRunning: true, current: 'defend' }), 'leave', 'its fight goes for the archers itself')
 })
