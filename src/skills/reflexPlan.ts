@@ -63,3 +63,41 @@ export function mayReplace (s: ArbiterState): string | null {
   if (s.current === 'ranged_defense' && s.next === 'defend' && s.meleeDist > 3) return 'ranged_defense: no melee mob within 3'
   return null
 }
+
+// ---- fight or get away is the safety planner's call (safetyPlan.ts) ----
+// The combat reflexes (defend for a mob within reach, ranged_defense for a shooter taking aim)
+// used to start whatever the planner picked. Live (2026-11-30, 7 deaths in 30 min): respawned at
+// night with bare hands, the planner picked shelter or go_home, stay_safe walked off to dig in,
+// then a skeleton took aim (ranged_defense, which never shelters or goes home) or a zombie came
+// within 4 (defend), and the bot stood and fought what it had just chosen to get away from.
+
+/** Planner options that get the bot away from the mobs (escape.ts and stay_safe run them). */
+const AWAY_OPTIONS = new Set(['flee', 'shelter', 'go_home'])
+/** Actions that are already getting the bot away or closed in: left to finish. */
+const AWAY_ACTIONS = new Set(['retreat', 'shelter', 'go_home', 'flee', 'bunker', 'pillar', 'climb_out', 'sleep'])
+
+export interface CombatReflexState {
+  /** The combat reflex that wants to start. */
+  next: 'defend' | 'ranged_defense'
+  /** The safety planner's pick now. */
+  plan: string
+  /** The running action is the planner's own pick and the planner still picks it (with its stick). */
+  planRunning: boolean
+  /** The running action (null: idle). */
+  current: string | null
+}
+
+/**
+ * May a combat reflex start, given the safety planner's pick? `start`: yes. `leave`: no, the
+ * running action already does what the planner wants. `follow`: no, start the planner's pick
+ * instead (escape route or cover).
+ */
+export function combatReflexStep (s: CombatReflexState): { do: 'start' | 'leave' | 'follow', why: string } {
+  if (s.planRunning) return { do: 'leave', why: `${s.current} is the safety planner's pick` }
+  const away = AWAY_OPTIONS.has(s.plan)
+  if (away || (s.plan === 'cover' && s.next === 'defend')) {
+    if (s.current && (AWAY_ACTIONS.has(s.current) || (s.plan === 'cover' && s.current === 'ranged_defense'))) return { do: 'leave', why: `the planner says ${s.plan} and ${s.current} runs` }
+    return { do: 'follow', why: `the planner says ${s.plan}, not ${s.next}` }
+  }
+  return { do: 'start', why: `the planner says ${s.plan}` }
+}
