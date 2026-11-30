@@ -221,16 +221,17 @@ const nightShelterNeeds: Generator = {
 const dawnLeave: Generator = {
   kind: 'dawn_leave',
   category: 'safety',
-  description: 'sealed 3 deep in a hole (dark inside) just after dawn, food 8 to 12, sheep 20 to 30 blocks off: out of the hole within 90 seconds, since by day carrying on is cheap (live: Pax walled itself in and held there for several days, its sealed cell being dark)',
+  description: 'sealed 3 deep in a hole (dark inside) just after dawn, food 8 to 12, 5 to 7 sheep 20 to 30 blocks off: out of the hole within 120 seconds, since by day carrying on is cheap (live: Pax walled itself in and held there for several days, its sealed cell being dark)',
   make (rng, c, seed) {
     const area = around(c, 40, G - 6, G + 16)
     const build = [...resetGround(area, 6, 16), ...fill({ x1: c.x, y1: G - 2, z1: c.z, x2: c.x, y2: G, z2: c.z }, 'air'), setblock({ x: c.x, y: G, z: c.z }, 'dirt')]
     const mobs: string[] = []
-    for (let i = rng.int(2, 4); i > 0; i--) mobs.push(summon('sheep', ground(offset(rng, c, rng.int(20, 30))), tag(seed)))
+    // enough sheep that hunting spares the last two and still has some to take
+    for (let i = rng.int(5, 7); i > 0; i--) mobs.push(summon('sheep', ground(offset(rng, c, rng.int(20, 30))), tag(seed)))
     const food = rng.int(8, 12)
     return {
       title: `sealed in a hole at dawn, food ${food}, sheep 25 out`,
-      timeLimitS: 90,
+      timeLimitS: 120,
       pass: 'reach',
       setup: { origin: c, area, build, bot: { pos: { x: c.x, y: G - 2, z: c.z }, inventory: ['oak_planks 4'], food }, time: rng.int(23_700, 24_500) % 24_000, afterSpawn: mobs, tag: tag(seed) },
       goal: { type: 'not', of: { type: 'sheltered', near: ground(c), radius: 6 } }

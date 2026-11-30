@@ -163,7 +163,7 @@ export class McScenarioDriver implements ScenarioDriver<McSetup, McGoal> {
             const m = /count:? (\d+)/i.exec(a)
             return m ? Number(m[1]) : /failed/i.test(a) ? 0 : 1
           },
-          sheltered: () => { try { return shelteredHere(agent.bot) } catch { return false } }
+          sheltered: () => { try { return shelteredHere(agent.bot, true) } catch { return false } }
         }
     }
     return {
