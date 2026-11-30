@@ -145,6 +145,8 @@ export interface SafetySituation {
   wallS?: number | null
   /** Seconds to dig in where it stands (null: it can't). Unknown: 1.8 when the floor can be dug. */
   digInS?: number | null
+  /** It can back further away from the shooters (false: at its retreat cap, cornered). Default true. */
+  backOff?: boolean
   /** Within the creeper baseRadius of home: no baiting there. */
   nearBase?: boolean
   /** Shelter attempts that failed in a row. */
@@ -362,7 +364,10 @@ function cover (c: Ctx): Cost {
     ['wall', s.wallS !== undefined ? s.wallS : s.canPlace && s.blocks >= 2 ? 1.4 : null, 'a wall where it stands'],
     ['dig', s.digInS !== undefined ? s.digInS : s.canDig && s.diggable && !s.onIce ? 1.8 : null, 'digging in']
   ]
-  const way = ways.filter((w): w is [string, number, string] => w[1] !== null).sort((a, b) => a[1] - b[1])[0] ?? ['away', 4, 'backing out of range']
+  const way = ways.filter((w): w is [string, number, string] => w[1] !== null).sort((a, b) => a[1] - b[1])[0] ??
+    (s.backOff !== false ? ['away', 4, 'backing out of range'] as [string, number, string] : null)
+  // nothing to hide behind, build or dig, and no room to back off: "hiding" is standing in the open
+  if (!way) return 'nowhere to hide and no room to back off'
   const [mode, hide, how] = way
   let damage = shooters.reduce((a, t) => a + dps(t, c) * hide, 0)
   const melee = s.threats.filter(t => !ranged(t) && !t.lit && t.dist <= RANGED_REACH)
