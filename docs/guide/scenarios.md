@@ -95,8 +95,9 @@ A generator (`scripts/scenarios/generators/<category>.ts`) turns a seed into a `
   `endGoal`, if any, holds then (`sheltered`: closed in near a point);
 - a death or a broken rule (digging in a `told` protected zone) fails it at once.
 
-The driver (`scripts/scenarios/driver.ts`) builds it over RCON, logs the bot in brainless first to
-place it (teleport, clear, kit, health, food), then starts the real bot with a fresh data dir and
+The driver (`scripts/scenarios/driver.ts`) builds it over RCON (by day, so nothing spawns into it
+meanwhile), logs the bot in brainless first to place it (teleport, clear, kit, health, food, then
+the scenario's time), kills what spawned in the area meanwhile, then starts the real bot with a fresh data dir and
 the scenario's home. The bot is a profile or [instance](./instances) with its behaviours, skills
 and instance code but without the LLM, intents, hooks or self-improver brains (like the survival
 bench); `--bot` picks it (default `pax`).

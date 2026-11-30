@@ -65,7 +65,8 @@ export class McScenarioDriver implements ScenarioDriver<McSetup, McGoal> {
     const B = BOT_NAME
     assertTestServer(this.server, { host: TESTSERVER.host, port: TESTSERVER.port })
 
-    // the world
+    // the world, by day so nothing spawns into it while it is built (the scenario's time comes last)
+    await this.cmd('time set 1000', false)
     await this.cmd(`forceload add ${forceloadArgs(s.area)}`, false)
     await pause(1500)
     await this.cmd(`kill ${inBox(s.area)}`, false)
@@ -120,6 +121,8 @@ export class McScenarioDriver implements ScenarioDriver<McSetup, McGoal> {
         if (boxHas(zone.box, block.position)) violation = `dug ${block.name} at ${block.position.x} ${block.position.y} ${block.position.z} inside the protected zone`
       })
     })
+    // mobs that spawned at the scenario's time while the bot was put in place are not the scenario's
+    await this.cmd(`kill ${inBox(s.area, 'type=!player,type=!item')}`, false)
     await connect(agent)
     for (const c of s.afterSpawn) await this.cmd(c)
 
