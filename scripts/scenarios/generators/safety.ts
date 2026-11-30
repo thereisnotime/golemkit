@@ -192,7 +192,7 @@ const drownedWater: Generator = {
 const nightShelterNeeds: Generator = {
   kind: 'night_shelter_needs',
   category: 'safety',
-  description: 'late at night, already sealed 3 deep in a hole or on open ground with 8 dirt, with needs pending (no bed, food 10 to 14, 10 planks, sheep 36 to 44 blocks off, sometimes a zombie about): still sheltered near where it started at dawn, and alive (live: Pax sealed itself in and a food search walked it out, eight times in one night)',
+  description: 'late at night, already sealed 3 deep in a hole or on open ground with 8 dirt, with needs pending (no bed, food 10 to 14, 10 planks, sheep 36 to 44 blocks off, sometimes a zombie about), half the time a home 30 to 44 blocks off: still sheltered near where it started at dawn, alive, and at most 2 walks refused from the pit (live: Pax sealed itself in and a food search walked it out, eight times in one night; another night its idle go_home and rest_by_bed chores tried to walk home from the pit 9 times)',
   make (rng, c, seed) {
     const area = around(c, 48, G - 6, G + 16)
     const sealed = rng.chance(0.5)
@@ -207,11 +207,14 @@ const nightShelterNeeds: Generator = {
     for (let i = rng.int(2, 4); i > 0; i--) mobs.push(summon('sheep', ground(offset(rng, c, rng.int(36, 44))), tag(seed)))
     if (rng.chance(0.5)) mobs.push(summon('zombie', ground(offset(rng, c, rng.int(10, 16))), tag(seed), { helmet: true }))
     const food = rng.int(10, 14)
+    // a home past idle.radius (24) but inside the cell: the night chores (go_home, rest_by_bed) want to walk there
+    const far = rng.chance(0.5) ? rng.int(30, 44) : 0
+    const home = far ? ground(offset(rng, c, far)) : undefined
     return {
-      title: `night, ${sealed ? 'sealed in a hole' : 'open ground, 8 dirt'}, no bed, food ${food}, sheep 40 out`,
+      title: `night, ${sealed ? 'sealed in a hole' : 'open ground, 8 dirt'}, no bed, food ${food}, sheep 40 out${far ? `, home ${far} off` : ''}`,
       timeLimitS: 150,
       pass: 'survive',
-      setup: { origin: c, area, build, bot: { pos, inventory: ['oak_planks 10', ...(sealed ? [] : ['dirt 8'])], food }, time: 20_500, afterSpawn: mobs, tag: tag(seed) },
+      setup: { origin: c, area, build, bot: { pos, inventory: ['oak_planks 10', ...(sealed ? [] : ['dirt 8'])], food, ...(home ? { home } : {}) }, time: 20_500, afterSpawn: mobs, failLimit: { match: 'sealed pit', max: 2 }, tag: tag(seed) },
       goal: { type: 'never' },
       endGoal: { type: 'sheltered', near: start, radius: 6 }
     }

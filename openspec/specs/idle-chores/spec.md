@@ -15,6 +15,10 @@ farm. extend_farm SHALL start a farm when there is none and it has 8 or more see
 - **WHEN** it is day at home with 20 logs, 35 seeds in the pantry, no farm, no coal, stone tools and nothing to store
 - **THEN** tidy_storage, top_up_wood, top_up_seeds, craft_spares and light_dark_spots have nothing to do, each with its reason, and extend_farm (start a farm) and scout_nearby do
 
+#### Scenario: Sealed in a pit at night
+- **WHEN** the bot is sealed in a pit at night, far from home
+- **THEN** every chore but look_around has nothing to do ("sealed in for the night"), so go_home and rest_by_bed don't try the walk the pit refuses
+
 ### Requirement: Quiet pause
 A chore run that found nothing to do SHALL say so: a dark-spot pass that placed no torch, a scout that
 found nothing, a seed run that got no seeds, or tidying that stored nothing. The chore SHALL then not

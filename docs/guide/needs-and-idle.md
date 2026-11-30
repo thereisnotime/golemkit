@@ -256,7 +256,8 @@ or carried ice, else a dry plot under torchlight, see [Food sources](./food-sour
 | `explore` | active, plus scouting trips out to `idle.exploreRadius` that come home |
 
 Productive chores (higher modes) come first, then the one that ran least recently; each has a
-cooldown and only runs when it would do something.
+cooldown and only runs when it would do something. Sealed in a pit at night (the walk out refuses
+until morning) only `look_around` is left; the others say "sealed in for the night".
 
 | chore | mode | when | cooldown | what |
 |---|---|---|---|---|

@@ -114,6 +114,15 @@ export class McScenarioDriver implements ScenarioDriver<McSetup, McGoal> {
     let violation: string | null = null
     const deathFns: (() => void)[] = []
     agent.adapter.on('death', () => { for (const f of deathFns) f() })
+    if (s.failLimit) {
+      const { match, max } = s.failLimit
+      const re = new RegExp(match)
+      let n = 0
+      agent.on('actionEnd', (info: { name: string }, result: { ok: boolean, message: string }) => {
+        if (result.ok || !re.test(result.message) || ++n <= max) return
+        violation ??= `${n} failed actions matching /${match}/ (at most ${max}), last ${info.name}: ${result.message.slice(0, 120)}`
+      })
+    }
     agent.on('session', () => {
       const zone = s.protectedZone
       if (zone?.mode !== 'told') return

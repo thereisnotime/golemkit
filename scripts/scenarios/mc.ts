@@ -42,6 +42,11 @@ export interface McSetup {
    * protection really refuses digs and placements.
    */
   protectedZone?: { box: Box, mode: 'told' | 'server' }
+  /**
+   * Failed actions whose message matches `match` (a regex): more than `max` of them in a run is a
+   * violation. For refusals the bot should see coming instead of retrying (a walk out of its pit).
+   */
+  failLimit?: { match: string, max: number }
   /** Entities tagged with this belong to the scenario (summoned mobs). */
   tag: string
 }
