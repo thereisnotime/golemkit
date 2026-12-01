@@ -49,6 +49,29 @@ L##########D############L   D  gate: a door in the wall, the lip runs over it
 LLLLLLLLLLLLLLLLLLLLLLLLL
 ```
 
+The gate depends on the difficulty. On Hard zombies (and husks, zombie villagers and vindicators)
+break wooden doors, so there it is an iron door with a lever on the wall face next to it on each
+side; mobs can't use levers. No pressure plate outside (a zombie would step on it) and no wooden
+button (an arrow presses it). Each lever powers the wall block it hangs on, which powers the door.
+
+```
+   #v#    inside: the lever at head height on the wall block beside the door
+   #D#    the iron door
+   #v#    outside: the same on the outer face; the lip runs on over both
+```
+
+`fortress.gate` picks it: `auto` (default) is iron on Hard, or on any difficulty when it already
+has an iron door or 6 iron ingots to spare (3 more are kept while it has no iron pickaxe), and wood
+otherwise; `wood` or `iron` force one. The difficulty is read from the game (`bot.game.difficulty`)
+when it settles and again while it builds, so a world turned to Hard gets the upgrade; once iron, the
+gate stays iron. The walls never wait for iron: the `walls` stage takes any door, so a wooden one
+stands in, and the stage `gate_upgrade` (after `walls`) swaps it for the iron door and hangs the
+levers once it has the door. Its items (the iron door from 6 ingots, two levers from a stick and a
+cobblestone each) come from the [requirements planner](./requirements), which mines and smelts the
+iron. Walking through: the bot flips the lever on its side, walks through and turns that lever off
+again from the other side (`src/skills/gate.ts`); base projects do that for their inside stages and
+`go_home` when home is inside the walls.
+
 The wall in cross-section, outside on the left. Spiders climb any vertical face, but not round an
 overhang: the lip stops them at the top course.
 
@@ -80,7 +103,10 @@ overhang: the lip stops them at the top course.
 - **Pen**: an optional fenced animal pen with a fence gate (`penSize`).
 
 `validateFortress` proves the properties on every design: the wall closes all round with nothing
-but the shut gate in it and no gap under it, it stands `wallHeight` above the ground outside, the
+but the shut gate in it and no gap under it (only full blocks and the door: never a fence or a fence
+gate, which spiders climb; fences stand only inside, round the farm and the pen), the gate fits the
+difficulty (no wooden door on Hard) and an iron gate has a lever inside and one outside, each on a
+full wall block next to the door, with no pressure plate or button by it, it stands `wallHeight` above the ground outside, the
 lip runs all round, every spawnable cell is lit, every farmland cell is within 4 of water and the
 gate has ground to stand on on both sides. `test/fortress-plan.test.ts` runs it on flat and uneven
 ground and on every size and option.
@@ -98,13 +124,13 @@ ground and on every size and option.
    digging per cell (`maxEarthwork`), no water under it, no protected ground anywhere on it, and the
    distance from spawn: closer than `spawnMin` (outside spawn protection) is out, past `spawnMax`
    scores less. The first place that passes is the site; after `maxLooks` the best one seen.
-2. **Settle.** Home goes to the middle of the yard, the old home's base keys and places are dropped
+2. **Settle.** The gate is decided from the difficulty (see above). Home goes to the middle of the yard, the old home's base keys and places are dropped
    (as a start-over does), base projects are anchored to the design at the site and its stages
    approved for the owner who set the run up. Then, survival first: the bed goes down on the
    house's bed spot and it sets its spawn there at once, then a chest on the house's chest spot.
    With no bed yet it goes on building; the requirements planner's `bed` goal gets one.
 3. **Build.** Base projects do the rest, in the keep's working order (`meta.order`): `walls`
-   (foundation, wall, lip and gate), `integrity` (base safety), `lights`, `lighting` (the
+   (foundation, wall, lip and gate), `integrity` (base safety), `gate_upgrade` (iron gates), `lights`, `lighting` (the
    light_up check), `floor` (the yard levelled), `farm` (the fence), `farm_plot`, `house`, `pen`.
    Materials come from the [material sources](./base-projects#where-materials-come-from), chests
    first; a missing tool or a bed is a goal of the [requirements planner](./requirements). Stages
@@ -127,6 +153,7 @@ All under `settings.fortress`, live with `!config_set fortress.<key>`:
 | `houseWidth` / `houseDepth` | 5 / 4 | house inside (0 = none) |
 | `penSize` | 0 | animal pen (0 = none) |
 | `light` | torch | torch or lantern |
+| `gate` | auto | auto (iron on Hard or with the iron to spare, else wood), wood or iron |
 | `maxStep` / `maxEarthwork` | 3 / 0.6 | how flat a site must be |
 | `spawnMin` / `spawnMax` | 60 / 200 | distance band from world spawn |
 | `scoutFrom` | spawn | rings round world spawn, or round where the run starts (`here`) |
@@ -138,9 +165,11 @@ All under `settings.fortress`, live with `!config_set fortress.<key>`:
 `test/fortress-plan.test.ts`: the design and its proof on flat and uneven ground, every option,
 lights, the blueprint's stages and plot, materials, site rules, scouting and the run's states.
 `test/fortress-projects.test.ts`: the keep as the base of base projects on a fake world, all four
-gate sides. The needs scenario `shelter_bed_first` checks live that the bed goes down at the site
+gate sides, and the gate per difficulty (peaceful, easy, normal, hard). `test/gate-plan.test.ts`:
+walking through a wooden and an iron gate both ways on a fake world, the levers shut behind it. The needs scenario `shelter_bed_first` checks live that the bed goes down at the site
 before the walls; the safety scenario `frozen_night` covers the night that never ends.
 
-Not tried on a live server yet: placing the lip (it hangs off the wall's outer face, so the
+Not tried on a live server yet: the iron gate (placing the levers on the wall face, the swap of the
+stand-in, reaching back through the doorway to turn the lever off), placing the lip (it hangs off the wall's outer face, so the
 builder has to reach it from outside or from the wall top), the house's furniture states, and a
 whole build from scratch.

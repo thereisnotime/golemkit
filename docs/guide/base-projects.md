@@ -53,8 +53,12 @@ split it into projects; the rest come after:
 
 `blueprints/outpost.yaml` is a small 9x9 base with the same stages (walls, floor, corner posts),
 for a bot with no fortress yet. Any blueprint can be a base: give it `meta.stages`
-(`{ name, title, roles, glyphs, after, skipCovered, inside }`; a glyph puts a cell in the stage that
-names it, the rest go by role; `inside` stages are worked from inside the walls, through the gate);
+(`{ name, title, roles, glyphs, after, skipCovered, inside, strict, obtain }`; a glyph puts a cell in the stage that
+names it, the rest go by role; `inside` stages are worked from inside the walls, through the gate;
+`strict` (role to item) makes an upgrade stage: only that item counts there, so a stand-in another
+stage accepted is swapped, and only once the item is in hand; `obtain` gets the stage's items
+through the [requirements planner](./requirements), for things that are mined and smelted like an
+iron door);
 without stages it is one project, `build`. A blueprint can also give its working order
 (`meta.order`, over the default one) and draw its farm plot (`meta.plotGlyphs`: the glyphs of the
 plot cells; `farm_plot` then keeps exactly that square). The generated [fortress](./fortress)
@@ -93,8 +97,11 @@ dig through, so it takes any other way first: in the first live run the bot tunn
 its new wall on every trip and rebuilt it the next session. They aren't forbidden outright, because
 mineflayer-pathfinder can't walk through a door: with the gate shut and digging forbidden, the bot
 stood locked out for seven minutes. For work inside (the floor, the rows,
-lighting) the session walks in through the gate itself: to the spot in front of it, opens the
-door, steps through and shuts it. Leaving, a closed base still costs a block when there is no
+lighting) the session walks in through the gate itself (`src/skills/gate.ts`, decisions in
+`gatePlan.ts`): to the spot in front of it, opens the door (an iron door: flips the lever on the
+wall beside it), steps through and shuts it (the same lever off again, from the other side). The
+survey remembers the gate (`base.gate`), and `go_home` walks through it the same way when home is
+inside the walls and the bot isn't. Leaving, a closed base still costs a block when there is no
 other way out; the next survey puts it back. The chore is sticky, so picking up a few drops doesn't cut a session short.
 
 Progress is the world itself plus `projects.state` in agent storage, so a session cut short by a

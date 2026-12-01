@@ -23,6 +23,13 @@ export interface Stage {
   skipCovered: boolean
   /** Worked from inside the walls: a session walks in through the gate first (the floor always is). */
   inside?: boolean
+  /**
+   * Role -> the one item that counts for it in this stage (an upgrade: the walls take any door,
+   * gate_upgrade only an iron one, so the wooden stand-in is this stage's to replace).
+   */
+  strict?: Record<string, string>
+  /** Its items come through the requirements planner (mined and smelted, like an iron door), not the material sources. */
+  obtain?: boolean
 }
 
 const strs = (v: unknown): string[] => Array.isArray(v) ? v.filter((s): s is string => typeof s === 'string') : typeof v === 'string' ? [v] : []
@@ -43,9 +50,38 @@ export function blueprintStages (bp: Pick<Blueprint, 'meta' | 'roles' | 'name'>)
       glyphs: strs(o.glyphs),
       after: strs(o.after),
       skipCovered: o.skipCovered === true,
-      ...(o.inside === true ? { inside: true } : {})
+      ...(o.inside === true ? { inside: true } : {}),
+      ...(o.strict && typeof o.strict === 'object' ? { strict: Object.fromEntries(Object.entries(o.strict as Record<string, unknown>).filter((e): e is [string, string] => typeof e[1] === 'string')) } : {}),
+      ...(o.obtain === true ? { obtain: true } : {})
     }]
   })
+}
+
+/**
+ * The roles as a stage sees them: a strict role takes only its one item (no other accepted block,
+ * no fallback), so a stand-in there is still to do. Pure.
+ */
+export function stageRoles (roles: Record<string, ResolvedRole>, stage: Pick<Stage, 'strict'>): Record<string, ResolvedRole> {
+  if (!stage.strict || !Object.keys(stage.strict).length) return roles
+  const out = { ...roles }
+  for (const [name, item] of Object.entries(stage.strict)) {
+    const r = roles[name]
+    if (!r) continue
+    const { fallbacks: _f, fits: _x, ...rest } = r
+    out[name] = { ...rest, item, accept: new RegExp(`^${item.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`), strict: true }
+  }
+  return out
+}
+
+/** The items a stage still needs for its cells to do (non-passive ones, by the stage's roles). Pure. */
+export function stageItems (todo: readonly { role: string, passive?: boolean }[], roles: Record<string, ResolvedRole>): Record<string, number> {
+  const out: Record<string, number> = {}
+  for (const c of todo) {
+    if (c.passive || c.role === 'air') continue
+    const r = roles[c.role]
+    if (r) out[r.item] = (out[r.item] ?? 0) + 1
+  }
+  return out
 }
 
 /** The cells of one stage: by glyph first (a glyph names its stage), then by role. Pure. */

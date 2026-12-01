@@ -10,6 +10,7 @@ import { sprintAway } from './escape.ts'
 import { isRangedMob } from './weapons.ts'
 import { gotoWithin as walkWithin, GotoTimeoutError } from './world.ts'
 import { prepareTripAction } from './trip.ts'
+import { throughGateToward } from './gate.ts'
 import { assertNotSheltered, ShelteredError } from './survival.ts'
 import { surfaceAt } from './food.ts'
 
@@ -322,6 +323,10 @@ const goHome = defineAction({
           throw e
         }
       }
+      // home inside walls with a gate it knows (base projects remember it): in through the gate, so
+      // the pathfinder, which can't use a door, doesn't dig through the wall (an iron gate: its lever)
+      const gate = await throughGateToward(ctx, home)
+      if (gate && !gate.ok) ctx.log?.debug?.('go_home: gate', { why: gate.why })
       arrived = await gotoWithin(bot, new goals.GoalNear(home.x, home.y, home.z, range), signal, 60000)
     } catch (e) {
       checkAborted(signal)

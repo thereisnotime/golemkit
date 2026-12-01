@@ -119,7 +119,6 @@ hole in it with dirt, and place farm_plot SHALL move to its centre.
 - **WHEN** every column around the plot is kept for something else
 - **THEN** the plot stays as it is and the project notes there is no bigger free square
 
-
 ### Requirement: Blueprints shape their own projects
 A base blueprint MAY give its working order (`meta.order`), draw its farm plot (`meta.plotGlyphs`)
 and mark stages worked from inside the walls (`inside`). Base projects SHALL use that order over
@@ -139,3 +138,12 @@ projects outside the walls; the safety planner keeps the bot alive.
 #### Scenario: Frozen night, walls not built
 - **WHEN** the clock is stopped at night and the walls are not finished
 - **THEN** the next step is still work on the walls
+
+### Requirement: Upgrade stages swap a stand-in
+A blueprint stage MAY name `strict` items per role: in that stage only that item counts, so a block
+another stage accepted (a wooden door) is replaced, and only once the item is carried, never dug
+out for nothing. A stage with `obtain` SHALL get its items through the requirements planner.
+
+#### Scenario: No iron door yet
+- **WHEN** gate_upgrade is worked on and the bot has no iron door after the requirements planner ran
+- **THEN** the wooden door stays, the levers go up, and the stage stays open

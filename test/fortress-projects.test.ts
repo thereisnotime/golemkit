@@ -10,7 +10,10 @@ import { Vec3 } from 'vec3'
 import { Agent, defineVariant } from '../src/core/index.ts'
 import { standardSkills, extendedSkills } from '../src/skills/index.ts'
 import { planBase, gateOf } from '../src/skills/projects.ts'
-import { settleSite, siteCells, footprintColumns, groundOffsets } from '../src/skills/fortress.ts'
+import { settleSite, siteCells, footprintColumns, groundOffsets, decideGate } from '../src/skills/fortress.ts'
+import { knownGate } from '../src/skills/gate.ts'
+import { ownBlocks } from '../src/skills/construction.ts'
+import { sideOf } from '../src/skills/gatePlan.ts'
 import { FORTRESS_KEY } from '../src/skills/fortressDesign.ts'
 import { fakeBot, WORLDS } from './fake-world.ts'
 import { attachFakeBot } from './fake-attach.ts'
@@ -85,5 +88,45 @@ test('a night that never ends does not hold the walls back; an ordinary night do
     const p = planBase(agent, bot as never)
     if (typeof p === 'string') throw new Error(p)
     assert.equal(p.step.kind === 'work' && p.step.entry.info.name === 'walls', frozen, `frozen ${frozen}: ${p.step.kind === 'none' ? p.step.why : p.step.kind}`)
+  }
+})
+
+test('iron gate on Hard: decided from the difficulty, the wooden stand-in left for gate_upgrade, the gate remembered', () => {
+  for (const difficulty of ['peaceful', 'easy', 'normal', 'hard'] as const) {
+    const { agent, bot, st } = keepAgent('south')
+    ;(bot as { game: Record<string, unknown> }).game = { ...(bot as { game?: Record<string, unknown> }).game, difficulty }
+    const decided = decideGate(agent, bot as never, st)
+    assert.equal(decided.gate, difficulty === 'hard' ? 'iron' : 'wood', difficulty)
+    assert.equal(decided.difficulty, difficulty)
+    agent.storage.set(FORTRESS_KEY, decided)
+    settleSite(agent, bot as never, decided, 'owner1')
+    const door = siteCells(agent, decided).find(c => c.role === 'door' && !c.passive)!
+    // the walls stage put the wooden door in: its own block, so gate_upgrade may swap it
+    const own = ownBlocks(agent); own.add(door); own.save()
+    // the walls stand, a wooden door in the gate
+    const walls = new Set(siteCells(agent, decided).filter(c => ['foundation', 'wall', 'lip'].includes(c.role)).map(c => `${c.x},${c.y},${c.z}`))
+    const base = bot.blockAt
+    bot.blockAt = (p: Vec3) => {
+      const key = `${Math.floor(p.x)},${Math.floor(p.y)},${Math.floor(p.z)}`
+      if (key === `${door.x},${door.y},${door.z}`) return { name: 'oak_door', position: p, getProperties: () => ({ open: false }), boundingBox: 'block' }
+      if (walls.has(key)) return { name: 'cobblestone', position: p, getProperties: () => ({}), boundingBox: 'block' }
+      return base(p)
+    }
+    const p = planBase(agent, bot as never)
+    if (typeof p === 'string') throw new Error(p)
+    const by = Object.fromEntries(p.survey.projects.map(x => [x.info.name, x.info]))
+    assert.equal(by.walls!.left, 0, difficulty)
+    if (difficulty === 'hard') {
+      // the door to swap and the two levers; approved with the rest, its door role strict
+      assert.equal(by.gate_upgrade!.left, 3)
+      const up = p.survey.projects.find(x => x.info.name === 'gate_upgrade')!
+      assert.equal(up.roles!.door!.item, 'iron_door')
+      assert.ok(p.queue.find(e => e.info.name === 'gate_upgrade')!.status !== 'needs_ok')
+    } else assert.equal(by.gate_upgrade, undefined)
+    // the gate go_home walks through: the door, the yard side inside the box
+    const g = knownGate(agent)!
+    assert.deepEqual(g.door, { x: door.x, y: door.y, z: door.z })
+    assert.equal(sideOf(g.inside, g.box), 'inside')
+    assert.equal(sideOf(g.outside, g.box), 'outside')
   }
 })

@@ -20,6 +20,15 @@
 //   L##########D############L   D  gate: a door in the wall, the lip runs over it
 //   LLLLLLLLLLLLLLLLLLLLLLLLL
 //
+// The gate on Hard (gateKind): zombies, husks and vindicators break wooden doors there, so it is an
+// iron door with a lever on the wall face next to it on each side (v; mobs can't use levers, a
+// pressure plate outside would let a zombie in, an arrow presses a wooden button). Until it has the
+// iron door a wooden one stands in, so the walls never wait for iron; the stage gate_upgrade swaps it.
+//
+//        #v#   inside, the lever at head height on the wall beside the door
+//        #D#   the iron door (walls: any door; gate_upgrade: iron only)
+//        #v#   outside, the same on the outer face
+//
 // The lip, in cross-section (outside on the left): a spider climbs the outer face and meets the
 // underside of the lip; it can't climb round an overhang, so it never reaches the top.
 //
@@ -62,6 +71,8 @@ export interface FortressSettings {
   penSize: number
   /** Lights: torch (light 14) or lantern (15). */
   light: 'torch' | 'lantern'
+  /** The gate: auto (iron on Hard, or whenever it has an iron door or the iron to spare; wood otherwise), wood or iron. */
+  gate: 'auto' | 'wood' | 'iron'
   /** Site: ground within the footprint may differ by at most this many blocks from the floor level. */
   maxStep: number
   /** Site: earthwork (blocks dug or filled under the yard) per footprint cell that still counts as flat. */
@@ -94,6 +105,7 @@ export const FORTRESS_DEFAULTS: FortressSettings = {
   houseDepth: 4,
   penSize: 0,
   light: 'torch',
+  gate: 'auto',
   maxStep: 3,
   maxEarthwork: 0.6,
   spawnMin: 60,
@@ -123,14 +135,16 @@ const STONE = 'cobblestone|mossy_cobblestone|cobbled_deepslate|stone|stone_brick
 const GROUND = 'grass_block|dirt|coarse_dirt|rooted_dirt|podzol|mycelium|moss_block|mud|farmland|dirt_path|sand|red_sand|gravel|clay|snow_block|stone|deepslate|andesite|diorite|granite|tuff|calcite|cobblestone|cobbled_deepslate'
 
 /** The roles of the generated blueprint. */
-export function fortressRoles (s: Pick<FortressSettings, 'planks' | 'light'>): Record<string, Role> {
+export function fortressRoles (s: Pick<FortressSettings, 'planks' | 'light'>, gate: GateKind = 'wood'): Record<string, Role> {
   const role = (r: Partial<Role> & { default: string }): Role => ({ kind: 'block', optional: false, material: false, wood: false, gather: true, ...r })
   const planks = s.planks ? { fallback: ['oak_planks'] } : {}
   return {
     foundation: role({ default: 'cobblestone', accept: `^(${STONE})$` }),
     wall: role({ default: 'cobblestone', accept: `^(${STONE})$`, material: true, ...planks }),
     lip: role({ default: 'cobblestone', accept: `^(${STONE})$`, ...planks }),
+    // any door closes the wall (a wooden one stands in for iron until it has one: gate_upgrade swaps it)
     door: role({ default: 'oak_door', accept: '_door$', kind: 'door', wood: true }),
+    ...(gate === 'iron' ? { lever: role({ default: 'lever', accept: '^lever$', kind: 'attachment' }) } : {}),
     floor: role({ default: 'dirt', accept: `^(${GROUND})$` }),
     fill: role({ default: 'dirt', accept: `^(${GROUND}|${STONE})$` }),
     light: role({ default: s.light, accept: s.light === 'lantern' ? '^lantern$|^(wall_)?torch$' : '^(wall_)?torch$|^lantern$', kind: 'attachment' }),
@@ -148,8 +162,61 @@ export function fortressRoles (s: Pick<FortressSettings, 'planks' | 'light'>): R
 
 /** Blocks light doesn't pass (full blocks). Doors, fences, beds, chests and lights let it through. */
 const OPAQUE = new Set(['foundation', 'wall', 'lip', 'floor', 'fill', 'house', 'roof', 'table', 'furnace'])
-/** A mob can't walk through these (a door counts: it is shut). */
-const BARRIER = new Set([...OPAQUE, 'door', 'house_door', 'fence', 'pen_gate', 'chest', 'bed'])
+/**
+ * What the wall ring may be made of: full blocks and the shut gate. Not a fence or a fence gate
+ * (spiders climb them, and nothing that isn't a full block carries the lip), not a chest or a bed.
+ */
+const BARRIER = new Set([...OPAQUE, 'door'])
+/** Fences and the pen gate: inside only (the farm, the pen), never in the perimeter. */
+const FENCES = new Set(['fence', 'pen_gate'])
+
+// ------------------------------------------------------------------ the gate
+
+export type GateKind = 'wood' | 'iron'
+export type Difficulty = 'peaceful' | 'easy' | 'normal' | 'hard'
+
+/** The game's difficulty from what the client reports (a name, or 0 to 3); null when unknown. Pure. */
+export function difficultyOf (raw: unknown): Difficulty | null {
+  const names: Difficulty[] = ['peaceful', 'easy', 'normal', 'hard']
+  if (typeof raw === 'number') return names[raw] ?? null
+  if (typeof raw === 'string') { const n = raw.toLowerCase().replace(/^minecraft:/, ''); return (names as string[]).includes(n) ? n as Difficulty : null }
+  return null
+}
+
+/** Mobs that break wooden doors do it on Hard only (zombies, husks, zombie villagers, vindicators). */
+export const doorBreakers = (d: Difficulty | null) => d === 'hard'
+
+export interface GateHave {
+  /** Iron doors it carries or keeps in its chests. */
+  ironDoors: number
+  ironIngots: number
+  /** It has an iron pickaxe or better (else 3 ingots are kept for one). */
+  ironPickaxe: boolean
+}
+
+/**
+ * The gate to build: fortress.gate wood or iron as set; auto: iron on Hard (or when the difficulty
+ * is unknown), and on any difficulty when it has an iron door or the 6 ingots to spare; wood
+ * otherwise. Once iron, it stays iron (`current`). Pure.
+ */
+export function gateKind (setting: FortressSettings['gate'], difficulty: Difficulty | null, have: GateHave, current?: GateKind | null): { kind: GateKind, why: string } {
+  if (setting === 'wood') return { kind: 'wood', why: 'fortress.gate is wood' }
+  if (setting === 'iron') return { kind: 'iron', why: 'fortress.gate is iron' }
+  if (current === 'iron') return { kind: 'iron', why: 'the gate is iron already' }
+  if (difficulty === null) return { kind: 'iron', why: 'difficulty unknown: iron, in case it is Hard' }
+  if (doorBreakers(difficulty)) return { kind: 'iron', why: 'Hard: zombies break wooden doors' }
+  if (have.ironDoors > 0) return { kind: 'iron', why: 'it has an iron door' }
+  const spare = have.ironIngots - (have.ironPickaxe ? 0 : 3)
+  if (spare >= 6) return { kind: 'iron', why: `${have.ironIngots} iron ingots, 6 to spare for an iron door` }
+  return { kind: 'wood', why: `${difficulty}: nothing breaks a wooden door` }
+}
+
+/** What the gate takes beyond the wall: the door and, for iron, the two levers, and what they are made of. Pure. */
+export function gateBill (kind: GateKind): { items: Record<string, number>, raw: Record<string, number> } {
+  return kind === 'iron'
+    ? { items: { iron_door: 1, lever: 2 }, raw: { iron_ingot: 6, stick: 2, cobblestone: 2 } }
+    : { items: { oak_door: 1 }, raw: { oak_planks: 2 } }
+}
 
 // ------------------------------------------------------------------ the design
 
@@ -171,8 +238,8 @@ export interface FortressModel {
   minY: number
   cells: Map<string, MCell>
   ground: (x: number, z: number) => number
-  /** Wall ring column of the gate, the cell in front of it outside and the first one inside. */
-  gate: { at: XZ, outside: XZ, inside: XZ }
+  /** Wall ring column of the gate, the cell in front of it outside and the first one inside; its kind and (iron) levers. */
+  gate: { at: XZ, outside: XZ, inside: XZ, kind: GateKind, levers: P3[] }
   /** The farm plot (the plot farm tills it and pours the water) and its water cells. */
   plot: { x0: number, z0: number, size: number } | null
   water: XZ[]
@@ -198,7 +265,7 @@ export const lightLevel = (light: FortressSettings['light']) => light === 'lante
  * The fortress for these settings on this ground. Pure. Gate on the south side (local frame);
  * fortressBlueprint turns it to face any way.
  */
-export function generateFortress (settings: Partial<FortressSettings> = {}, groundAt: GroundAt = () => 0): FortressModel {
+export function generateFortress (settings: Partial<FortressSettings> = {}, groundAt: GroundAt = () => 0, gateIn?: GateKind | null): FortressModel {
   const s = { ...FORTRESS_DEFAULTS, ...settings }
   const iw = Math.max(9, s.width)
   const id = Math.max(9, s.depth)
@@ -212,7 +279,9 @@ export function generateFortress (settings: Partial<FortressSettings> = {}, grou
   // the top course: wallHeight above the highest ground under the walls and the lip, never below the yard's
   const top = s.wallHeight + Math.max(0, ...ringCols.map(c => ground(c.x, c.z)))
   const gx = Math.floor(w / 2)
-  const gate = { at: { x: gx, z: d - 2 }, outside: { x: gx, z: d - 1 }, inside: { x: gx, z: d - 3 } }
+  // auto with nothing decided yet: iron (the wooden stand-in keeps the walls from waiting for it)
+  const kind: GateKind = gateIn ?? (s.gate === 'wood' ? 'wood' : 'iron')
+  const gate = { at: { x: gx, z: d - 2 }, outside: { x: gx, z: d - 1 }, inside: { x: gx, z: d - 3 }, kind, levers: [] as P3[] }
 
   for (let x = 0; x < w; x++) {
     for (let z = 0; z < d; z++) {
@@ -238,6 +307,17 @@ export function generateFortress (settings: Partial<FortressSettings> = {}, grou
   const og = ground(gate.outside.x, gate.outside.z)
   for (let y = Math.min(og, 0); y <= 0; y++) put(gate.outside.x, y, gate.outside.z, { role: 'foundation', glyph: 'c' })
   for (let y = 1; y <= Math.max(2, og); y++) if (y < top) put(gate.outside.x, y, gate.outside.z, { role: 'air' })
+  if (kind === 'iron') {
+    // a lever each side on the wall block east of the door, at head height: it powers that block,
+    // which powers the door. Outside, the column is dug clear round it when the ground is high.
+    const lx = gx + 1
+    const ly = Math.min(2, top - 1)
+    const lg = ground(lx, gate.outside.z)
+    for (let y = 1; y <= lg; y++) if (y < top && y !== ly) put(lx, y, gate.outside.z, { role: 'air' })
+    put(lx, ly, gate.outside.z, { role: 'lever', state: { face: 'wall', facing: 'south' }, glyph: 'v' })
+    put(lx, ly, gate.inside.z, { role: 'lever', state: { face: 'wall', facing: 'north' }, glyph: 'v' })
+    gate.levers = [{ x: lx, y: ly, z: gate.inside.z }, { x: lx, y: ly, z: gate.outside.z }]
+  }
 
   // inside: x 2..w-3, z 2..d-3
   const ix0 = 2; const iz0 = 2; const ix1 = w - 3; const iz1 = d - 3
@@ -428,7 +508,7 @@ export interface FortressCheck { ok: boolean, problems: string[] }
  * at the top course, every cell a mob could spawn in has light, every farmland cell is within 4 of
  * water, and the gate has ground to stand on either side. Pure.
  */
-export function validateFortress (m: FortressModel): FortressCheck {
+export function validateFortress (m: FortressModel, o: { difficulty?: Difficulty | null } = {}): FortressCheck {
   const problems: string[] = []
   const at = (x: number, y: number, z: number) => m.cells.get(k3(x, y, z))
   let gates = 0
@@ -451,6 +531,13 @@ export function validateFortress (m: FortressModel): FortressCheck {
     }
   }
   if (gates !== 1) problems.push(`${gates} gates in the wall`)
+  // spiders climb fences: none in the perimeter (the wall ring and the lip ring), at any height
+  for (const [key, c] of m.cells) {
+    if (!FENCES.has(c.role)) continue
+    const [x, , z] = key.split(',').map(Number) as [number, number, number]
+    if (ringOf(m, x, z) <= 1) problems.push(`${c.role} in the perimeter at ${key.replace(/,/g, ' ')}`)
+  }
+  problems.push(...gateProblems(m, o.difficulty))
   // nothing but the door between the gate's two steps
   for (const p of [m.gate.outside, m.gate.inside]) {
     if (!standOn(m, p.x, 0, p.z) || !freeAt(m, p.x, 1, p.z) || !freeAt(m, p.x, 2, p.z)) problems.push(`no room to stand at the gate at ${p.x} ${p.z}`)
@@ -470,6 +557,37 @@ export function validateFortress (m: FortressModel): FortressCheck {
     }
   }
   return { ok: problems.length === 0, problems }
+}
+
+/**
+ * The gate fits the difficulty (no wooden door where zombies break them) and an iron one can be
+ * opened from both sides and only by the bot: one lever inside and one outside, each hanging on a
+ * full wall block next to the door (that block powers it), nothing else (no pressure plate, no
+ * button) by it. Pure.
+ */
+export function gateProblems (m: FortressModel, difficulty?: Difficulty | null): string[] {
+  const out: string[] = []
+  if (m.gate.kind === 'wood' && doorBreakers(difficulty ?? null)) out.push(`a wooden gate on ${difficulty}: zombies break wooden doors`)
+  const near = (key: string) => { const [x, y, z] = key.split(',').map(Number) as [number, number, number]; return Math.abs(x - m.gate.at.x) <= 2 && Math.abs(z - m.gate.at.z) <= 2 && y >= 0 && y <= 3 }
+  for (const [key, c] of m.cells) if (near(key) && /plate|button/.test(c.role)) out.push(`${c.role} by the gate at ${key.replace(/,/g, ' ')}: mobs or arrows would open it`)
+  if (m.gate.kind !== 'iron') return out
+  const levers = [...m.cells.entries()].filter(([, c]) => c.role === 'lever')
+  let inside = 0; let outside = 0
+  for (const [key, c] of levers) {
+    const [x, y, z] = key.split(',').map(Number) as [number, number, number]
+    const f = c.state?.facing
+    const back = f === 'north' ? [0, 1] : f === 'south' ? [0, -1] : f === 'east' ? [-1, 0] : f === 'west' ? [1, 0] : null
+    if (!back || c.state?.face !== 'wall') { out.push(`lever at ${x} ${y} ${z} isn't on a wall`); continue }
+    const sx = x + back[0]!; const sz = z + back[1]!
+    const sup = m.cells.get(k3(sx, y, sz))
+    if (!sup || !OPAQUE.has(sup.role)) { out.push(`lever at ${x} ${y} ${z} hangs on nothing solid`); continue }
+    if (Math.abs(sx - m.gate.at.x) + Math.abs(sz - m.gate.at.z) !== 1 || y < 1 || y > 2) { out.push(`lever at ${x} ${y} ${z} doesn't hang next to the door`); continue }
+    if (ringOf(m, x, z) === 0) outside++
+    else if (ringOf(m, x, z) >= 2) inside++
+  }
+  if (!inside) out.push('no lever inside the iron gate')
+  if (!outside) out.push('no lever outside the iron gate')
+  return out
 }
 
 // ------------------------------------------------------------------ blueprint and materials
@@ -496,10 +614,10 @@ export function fortressBlueprint (m: FortressModel): Blueprint {
   const s = m.settings
   return {
     name: FORTRESS_TEMPLATE,
-    description: `Walled home ${s.width}x${s.depth} inside: stone walls ${s.wallHeight}+ high with an overhang spiders can't climb, a gated door, lit inside, ${m.plot ? `a ${m.plot.size}x${m.plot.size} farm, ` : ''}${m.house ? 'a small house with bed, chests, table and furnace' : 'no house'}`,
+    description: `Walled home ${s.width}x${s.depth} inside: stone walls ${s.wallHeight}+ high with an overhang spiders can't climb, ${m.gate.kind === 'iron' ? 'an iron gate with a lever each side' : 'a wooden gate'}, lit inside, ${m.plot ? `a ${m.plot.size}x${m.plot.size} farm, ` : ''}${m.house ? 'a small house with bed, chests, table and furnace' : 'no house'}`,
     facing: 'south',
     site: 'near',
-    roles: fortressRoles(s),
+    roles: fortressRoles(s, m.gate.kind),
     width: m.w,
     depth: m.d,
     height,
@@ -512,13 +630,16 @@ export function fortressBlueprint (m: FortressModel): Blueprint {
       plotGlyphs: ['p', 'w'],
       stages: [
         { name: 'walls', title: 'walls, lip and gate', roles: ['foundation', 'wall', 'lip', 'door'] },
+        // an iron gate: the wooden stand-in swapped for the iron door, the levers either side; its
+        // items come through the requirements planner (iron is mined and smelted, not gathered)
+        ...(m.gate.kind === 'iron' ? [{ name: 'gate_upgrade', title: 'iron door and levers at the gate', roles: ['door', 'lever'], strict: { door: 'iron_door' }, obtain: true, after: ['walls'] }] : []),
         { name: 'lights', title: 'lights inside, on the walls and the roof', roles: ['light'], after: ['walls'], inside: true },
         { name: 'floor', title: 'the yard levelled', roles: ['floor', 'air'], glyphs: ['u'], after: ['walls'], skipCovered: true, inside: true },
         { name: 'farm', title: 'fence round the farm plot', roles: ['fence'], after: ['walls'], inside: true },
         { name: 'pen', title: 'animal pen', roles: ['pen_gate'], glyphs: ['g'], after: ['walls'], inside: true },
         { name: 'house', title: 'house with bed, chests, table and furnace', roles: ['house', 'roof', 'house_door', 'bed', 'chest', 'table', 'furnace'], after: ['walls'], inside: true }
       ],
-      order: ['walls', 'integrity', 'lights', 'lighting', 'floor', 'farm', 'farm_plot', 'house', 'pen', 'storage', 'workshop']
+      order: ['walls', 'integrity', 'gate_upgrade', 'lights', 'lighting', 'floor', 'farm', 'farm_plot', 'house', 'pen', 'storage', 'workshop']
     }
   }
 }
@@ -660,6 +781,10 @@ export interface FortressState {
   toldAt?: number
   /** Building: when the run last looked at base projects' progress. */
   checkedAt?: number
+  /** The gate it builds (gateKind at settling, upgraded to iron when it can) and the difficulty seen then. */
+  gate?: GateKind
+  difficulty?: Difficulty | null
+  gateWhy?: string
   note?: string
 }
 

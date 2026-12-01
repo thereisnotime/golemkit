@@ -22,10 +22,12 @@ let cache: { key: string, model: FortressModel, bp: Blueprint } | null = null
 /** The model for this agent: its settings on the ground of its site (level ground before a site is chosen). */
 export function fortressModelFor (agent: Holder): { model: FortressModel, bp: Blueprint } {
   const s = fortressSettings((agent.settings as { fortress?: unknown }).fortress)
-  const ground = fortressStateOf(agent)?.ground ?? null
-  const key = JSON.stringify([s, ground])
+  const st = fortressStateOf(agent)
+  const ground = st?.ground ?? null
+  const gate = st?.gate ?? null
+  const key = JSON.stringify([s, ground, gate])
   if (cache?.key === key) return { model: cache.model, bp: cache.bp }
-  const model = generateFortress(s, ground ? (x, z) => ground[z]?.[x] ?? null : undefined)
+  const model = generateFortress(s, ground ? (x, z) => ground[z]?.[x] ?? null : undefined, gate)
   const bp = fortressBlueprint(model)
   cache = { key, model, bp }
   return { model, bp }

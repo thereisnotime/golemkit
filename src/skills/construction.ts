@@ -24,6 +24,7 @@ import { isCreative, takeFromCreative } from './creative.ts'
 import { agentLibrary, libraryDirs } from './blueprint-library.ts'
 import { chooseMethod, creativeSettings, cellBlocks, planCommands, runCommands, handPause, BUILD_METHODS, type BuildMethod } from './creative-build.ts'
 import { baseAnchored } from '../core/baseAnchored.ts'
+import { stageRoles } from './basePlan.ts'
 
 // the build in progress is at the base
 baseAnchored({ keys: ['build.active'] })
@@ -169,7 +170,11 @@ interface Plan {
   fills: Pos[]
 }
 
-interface PlanInput { template: string, x?: number, y?: number, z?: number, facing?: Facing, material?: string, theme?: string }
+interface PlanInput {
+  template: string, x?: number, y?: number, z?: number, facing?: Facing, material?: string, theme?: string
+  /** Role -> the one item that counts for it (a base-project upgrade stage: the stand-in there is replaced). Not in the action schema. */
+  strict?: Record<string, string>
+}
 
 const DIR: Record<Facing, [number, number]> = { north: [0, -1], south: [0, 1], east: [1, 0], west: [-1, 0] }
 
@@ -260,7 +265,7 @@ function planBuild ({ bot, agent, player }: Pick<ActionContext, 'bot' | 'agent' 
   if (bad) return `won't build at ${fmtPos(origin)}: ${fmtPos(bad)} is in a protected area or too close to spawn`
   const inv = inventoryCounts(bot)
   theme = theme ?? pickTheme(inv) ?? undefined
-  const roles = resolveRoles(turned, inv, material, theme)
+  const roles = stageRoles(resolveRoles(turned, inv, material, theme), { strict: p.strict })
   const fills = bp.site === 'near' ? fillCells(cells, (x, z) => column(x, z)?.ground ?? null).filter(f => !forbidden(f)) : []
   return { bp: turned, origin, facing, cells, roles, resumed, theme, fills }
 }

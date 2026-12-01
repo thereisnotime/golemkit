@@ -414,6 +414,7 @@ can't change their own.
 | `fortress.houseDepth` | 0–9 | fortress: house inside, north-south (default 4) |
 | `fortress.penSize` | 0–9 | fortress: animal pen side inside its fence (default 0 = none) |
 | `fortress.light` | torch \| lantern | fortress: torch or lantern for the computed lights (default torch) |
+| `fortress.gate` | auto \| wood \| iron | fortress gate: auto (iron door with a lever each side on Hard, where zombies break wooden doors, or when it has the iron to spare; wood otherwise), wood or iron (default auto) |
 | `fortress.maxStep` | 0–10 | fortress site: ground may differ by at most this from the floor level (default 3) |
 | `fortress.maxEarthwork` | 0–5 | fortress site: blocks dug or filled per footprint cell that still count as flat (default 0.6) |
 | `fortress.spawnMin` | 0–5000 | fortress site: at least this far from world spawn, blocks (default 60, outside spawn protection) |

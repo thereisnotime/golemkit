@@ -9,7 +9,7 @@ import { defineSkill, defineAction, z, ok, fail, fmtPos, baseAnchoredKeys, baseA
 import { vec } from './world.ts'
 import { rotate, placeCells, facingToward, type Blueprint, type Facing, type WorldCell } from './blueprint.ts'
 import {
-  fortressSettings, footprint, flatness, floorLevel, fortressSiteVerdict, scoutTargets, FORTRESS_TEMPLATE,
+  fortressSettings, footprint, flatness, floorLevel, fortressSiteVerdict, scoutTargets, gateKind, difficultyOf, FORTRESS_TEMPLATE,
   type FortressSettings, type FortressState, type FortressSite, type FortressSiteFacts, type Terrain
 } from './fortressPlan.ts'
 import { FORTRESS_KEY, fortressStateOf, fortressModelFor } from './fortressDesign.ts'
@@ -19,6 +19,8 @@ import { spawnOf, offLimits } from './food.ts'
 import { getHome, setHome, clearHomeAway, setPlace } from './navigation.ts'
 import { planBase, approveProjects } from './projects.ts'
 import { tellOwners } from './pvp-actions.ts'
+import { inventoryCounts } from './toolkit.ts'
+import { chestView, chestTotals } from './containers.ts'
 
 export const fortressConfig = (agent: Pick<Agent, 'settings'>): FortressSettings => fortressSettings((agent.settings as { fortress?: unknown }).fortress)
 export const fortressState = (agent: Agent): FortressState | null => fortressStateOf(agent)
@@ -119,6 +121,27 @@ export function siteVerdictFor (agent: Agent, facts: FortressSiteFacts) {
   return fortressSiteVerdict(facts, fortressConfig(agent), startOverConfig(agent))
 }
 
+// ------------------------------------------------------------------ the gate
+
+/**
+ * The gate for the run from the game's difficulty now (bot.game.difficulty) and the iron it has
+ * (carried and in its chests): gateKind. Returns the state with gate, difficulty and why; once
+ * iron it stays iron.
+ */
+export function decideGate (agent: Agent, bot: Bot, st: FortressState): FortressState {
+  const inv = inventoryCounts(bot)
+  let stored: Record<string, number> = {}
+  try { stored = chestTotals(chestView(agent, bot)).has } catch {}
+  const n = (k: string) => (inv[k] ?? 0) + (stored[k] ?? 0)
+  const difficulty = difficultyOf((bot.game as { difficulty?: unknown } | undefined)?.difficulty)
+  const g = gateKind(fortressConfig(agent).gate, difficulty, {
+    ironDoors: n('iron_door'),
+    ironIngots: n('iron_ingot'),
+    ironPickaxe: ['iron_pickaxe', 'diamond_pickaxe', 'netherite_pickaxe'].some(k => n(k) > 0)
+  }, st.gate)
+  return { ...st, gate: g.kind, difficulty, gateWhy: g.why }
+}
+
 // ------------------------------------------------------------------ settling
 
 /** Ground offsets from the yard floor ([z][x], null where unknown) for the stored design. */
@@ -163,7 +186,8 @@ export function settleSite (agent: Agent, bot: Bot, st: FortressState, by: strin
   setPlace(agent, 'fortress', { x: site.x, y: site.y + 1, z: site.z, ...(dim ? { dimension: String(dim).replace('minecraft:', '') } : {}) })
   agent.storage.set('projects.spots', { anchor: { origin, facing: site.facing, source: 'the fortress site' } })
   const stages = ((bp.meta?.stages ?? []) as { name: string }[]).map(x => x.name)
-  const approved = approveProjects(agent, [...stages, 'integrity', 'lighting', 'farm_plot', 'storage', 'workshop'], by)
+  // gate_upgrade too: an iron gate decided later (Hard now, or the iron at hand) goes ahead without asking
+  const approved = approveProjects(agent, [...new Set([...stages, 'gate_upgrade', 'integrity', 'lighting', 'farm_plot', 'storage', 'workshop'])], by)
   notes.push(`home and the ${FORTRESS_TEMPLATE} at ${fmtPos(site)}, gate ${site.facing}${approved.length ? `; ${approved.join(', ')} approved` : ''}`)
   return notes
 }
@@ -185,7 +209,7 @@ export function fortressText (st: FortressState | null): string {
   switch (st.phase) {
     case 'scouting': return `scouting for a site: ${st.looked ?? 0} looked at, ${st.failed ?? 0} out of reach${st.best ? `; best so far ${fmtPos(st.best)} (${st.best.why})` : ''}`
     case 'settling': return `settling at ${st.site ? fmtPos(st.site) : '?'}: bed ${st.bed ? 'down' : 'not yet'}, spawn ${st.spawn ? 'set' : 'not yet'}, chest ${st.chest ? 'down' : 'not yet'}`
-    case 'building': return `building at ${st.site ? fmtPos(st.site) : '?'}${st.told?.length ? `; done: ${st.told.join(', ')}` : ''}`
+    case 'building': return `building at ${st.site ? fmtPos(st.site) : '?'}${st.gate ? `, ${st.gate} gate (${st.gateWhy ?? ''})` : ''}${st.told?.length ? `; done: ${st.told.join(', ')}` : ''}`
     case 'done': return `done at ${st.site ? fmtPos(st.site) : '?'}`
     case 'failed': return `stopped: ${st.note ?? 'unknown'}`
   }

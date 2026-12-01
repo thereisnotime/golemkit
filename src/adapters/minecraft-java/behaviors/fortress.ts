@@ -13,7 +13,7 @@ import { z } from '../../../core/index.ts'
 import { fortressStep, applyFortressLook, fortressNews, type FortressState } from '../../../skills/fortressPlan.ts'
 import {
   fortressConfig, fortressState, saveFortress, noteFortress, tellFortress, beginFortress, fortressUnderWay,
-  lookSite, siteVerdictFor, groundOffsets, settleSite, siteCells, fortressProgress
+  lookSite, siteVerdictFor, groundOffsets, settleSite, siteCells, fortressProgress, decideGate
 } from '../../../skills/fortress.ts'
 import { daylightMs } from '../../../skills/trip.ts'
 
@@ -152,6 +152,13 @@ export const fortressBehavior = defineBehavior({
               if (n.progress) tellFortress(agent, `fortress: ${n.progress}`)
               st = { ...st, told: [...(st.told ?? []), ...n.milestones], ...(n.progress || n.milestones.length || st.toldAt === undefined ? { toldAt: Date.now() } : {}) }
             }
+            // the gate: iron once the difficulty is Hard or the iron is at hand (gate_upgrade swaps it)
+            const gate = decideGate(agent, bot, st)
+            if (gate.gate !== st.gate) {
+              noteFortress(agent, bot, 'gate', `${gate.gate} gate: ${gate.gateWhy}`, { gate: gate.gate, difficulty: gate.difficulty })
+              if (st.gate) tellFortress(agent, `fortress gate: iron door with levers from now on (${gate.gateWhy})`)
+            }
+            st = gate
             // looked at: not again for a minute (toldAt also paces the progress line)
             st = { ...st, checkedAt: Date.now() }
             save(st)
@@ -183,6 +190,10 @@ export const fortressBehavior = defineBehavior({
 
     async function settle (ctx: { bot: unknown }, st: FortressState, why: string) {
       const bot = ctx.bot as Bot
+      // the gate from the difficulty now: iron on Hard (zombies break wooden doors there)
+      st = decideGate(agent, bot, st)
+      save(st)
+      noteFortress(agent, bot, 'gate', `${st.gate} gate: ${st.gateWhy}`, { gate: st.gate, difficulty: st.difficulty })
       const notes = settleSite(agent, bot, st, 'the fortress run (settings)')
       noteFortress(agent, bot, 'settle', `${notes.join('; ')} (${why})`, { site: st.site })
       tellFortress(agent, `fortress site chosen at ${st.site ? fmtPos(st.site) : '?'}: ${why.slice(0, 160)}`)

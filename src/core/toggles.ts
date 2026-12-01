@@ -450,6 +450,7 @@ export const TOGGLES: ToggleDef[] = [
   { key: 'fortress.houseDepth', description: 'fortress: house inside, north-south (default 4)', schema: z.number().int().min(0).max(9) },
   { key: 'fortress.penSize', description: 'fortress: animal pen side inside its fence (default 0 = none)', schema: z.number().int().min(0).max(9) },
   { key: 'fortress.light', description: 'fortress: torch or lantern for the computed lights (default torch)', schema: z.enum(['torch', 'lantern']) },
+  { key: 'fortress.gate', description: 'fortress gate: auto (iron door with a lever each side on Hard, where zombies break wooden doors, or when it has the iron to spare; wood otherwise), wood or iron (default auto)', schema: z.enum(['auto', 'wood', 'iron']) },
   { key: 'fortress.maxStep', description: 'fortress site: ground may differ by at most this from the floor level (default 3)', schema: z.number().int().min(0).max(10) },
   { key: 'fortress.maxEarthwork', description: 'fortress site: blocks dug or filled per footprint cell that still count as flat (default 0.6)', schema: z.number().min(0).max(5) },
   { key: 'fortress.spawnMin', description: 'fortress site: at least this far from world spawn, blocks (default 60, outside spawn protection)', schema: z.number().int().min(0).max(5000) },

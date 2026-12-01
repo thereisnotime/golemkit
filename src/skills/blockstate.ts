@@ -96,6 +96,8 @@ export function familyOf (name: string, state?: BlockState): Family {
   if (/_door$/.test(n)) return 'door'
   if (/_bed$/.test(n)) return 'bed'
   if (n === 'ladder' || /wall_torch$/.test(n)) return 'wall_mounted'
+  // a lever or a button on a wall (face=wall): clicked on the wall's face, facing away from it
+  if ((n === 'lever' || /_button$/.test(n)) && state?.face === 'wall' && isFacing(state.facing)) return 'wall_mounted'
   if (/^(soul_|redstone_)?torch$/.test(n)) return state && isFacing(state.facing) ? 'wall_mounted' : 'torch'
   if (/lantern$/.test(n) && n !== 'jack_o_lantern') return 'lantern'
   if (/_fence_gate$/.test(n)) return 'look'

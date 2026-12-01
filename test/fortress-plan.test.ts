@@ -6,10 +6,13 @@ import { TOGGLES, getPath } from '../src/core/toggles.ts'
 import {
   generateFortress, validateFortress, fortressBlueprint, fortressBill, stoneNeeded, fortressSettings, FORTRESS_DEFAULTS, FORTRESS_TEMPLATE,
   spawnCells, lightMap, floorLevel, flatness, fortressSiteVerdict, scoutTargets, fortressStep, applyFortressLook, fortressNews, footprint,
+  gateKind, difficultyOf, gateBill, gateProblems,
   type FortressModel, type FortressState, type FortressSite
 } from '../src/skills/fortressPlan.ts'
 import { rotate, placeCells } from '../src/skills/blueprint.ts'
-import { blueprintStages, stageCells, interiorOf } from '../src/skills/basePlan.ts'
+import { blueprintStages, stageCells, stageRoles, interiorOf, surveyStage, supportOf } from '../src/skills/basePlan.ts'
+import { resolveRoles } from '../src/skills/blueprint.ts'
+import { familyOf, planPlacement } from '../src/skills/blockstate.ts'
 import { START_OVER_DEFAULTS, type SiteFacts } from '../src/skills/startOverPlan.ts'
 
 const at = (m: FortressModel, x: number, y: number, z: number) => m.cells.get(`${x},${y},${z}`)
@@ -104,7 +107,7 @@ test('blueprint: base projects read its stages, interior, gate and farm plot', (
   assert.equal(bp.name, FORTRESS_TEMPLATE)
   assert.equal(bp.meta!.floorLayer, 1)
   const stages = blueprintStages(bp)
-  assert.deepEqual(stages.map(s => s.name), ['walls', 'lights', 'floor', 'farm', 'pen', 'house'])
+  assert.deepEqual(stages.map(s => s.name), ['walls', 'gate_upgrade', 'lights', 'floor', 'farm', 'pen', 'house'])
   for (const facing of ['south', 'east', 'north', 'west'] as const) {
     const cells = placeCells(rotate(bp, facing), { x: 100, y: 63, z: -50 })
     const walls = stageCells(cells, stages[0]!, stages)
@@ -115,10 +118,14 @@ test('blueprint: base projects read its stages, interior, gate and farm plot', (
     // the farm plot cells, by glyph
     assert.equal(cells.filter(c => c.local.glyph === 'p' || c.local.glyph === 'w').length, 81)
   }
-  // every cell is in exactly one stage (air cells aside)
+  // every cell is in exactly one stage (air cells aside), but for the gate door gate_upgrade swaps
   const all = placeCells(bp, { x: 0, y: 0, z: 0 }).filter(c => c.role !== 'air')
   const counted = stages.reduce((n, s) => n + stageCells(all, s, stages).length, 0)
-  assert.equal(counted, all.length)
+  assert.equal(counted, all.length + all.filter(c => c.role === 'door').length)
+  // a wooden gate has no upgrade stage and no levers
+  const wood = fortressBlueprint(generateFortress({ gate: 'wood' }))
+  assert.ok(!blueprintStages(wood).some(s => s.name === 'gate_upgrade'))
+  assert.ok(!wood.cells.some(c => c.role === 'lever') && !wood.roles.lever)
 })
 
 test('materials: stone for the walls, the lip and the roof', () => {
@@ -127,6 +134,10 @@ test('materials: stone for the walls, the lip and the roof', () => {
   assert.equal(bill.wall, 88 * 4 - 2)
   assert.equal(bill.lip, 96)
   assert.equal(bill.door, 1)
+  // the iron gate: the door and two levers, from 6 ingots, 2 sticks and 2 cobblestone
+  assert.equal(bill.lever, 2)
+  assert.deepEqual(gateBill('iron'), { items: { iron_door: 1, lever: 2 }, raw: { iron_ingot: 6, stick: 2, cobblestone: 2 } })
+  assert.equal(fortressBill(generateFortress({ gate: 'wood' })).lever, undefined)
   assert.ok(stoneNeeded(bill) > 500 && stoneNeeded(bill) < 700, String(stoneNeeded(bill)))
 })
 
@@ -195,4 +206,128 @@ test('news: milestones once, progress rate limited', () => {
   assert.deepEqual(n.milestones, ['walls'])
   assert.match(n.progress!, /97% built/)
   assert.deepEqual(fortressNews({ told: ['walls'], toldAt: 0 }, stages, 60_000, { tellMinutes: 20 }), { milestones: [], progress: null })
+})
+
+test('gate: the difficulty picks the door; iron at hand or Hard makes it iron, and it stays iron', () => {
+  const none = { ironDoors: 0, ironIngots: 0, ironPickaxe: false }
+  assert.equal(gateKind('auto', 'peaceful', none).kind, 'wood')
+  assert.equal(gateKind('auto', 'easy', none).kind, 'wood')
+  assert.equal(gateKind('auto', 'normal', none).kind, 'wood')
+  assert.equal(gateKind('auto', 'hard', none).kind, 'iron')
+  assert.match(gateKind('auto', 'hard', none).why, /zombies break wooden doors/)
+  // unknown difficulty: iron, in case
+  assert.equal(gateKind('auto', null, none).kind, 'iron')
+  // iron to spare on any difficulty: an iron door, or 6 ingots beyond the 3 kept for a pickaxe
+  assert.equal(gateKind('auto', 'easy', { ...none, ironDoors: 1 }).kind, 'iron')
+  assert.equal(gateKind('auto', 'normal', { ...none, ironIngots: 6 }).kind, 'wood')
+  assert.equal(gateKind('auto', 'normal', { ...none, ironIngots: 9 }).kind, 'iron')
+  assert.equal(gateKind('auto', 'normal', { ...none, ironIngots: 6, ironPickaxe: true }).kind, 'iron')
+  // once iron it stays; the settings win
+  assert.equal(gateKind('auto', 'peaceful', none, 'iron').kind, 'iron')
+  assert.equal(gateKind('wood', 'hard', none).kind, 'wood')
+  assert.equal(gateKind('iron', 'peaceful', none).kind, 'iron')
+  // what the client reports
+  assert.equal(difficultyOf('hard'), 'hard')
+  assert.equal(difficultyOf('minecraft:normal'), 'normal')
+  assert.equal(difficultyOf(0), 'peaceful')
+  assert.equal(difficultyOf(3), 'hard')
+  assert.equal(difficultyOf(undefined), null)
+  assert.equal(difficultyOf('weird'), null)
+})
+
+test('gate: an iron door with a lever on the wall each side, the lip over it, proved per difficulty', () => {
+  for (const difficulty of ['peaceful', 'easy', 'normal', 'hard'] as const) {
+    const kind = gateKind('auto', difficulty, { ironDoors: 0, ironIngots: 0, ironPickaxe: false }).kind
+    const m = generateFortress({}, () => 0, kind)
+    assert.deepEqual(validateFortress(m, { difficulty }).problems, [], difficulty)
+    assert.equal(m.gate.kind, difficulty === 'hard' ? 'iron' : 'wood')
+    // a wooden gate on Hard fails the proof
+    if (difficulty === 'hard') assert.match(validateFortress(generateFortress({}, () => 0, 'wood'), { difficulty }).problems.join(';'), /wooden gate on hard/)
+  }
+  const m = generateFortress({}, () => 0, 'iron')
+  // door at 12 1 23 (lower), levers on the wall block east of it (13 2 23), inside and outside
+  assert.equal(at(m, 12, 1, 23)?.role, 'door')
+  assert.deepEqual(at(m, 13, 2, 22), { role: 'lever', state: { face: 'wall', facing: 'north' }, glyph: 'v' })
+  assert.deepEqual(at(m, 13, 2, 24), { role: 'lever', state: { face: 'wall', facing: 'south' }, glyph: 'v' })
+  assert.equal(at(m, 13, 2, 23)?.role, 'wall')
+  assert.deepEqual(m.gate.levers, [{ x: 13, y: 2, z: 22 }, { x: 13, y: 2, z: 24 }])
+  // the lip runs on over the gate and the outside lever
+  for (const x of [11, 12, 13, 14]) assert.equal(at(m, x, 4, 24)?.role, 'lip')
+  // the lights are the same computation: every spawnable cell lit, nothing dark
+  const lit = lightMap(m, m.lights)
+  assert.equal(spawnCells(m).filter(c => (lit.get(`${c.x},${c.y},${c.z}`) ?? 0) < 1).length, 0)
+  // high ground by the outside lever: dug clear round it, still valid
+  const hill = generateFortress({}, (x, z) => z === 24 && x === 13 ? 3 : 0, 'iron')
+  assert.deepEqual(validateFortress(hill, { difficulty: 'hard' }).problems, [])
+  assert.equal(at(hill, 13, 3, 24)?.role, 'air')
+})
+
+test('gate validator: a lever missing or on nothing, a pressure plate outside, another opening', () => {
+  const noOut = generateFortress({}, () => 0, 'iron')
+  noOut.cells.delete('13,2,24')
+  assert.match(gateProblems(noOut, 'hard').join(';'), /no lever outside/)
+  const floating = generateFortress({}, () => 0, 'iron')
+  floating.cells.delete('13,2,23')
+  assert.match(validateFortress(floating).problems.join(';'), /hangs on nothing solid/)
+  const far = generateFortress({}, () => 0, 'iron')
+  far.cells.delete('13,2,22')
+  far.cells.set('16,2,22', { role: 'lever', state: { face: 'wall', facing: 'north' } })
+  assert.match(gateProblems(far).join(';'), /doesn't hang next to the door/)
+  const plate = generateFortress({}, () => 0, 'iron')
+  plate.cells.set('12,1,24', { role: 'stone_pressure_plate' })
+  assert.match(gateProblems(plate).join(';'), /pressure_plate by the gate/)
+  const hole = generateFortress({}, () => 0, 'iron')
+  hole.cells.set('5,1,23', { role: 'air' })
+  hole.cells.set('5,2,23', { role: 'air' })
+  assert.match(validateFortress(hole).problems.join(';'), /gap in the wall at 5 1 23/)
+})
+
+test('fences: never in the perimeter, only inside (farm, pen)', () => {
+  for (const o of [{}, { penSize: 4 }, { width: 11, depth: 11, farmSize: 5, penSize: 3 }, { width: 41, depth: 9, penSize: 9 }, { farmSize: 9, houseWidth: 0 }]) {
+    const m = generateFortress(o)
+    const ring = (x: number, z: number) => Math.min(x, z, m.w - 1 - x, m.d - 1 - z)
+    for (const [key, c] of m.cells) {
+      if (c.role !== 'fence' && c.role !== 'pen_gate') continue
+      const [x, , z] = key.split(',').map(Number) as [number, number, number]
+      assert.ok(ring(x, z) >= 2, `${c.role} at ${key} (${JSON.stringify(o)})`)
+    }
+    assert.deepEqual(validateFortress(m).problems, [], JSON.stringify(o))
+  }
+  // the validator catches one: a fence standing in the wall, a fence gate on the lip ring
+  const m = generateFortress()
+  m.cells.set('5,1,1', { role: 'fence' })
+  m.cells.set('7,2,0', { role: 'pen_gate' })
+  const p = validateFortress(m).problems.join('; ')
+  assert.match(p, /gap in the wall at 5 1 1/)
+  assert.match(p, /fence in the perimeter at 5 1 1/)
+  assert.match(p, /pen_gate in the perimeter at 7 2 0/)
+})
+
+test('gate_upgrade: the walls take the wooden stand-in, the upgrade only the iron door', () => {
+  const m = generateFortress({}, () => 0, 'iron')
+  const bp = fortressBlueprint(m)
+  const stages = blueprintStages(bp)
+  const walls = stages.find(s => s.name === 'walls')!
+  const up = stages.find(s => s.name === 'gate_upgrade')!
+  assert.deepEqual(up.strict, { door: 'iron_door' })
+  assert.equal(up.obtain, true)
+  const cells = placeCells(bp, { x: 0, y: 0, z: 0 })
+  const roles = resolveRoles(bp, {})
+  // nothing in hand: the walls place an oak door
+  assert.equal(roles.door!.item, 'oak_door')
+  const door = cells.find(c => c.role === 'door' && !c.passive)!
+  const world = (name: string) => (p: { x: number, y: number, z: number }) => p.x === door.x && p.y === door.y && p.z === door.z ? name : 'air'
+  const done = (st: typeof walls, name: string) => surveyStage(stageCells(cells, st, stages).filter(c => c.role === 'door'), world(name), stageRoles(roles, st), { canDig: true, own: () => true }).todo.length === 0
+  assert.ok(done(walls, 'oak_door'))
+  assert.ok(!done(up, 'oak_door'))
+  assert.ok(done(walls, 'iron_door') && done(up, 'iron_door'))
+  // with an iron door in hand the walls put it straight in
+  assert.equal(resolveRoles(bp, { iron_door: 1 }).door!.item, 'iron_door')
+})
+
+test('a lever on a wall is placed on the wall face and hangs on it', () => {
+  assert.equal(familyOf('lever', { face: 'wall', facing: 'north' }), 'wall_mounted')
+  assert.deepEqual(supportOf('lever', { face: 'wall', facing: 'north' }, { x: 13, y: 2, z: 22 }), { x: 13, y: 2, z: 23 })
+  assert.equal(familyOf('lever', { face: 'floor', facing: 'north' }), 'plain')
+  assert.equal(planPlacement('lever', { face: 'wall', facing: 'south' }, { solid: d => d === 'north' })[0]?.ref, 'north')
 })
