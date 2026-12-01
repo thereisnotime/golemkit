@@ -3,6 +3,9 @@ import type { ActionContext, ActionResult } from '../core/index.ts'
 import { defineSkill, defineAction, z, noParams, ok, fail, goals, goto, fmtPos, sleep, checkAborted } from '../core/index.ts'
 import { findItem, placeAt, digBlock, DigRefusedError, gotoWithin } from './world.ts'
 import { sheltered, describeSurroundings, type Cell } from './unstickPlan.ts'
+import { clockStopped } from './daylight.ts'
+import { safetySettings } from './safetyPlan.ts'
+import type { ClockAgent } from '../core/index.ts'
 import { air } from './air.ts'
 import { floodsIfDug } from './airPlan.ts'
 import { pillarRefusalHere, stuckIn } from './hazard.ts'
@@ -151,13 +154,17 @@ export class ShelteredError extends Error {
   constructor () { super('sheltered in a sealed pit, staying until morning') }
 }
 
-/** Sealed in a pit at night (unstickPlan.sheltered); false without a world to read. */
-export function shelteredHere (bot: Bot, anyTime = false): boolean {
+/**
+ * Sealed in a pit at night (unstickPlan.sheltered); false without a world to read. A night with
+ * the clock stopped does not count (it never ends: staying put is the safety planner's call, capped
+ * by safety.frozenHoldMinutes), unless anyTime.
+ */
+export function shelteredHere (bot: Bot, anyTime = false, agent?: ClockAgent | null): boolean {
   try {
     const feet = bot.entity.position.floored()
     const sides = [0, 1].flatMap(dy => SIDES.map(([dx, dz]) => cellAt(bot, feet.offset(dx, dy, dz))))
     const column = Array.from({ length: 6 }, (_, dy) => cellAt(bot, feet.offset(0, dy, 0)))
-    return sheltered({ sides, column, night: anyTime || isNight(bot) })
+    return sheltered({ sides, column, night: anyTime || (isNight(bot) && !clockStopped(bot, agent)) })
   } catch { return false } // not spawned yet, a test double
 }
 
@@ -166,8 +173,8 @@ export function shelteredHere (bot: Bot, anyTime = false): boolean {
  * twice in 10 minutes), so travel fails with ShelteredError. Any other hole is the pathfinder's,
  * and the local planner's when the pathfinder finds no way out (localMove.ts).
  */
-export function assertNotSheltered (ctx: Pick<ActionContext, 'bot'>): void {
-  if (shelteredHere(ctx.bot)) throw new ShelteredError()
+export function assertNotSheltered (ctx: Pick<ActionContext, 'bot'> & { agent?: ClockAgent }): void {
+  if (shelteredHere(ctx.bot, false, ctx.agent)) throw new ShelteredError()
 }
 
 const isNight = (bot: Bot) => { const t = bot.time.timeOfDay; return t >= 12_500 && t <= 23_500 }
@@ -235,13 +242,17 @@ const bunker = defineAction({
     try { await placeAt(bot, filler, cover, signal) } catch (e) { checkAborted(signal); log.debug('seal failed', { error: (e as Error).message }) }
     const sealed = bot.blockAt(cover)?.boundingBox === 'block'
     log.info(`bunkered ${dug} deep${sealed ? ', sealed' : ', NOT sealed'}`, { at: fmtPos(start) })
-    // Wait it out.
-    const until = Date.now() + maxMinutes * 60_000
+    // Wait it out. With the clock stopped there is no morning: until the mobs leave, at most
+    // safety.frozenHoldMinutes (production Pax held a bunker 18 hours at a frozen night).
+    const t0 = Date.now()
+    const until = t0 + maxMinutes * 60_000
     while (Date.now() < until) {
       checkAborted(signal)
+      const frozen = clockStopped(bot, agent)
+      if (frozen && Date.now() - t0 >= safetySettings((agent.settings as { safety?: unknown }).safety).frozenHoldMinutes * 60_000) break
       const night = isNight(bot)
       const threat = bot.nearestEntity(e => (e.type === 'hostile' || e.name === 'phantom') && e.position.distanceTo(bot.entity.position) < 24)
-      if (untilDay ? !night : !threat) break
+      if (untilDay && !frozen ? !night : !threat) break
       await sleep(3000, signal)
     }
     // Climb out with the local planner (it breaks the seal, into water above it too when there is

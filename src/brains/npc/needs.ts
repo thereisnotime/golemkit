@@ -9,6 +9,7 @@
 // mode's chore (idle:<chore>). Both are ordinary Behaviors, so back-off, failure cool-down, the
 // help desk and the action lock apply to them unchanged. See docs/guide/needs-and-idle.md.
 import type { Agent, ActionResult, Logger } from '../../core/index.ts'
+import { dawnComes, type ClockAgent } from '../../core/clock.ts'
 import { needsSettings, idleSettings, sitesSettings, type IdleMode, type NeedsSettings, type IdleSettings, type SitesSettings } from '../../core/needs.ts'
 import { siteBook, siteText, checkDue, recheckDue, type SiteRef, type SiteVerdict, type SiteRecord } from '../../core/sites.ts'
 import { explainChores, choreSummary, MODE_RANK, effective, type ChoreSpec } from './idle.ts'
@@ -398,7 +399,9 @@ export class NeedsLayer {
       const ns = st.need(n.name)
       let canSearch = false
       const nightOk = (): boolean => { try { return !!n.search?.night?.(ctx) } catch { return false } }
-      if (active && n.search && ns.search && urgency >= ns.threshold && (st.search.atNight || !ctx.bb.facts.isNight || nightOk()) &&
+      // a night with the clock stopped never ends: a search that waits for the day would wait forever
+      const noDawn = (): boolean => !!this.agent.adapter && !dawnComes(this.agent as ClockAgent)
+      if (active && n.search && ns.search && urgency >= ns.threshold && (st.search.atNight || !ctx.bb.facts.isNight || nightOk() || noDawn()) &&
           searchDue(history, n.name, now, st.search) && (n.search.requires ?? []).every(a => this.agent.getAction(a))) {
         try { canSearch = n.search.ready?.(ctx) ?? true } catch { canSearch = false }
       }

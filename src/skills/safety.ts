@@ -5,7 +5,7 @@
 import type { Bot } from 'mineflayer'
 import { Vec3 } from 'vec3'
 import type { Agent, ActionContext } from '../core/index.ts'
-import { defineAction, ok, fail, z, fmtPos, goals, goto, sleep, checkAborted } from '../core/index.ts'
+import { defineAction, ok, fail, z, fmtPos, goals, goto, sleep, checkAborted, timeFrozen } from '../core/index.ts'
 import { safetyPlan, safetySettings, exitPoint, toDawnS, runRoom, type SafetySituation, type SafetyDecision, type SafetyOption, type SafetySettings } from './safetyPlan.ts'
 import { homeThroughThreats } from './retreatPlan.ts'
 import { threatsAround, defenceOf, difficultyOf, bestCarriedWeapon, retreatOf } from './retreat.ts'
@@ -98,6 +98,23 @@ export interface SituationOpts {
   homeBlocked?: boolean
 }
 
+/** Light where it stands, 0-15: block light, or sky light less what the night takes off (11 at midnight). */
+export function lightHere (bot: Bot, night: boolean): number {
+  const b = bot.blockAt(bot.entity.position.floored()) as { light?: number, skyLight?: number } | null
+  const block = typeof b?.light === 'number' ? b.light : 15
+  const sky = typeof b?.skyLight === 'number' ? b.skyLight : 15
+  return Math.max(block, sky - (night ? 11 : 0))
+}
+
+const sealedSince = new WeakMap<Bot, number>()
+/** Seconds sealed in so far (0 when not sealed). */
+function sealedFor (bot: Bot, sealed: boolean): number {
+  if (!sealed) { sealedSince.delete(bot); return 0 }
+  const since = sealedSince.get(bot) ?? Date.now()
+  sealedSince.set(bot, since)
+  return (Date.now() - since) / 1000
+}
+
 /** What the planner looks at, read off the world. */
 export function readSituation (bot: Bot, agent: Agent, o: SituationOpts = {}): SafetySituation {
   registerAgent(bot, agent)
@@ -124,11 +141,13 @@ export function readSituation (bot: Bot, agent: Agent, o: SituationOpts = {}): S
   const feetName = bot.blockAt(feet)?.name ?? ''
   const t = bot.time?.timeOfDay ?? 6000
   const dawn = toDawnS(t)
-  const sky = (bot.blockAt(feet) as any)?.skyLight
+  const frozen = timeFrozen(agent)
   const protectedHere = !!agent.protectedAreas?.isProtected(me)
   const onIce = /ice/.test(floor?.name ?? '')
   const inWater = /water/.test(feetName)
   const s = safetyOf(agent)
+  // at a frozen night it is sealed in all the same (shelteredHere leaves such nights out for travel)
+  const sealed = shelteredHere(bot, frozen, agent) || agent.currentAction?.name === 'bunker'
   return {
     health: bot.health,
     food: bot.food,
@@ -140,14 +159,17 @@ export function readSituation (bot: Bot, agent: Agent, o: SituationOpts = {}): S
     difficulty: difficultyOf(bot),
     night: dawn > 0,
     toDawnS: dawn,
-    // a cave by day; not its own sealed cell (dark, but nothing spawns in a closed 1x2 space)
-    dark: dawn === 0 && typeof sky === 'number' && sky < 8 && ((bot.blockAt(feet) as any)?.light ?? 15) < 8 && !shelteredHere(bot, true),
+    frozen,
+    sealedS: sealedFor(bot, sealed),
+    // a cave by day, or unlit ground at a night that does not end (a lit enclosure is lit); not its
+    // own sealed cell (dark, but nothing spawns in a closed 1x2 space)
+    dark: (dawn === 0 || frozen) && lightHere(bot, dawn > 0) < 8 && !shelteredHere(bot, true),
     home: homeHere && homeDist !== null ? { dist: homeDist, throughThreats: homeThroughThreats(rel(homeHere), raw.filter(x => x.dist <= 12).map(x => rel(x.pos))) } : null,
     atHome: homeDist !== null && homeDist <= (o.homeRange ?? 8),
     bed: agent.getAction?.('sleep') && dawn > 0 ? (d => d === null ? null : { dist: d })(bedDist(bot)) : null,
     threats,
     roofed: roofAbove(bot, 12) !== null,
-    sealed: shelteredHere(bot) || agent.currentAction?.name === 'bunker',
+    sealed,
     onIce,
     inWater,
     diggable: !!floor && floor.boundingBox === 'block' && !onIce && (blocks > 0 || HAND_DROPS.test(floor.name) || items.some(i => /_pickaxe$/.test(i.name))),
@@ -199,12 +221,19 @@ export function safetyNow (bot: Bot, agent: Agent, o: SituationOpts = {}): Safet
 /** Options that mean getting away from the fight (escape.ts runs them). */
 export const ESCAPES = new Set<SafetyOption>(['flee', 'shelter', 'go_home'])
 
-/** Waits in a shelter until morning (untilDay) or until no hostile is within 24 blocks, or maxMinutes. */
-async function waitItOut (bot: Bot, signal: AbortSignal, untilDay: boolean, maxMinutes: number): Promise<void> {
-  const until = Date.now() + maxMinutes * 60_000
+/**
+ * Waits in a shelter until morning (untilDay) or until no hostile is within 24 blocks, or
+ * maxMinutes. With the clock stopped there is no morning: it waits for the mobs to leave, at most
+ * safety.frozenHoldMinutes.
+ */
+async function waitItOut (bot: Bot, agent: Agent, signal: AbortSignal, untilDay: boolean, maxMinutes: number): Promise<void> {
+  const t0 = Date.now()
+  const until = t0 + maxMinutes * 60_000
   while (Date.now() < until) {
     checkAborted(signal)
-    if (untilDay ? toDawnS(bot.time.timeOfDay) === 0 : !threatsAround(bot, 24).length) return
+    const frozen = timeFrozen(agent)
+    if (frozen && Date.now() - t0 >= safetyOf(agent).frozenHoldMinutes * 60_000) return
+    if (untilDay && !frozen ? toDawnS(bot.time.timeOfDay) === 0 : !threatsAround(bot, 24).length) return
     await sleep(3000, signal)
   }
 }
@@ -282,7 +311,8 @@ export const shelterAction = defineAction({
     }
     let method = p.method
     if (method === 'auto') {
-      const d = safetyPlan({ ...readSituation(bot, agent), night: true, threats: [] }, safetyOf(agent))
+      // only the method: as at an ordinary night (a stopped clock would refuse shelter with no mobs)
+      const d = safetyPlan({ ...readSituation(bot, agent), night: true, frozen: false, threats: [] }, safetyOf(agent))
       const s = d.scores.find(x => x.option === 'shelter')
       method = (s?.params.method as typeof method | undefined) ?? 'dig'
       if (s?.params.land) {
@@ -307,7 +337,7 @@ export const shelterAction = defineAction({
     }
     const e = await enclose(ctx)
     if (!e.ok) return fail(pre + e.note)
-    await waitItOut(bot, ctx.signal, p.untilDay, p.maxMinutes)
+    await waitItOut(bot, agent, ctx.signal, p.untilDay, p.maxMinutes)
     return ok(`${pre}${e.note} at ${fmtPos(bot.entity.position)}, waited it out`)
   }
 })

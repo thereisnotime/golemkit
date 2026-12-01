@@ -308,7 +308,8 @@ export class MinecraftJavaAdapter implements GameAdapter {
     if (!t) return null
     const timeOfDay = t.timeOfDay ?? 0
     const storm = (this.bot as any).thunderState > 0
-    return { timeOfDay, day: t.day, isDay: timeOfDay < 13000 || timeOfDay > 23000, isNight: storm || (timeOfDay >= 12542 && timeOfDay <= 23459) }
+    const cycle = (t as { doDaylightCycle?: boolean | null }).doDaylightCycle
+    return { timeOfDay, day: t.day, isDay: timeOfDay < 13000 || timeOfDay > 23000, isNight: storm || (timeOfDay >= 12542 && timeOfDay <= 23459), ...(typeof cycle === 'boolean' ? { frozen: !cycle } : {}) }
   }
 
   players (): string[] {

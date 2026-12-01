@@ -1,0 +1,5 @@
+- [x] core/clock.ts: clockStalled, timeFrozen, dawnComes; WorldTime.frozen from the Minecraft adapter; clock.* toggles; tests
+- [x] safetyPlan frozen night and permanent darkness; readSituation frozen, sealedS, dark by light; safety.frozenHoldMinutes; tests
+- [x] bunker and shelter waits; travel not blocked by a sealed pit at a frozen night
+- [x] daylight gates: requirements, find_food, find_target, keep_fed, farm, wood, light, storage, needs searches, trips, start_over (tests)
+- [x] scenario gamerules and settings; frozen_night generator; docs

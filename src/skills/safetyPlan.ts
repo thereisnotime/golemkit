@@ -33,6 +33,10 @@
 // lowest loss wins when it beats carrying on by `minGain`; the running option counts `stick`
 // cheaper so it doesn't flap at the edge. Two hard rules come first: a lit creeper in blast range
 // (get out or shield it), then drowning (get air).
+//
+// With no dawn coming (the clock stopped at night: `frozen`, core/clock.ts; or dark by day) there
+// is no "until morning": the day horizon, carrying on scored where it stands, shelter only from
+// mobs in reach and until they leave, and holding sealed in capped by `frozenHoldMinutes`.
 import { z } from 'zod'
 import { MOB_HITS, mobHit, afterArmour, difficultyDamage, OUTRUN_US, type Defence, type Difficulty } from './retreatPlan.ts'
 import { creeperEscape, CREEPER_FUSE_MS, LEAP_GAIN } from './techniques.ts'
@@ -54,7 +58,8 @@ export const SafetySchema = z.object({
   baitCost: z.number().min(0).max(40).default(3).describe('cost of baiting a creeper (a crater, no gunpowder, a misjudged step), health points'),
   maxShelterTries: z.number().int().min(1).max(10).default(4).describe('failed shelter attempts in a row before it only holds its ground'),
   maxExitWalk: z.number().min(0).max(128).default(56).describe('walk at most this far out of a protected area (spawn) to dig in'),
-  walkFactor: z.number().min(1).max(3).default(1.4).describe('path length over straight distance, for walks home, to land and out of protection')
+  walkFactor: z.number().min(1).max(3).default(1.4).describe('path length over straight distance, for walks home, to land and out of protection'),
+  frozenHoldMinutes: z.number().min(1).max(240).default(10).describe('with no dawn coming (the clock stopped at night, or dark where it stands), stay sealed in at most this long unless a mob is within 8 blocks')
 })
 export type SafetySettings = z.infer<typeof SafetySchema>
 export const SAFETY_DEFAULTS: SafetySettings = SafetySchema.parse({})
@@ -104,8 +109,12 @@ export interface SafetySituation {
   night: boolean
   /** Seconds until morning (night only). */
   toDawnS?: number
-  /** Light below 8 where it stands by day (a cave): mobs spawn there too. */
+  /** Light below 8 where it stands (block light, or sky light less the night's dimming) when no dawn lights it: a cave by day, or anywhere unlit at a night that does not end. Mobs spawn there. */
   dark?: boolean
+  /** The day/night cycle is stopped (core/clock.ts timeFrozen): a night that never ends. */
+  frozen?: boolean
+  /** Seconds it has been sealed in so far (the cap on holding with no dawn coming). */
+  sealedS?: number
   /** Home in this dimension, null without one. */
   home: { dist: number, throughThreats?: boolean } | null
   atHome?: boolean
@@ -202,6 +211,8 @@ export const FLEE_ROOM = 16
 const FLYERS = new Set(['phantom', 'ghast', 'vex', 'blaze', 'breeze', 'bee'])
 /** Mobs a pillar doesn't keep off: they climb, teleport or reach up. */
 const CLIMBERS = new Set(['spider', 'cave_spider', 'enderman', 'ravager', 'slime', 'magma_cube'])
+/** With no dawn coming, holding past frozenHoldMinutes needs a mob this close. */
+const HOLD_CLOSE = 8
 /** Undead shooters that burn by day. */
 const BURNS = new Set(['skeleton', 'stray', 'bogged'])
 /** Health per mob when its metadata doesn't say. */
@@ -239,6 +250,13 @@ export function blast (dist: number, defence: Defence, difficulty?: Difficulty |
 export const swellChance = (hits: number) => Math.max(0, Math.min(0.9, 0.1 * hits - 0.2))
 
 const ranged = (t: SafetyThreat) => !!MOB_HITS[t.name]?.ranged
+/** A night that ends at dawn (not with the clock stopped). */
+const endingNight = (s: SafetySituation) => s.night && !s.frozen
+/**
+ * Waiting for the morning is no way out: the clock is stopped at night, or it is dark here by day
+ * (a cave) and stays so. Pure, exported for tests.
+ */
+export const noDawn = (s: Pick<SafetySituation, 'night' | 'frozen' | 'dark'>): boolean => (s.night && !!s.frozen) || (!s.night && !!s.dark)
 const shooting = (t: SafetyThreat) => ranged(t) && t.los !== false && t.dist <= RANGED_REACH
 
 interface Ctx { s: SafetySituation, o: SafetySettings, H: number }
@@ -264,11 +282,15 @@ function arrival (t: SafetyThreat): number {
   return Math.max(0, t.dist - MELEE_REACH) / speed
 }
 
-/** What the night (or a dark cave) costs a second here. Nothing sealed in, at home or while guarding someone. */
+/**
+ * What the night (or a dark cave) costs a second here. Nothing sealed in, at home or while guarding
+ * someone. At a night that never ends it goes by the light where it stands: dark ground costs the
+ * night, lit ground the day.
+ */
 function exposure (c: Ctx, where: 'open' | 'roofed' | 'sealed'): number {
   const s = c.s
   if (where === 'sealed' || s.escorting) return 0
-  const base = s.night ? c.o.nightDps : s.dark ? c.o.nightDps / 2 : c.o.dayDps
+  const base = endingNight(s) ? c.o.nightDps : s.dark ? (s.night ? c.o.nightDps : c.o.nightDps / 2) : c.o.dayDps
   const armour = afterArmour(3, s.defence) / 3
   const weapon = s.weapon.damage <= 1 ? 1.5 : s.weapon.damage >= 7 ? 0.6 : 1
   const regen = s.food >= 18 ? 0.5 : 1
@@ -386,10 +408,12 @@ function shelter (c: Ctx): Cost {
   if ((s.shelterFails ?? 0) >= o.maxShelterTries) return `${s.shelterFails} shelters failed`
   if (s.hazard) return s.hazard
   if (!s.night && !s.dark && !s.threats.some(t => t.dist <= RANGED_REACH)) return 'nothing to hide from by day'
+  // no morning to wait for: hiding only from mobs in reach, never from the dark itself
+  if (noDawn(s) && !s.threats.some(t => t.dist <= RANGED_REACH)) return s.night ? 'no dawn to wait for (the clock is stopped)' : 'nothing in reach, and the dark here stays'
   // first get somewhere it may dig and build: out of a protected area, onto land
   let walk = 0
   const notes: string[] = []
-  const params: Record<string, unknown> = { untilDay: s.night }
+  const params: Record<string, unknown> = { untilDay: endingNight(s) }
   if (s.protectedHere) {
     if (s.exitDist == null || s.exitDist > o.maxExitWalk) return 'protected here and no way out close'
     walk += s.exitDist
@@ -438,7 +462,7 @@ function shelter (c: Ctx): Cost {
   }
   params.method = best!.method
   const verb = best!.method === 'dig' ? 'dig in and seal the hole' : best!.method === 'enclose' ? `wall itself in (${need} blocks)` : 'pillar up out of reach'
-  return { damage: best!.damage, extra: best!.extra, params, why: [...notes, verb].join(', then ') + (s.night ? ' until morning' : '') }
+  return { damage: best!.damage, extra: best!.extra, params, why: [...notes, verb].join(', then ') + (endingNight(s) ? ' until morning' : s.night ? ' until the mobs leave' : '') }
 }
 
 function goHome (c: Ctx): Cost {
@@ -459,6 +483,7 @@ function goHome (c: Ctx): Cost {
 function sleep (c: Ctx): Cost {
   const { s, o } = c
   if (!s.night) return 'daytime'
+  if (s.frozen) return 'the night does not end (the clock is stopped)'
   if (!s.bed || s.bed.dist > 32) return 'no bed close'
   const near = s.threats.find(t => t.dist <= 8)
   if (near) return `a ${near.name} within 8 blocks`
@@ -472,7 +497,13 @@ function hold (c: Ctx): Cost {
   // sealed in, the mobs outside can't get at it (a creeper's blast aside, which the hard rule handles)
   const near = where === 'sealed' ? undefined : s.threats.find(t => t.dist <= RANGED_REACH && !t.lit && (!ranged(t) || t.los !== false))
   if (near) return `a ${near.name} close`
-  return { damage: exposure(c, where) * H * 0.7, params: {}, why: where === 'sealed' ? 'stay sealed in' : where === 'roofed' ? 'stay under cover' : 'stay put and rest' }
+  // no dawn coming: sealed in, it waits a while for the mobs to go, then carries on unless one is close
+  if (where === 'sealed' && noDawn(s) && (s.sealedS ?? 0) >= c.o.frozenHoldMinutes * 60 && !s.threats.some(t => !t.lit && t.dist <= HOLD_CLOSE)) {
+    return `sealed in ${Math.round((s.sealedS ?? 0) / 60)} min with no dawn coming`
+  }
+  // staying put in the dark with no dawn coming spares nothing: the dark keeps spawning
+  const spared = noDawn(s) && where !== 'sealed' ? 1 : 0.7
+  return { damage: exposure(c, where) * H * spared, params: {}, why: where === 'sealed' ? 'stay sealed in' : where === 'roofed' ? 'stay under cover' : 'stay put and rest' }
 }
 
 function bait (c: Ctx): Cost {
@@ -491,7 +522,9 @@ function none (c: Ctx): Cost {
   // eight times in one night). By day a shelter is left anyway and costs next to nothing.
   // Only the time of day counts here, never the light where it stands: a sealed cell is always
   // dark, and counting that kept production Pax walled in for days of daylight.
-  const where = s.night && !s.atHome ? 'open' : here(s)
+  // With the clock stopped the night never ends, so there is no "until dawn" to weigh: carrying on
+  // counts where it stands (production Pax held a shelter 18 hours at a frozen night).
+  const where = endingNight(s) && !s.atHome ? 'open' : here(s)
   let damage = undefended(s.threats, c, H) + exposure(c, where) * H
   for (const t of s.threats) if (t.name === 'creeper' && !t.lit && t.dist <= 8) damage += blast(1.5, s.defence, s.difficulty) * 0.8
   return { damage, params: {}, why: 'carry on' }
@@ -560,7 +593,7 @@ export function safetyPlan (s: SafetySituation, o: SafetySettings = SAFETY_DEFAU
   const hard = hardRule(s)
   if (hard) return hard
   if (!o.enabled || s.health <= 0) return { option: 'none', params: {}, why: o.enabled ? 'dead' : 'safety planner off', gain: 0, urgent: false, scores: [], refused: [] }
-  const H = s.night ? Math.max(o.horizon, Math.min(o.nightHorizon, s.toDawnS ?? o.nightHorizon)) : o.horizon
+  const H = endingNight(s) ? Math.max(o.horizon, Math.min(o.nightHorizon, s.toDawnS ?? o.nightHorizon)) : o.horizon
   const { scores, refused, base } = scoreAll({ s, o, H }, true)
   const best = scores[0]
   const gain = best ? round(base.loss - best.loss) : 0

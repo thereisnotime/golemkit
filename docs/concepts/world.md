@@ -265,7 +265,7 @@ horizon (`safety.horizon`, 60 s by day; at night until dawn, at most `nightHoriz
 | `hold` | stay put: under a roof, sealed in, or resting at low health; refused with a mob close, unless sealed in (they can't get at it) |
 | `eat` | 1.6 s of eating with the mobs that reach it meanwhile, then the best other option with the food (and sprint) it gives |
 | `creeper` | bait an unlit creeper into blowing up out of reach (`baitCost` 3); never near the base |
-| `none` | carry on: every threat hits undefended and the night does what it does; at night (or in the dark) carrying on counts as being out in the open wherever it stands, since the work behaviours that get the body walk out of a shelter. So sealed in at night, holding gains the whole night's cost and stay_safe keeps the body above every work behaviour until dawn: production Pax sealed itself in, a food search walked it out, and that happened eight times in one night |
+| `none` | carry on: every threat hits undefended and the night does what it does; at night (one that ends, see [frozen time](#frozen-time-and-permanent-darkness)) carrying on counts as being out in the open wherever it stands, since the work behaviours that get the body walk out of a shelter. So sealed in at night, holding gains the whole night's cost and stay_safe keeps the body above every work behaviour until dawn: production Pax sealed itself in, a food search walked it out, and that happened eight times in one night |
 
 Out in the open at night (or in a dark cave by day) costs `nightDps` (0.25) a second, scaled by
 armour (the vanilla formula), weapon (bare hands 1.5x, a diamond sword 0.6x) and regeneration
@@ -325,6 +325,37 @@ guesses from watching duels and the death log, and the planner knows nothing abo
 the snapshot. Not done: digging sideways into a wall as a shelter method. `shelter` walks to land
 and out of protection with `goto`, which hands over to the [local movement
 planner](#local-movement-planner) when the pathfinder fails (`walkTo` in `safety.ts`).
+
+#### Frozen time and permanent darkness
+
+Production Pax played on a server whose day/night cycle was stopped at night (gamerule
+`doDaylightCycle false`). It dug in and held the shelter for about 18 hours, logging "it is night,
+I look for sheep by day" every few minutes: everything that waits for dawn waited forever.
+`src/core/clock.ts` notices a stopped clock: `timeFrozen(agent)` is true when the adapter says so
+(`WorldTime.frozen`, from Mineflayer's `bot.time.doDaylightCycle`) or when the agent's own samples
+of the world time (one every 5 s, the last 10 minutes) stood still for `clock.frozenAfterS` (90)
+seconds; a `/time set` or a jump backwards starts the window again, and a lagging server that only
+slows the clock is not stopped (`clockStalled`, pure). `dawnComes(agent)` is its opposite.
+`clock.detectFrozen: false` turns all of it off.
+
+The planner gets `frozen` in the snapshot. At a frozen night, or in the dark by day (a cave, dark
+and staying so), waiting for the morning is no option: the horizon is the day's (60 s, no "until
+dawn"); `none` counts where it stands (dark ground costs `nightDps`, lit ground, a torch-lit yard
+included, costs like the day, sealed in or at home nothing) instead of the open; `shelter` is
+refused unless a mob is within 16 blocks ("no dawn to wait for") and carries `untilDay: false`, so
+`bunker` and `shelter` wait for the mobs to leave rather than for the day; `sleep` is refused (the
+night does not end); holding in the dark spares nothing; and sealed in for longer than
+`safety.frozenHoldMinutes` (10) holding is refused unless a mob is within 8 blocks. The `dark` of
+the snapshot works at a frozen night too: the light where it stands is the block light or the sky
+light less the night's 11. `bunker` and `shelter` stop waiting after `frozenHoldMinutes` when the
+clock is stopped, and a sealed pit no longer stops travel at a frozen night (`assertNotSheltered`).
+
+The other gates that wait for daylight ask `nightThatEnds` (`src/skills/daylight.ts`) instead of the
+time of day, so a frozen night counts as day for them: `find_food`'s and `find_target`'s scouting,
+the [requirements](../guide/requirements) snapshot's `night` (the danger still costs), keep_fed's
+and farm_setup's chores, the wood, lighting and storage behaviours, the needs layer's searches
+(`dawnComes`), trips' daylight rule (no daylight left to count) and
+[start-over](../guide/start-over), which packs, leaves and walks on as by day.
 
 #### Before the planner
 

@@ -63,7 +63,9 @@ container with rootless podman, never docker:
 
 Scenario setup uses operator commands over RCON (`fill`, `setblock`, `tp`, `give`, `time`,
 `summon`, `damage`, `effect`, `spawnpoint`, `setworldspawn`, `forceload`, `kill` of scenario
-entities). That is only acceptable on our own private test server, so:
+entities, and `gamerule` for the few rules a scenario may change, `SCENARIO_GAMERULES` in
+`scripts/scenarios/mc.ts`: today only `doDaylightCycle`, put back to the test server's value when
+the run stops and again before every run). That is only acceptable on our own private test server, so:
 
 - the bot's server address is built from the test server's config, never from `.env` or a profile
   (which may name a real server);
@@ -84,7 +86,9 @@ A generator (`scripts/scenarios/generators/<category>.ts`) turns a seed into a `
 - `setup`: the cell (160 blocks wide, 1280+ blocks from the world spawn, picked from the seed), the
   area to force-load and clear of entities, the terrain commands (the ground is put back first, so
   a rerun of the same seed starts clean), the bot's start, kit, armour, health, food, respawn
-  point and home, the time of day, mobs to summon once it is in (tagged, persistent, helmeted
+  point and home, the time of day, `gamerules` for this run (set after the time:
+  `doDaylightCycle: false` keeps it there), `settings` blocks merged over the bot's (a cap that fits
+  the time limit), mobs to summon once it is in (tagged, persistent, helmeted
   where the sun would burn them), the task (an action given as an owner would, with player
   priority, given again up to 3 times while the goal is open; a "busy" refusal while a reflex holds the body, or "not connected" while it reconnects, is not counted) and an optional no-dig zone;
 - `goal`: `reach` (a point within a radius), `items` (every group of alternatives held),
@@ -140,6 +144,7 @@ whatever the planner did and proved nothing.
 | `night_shelter_needs` | late at night, sealed 3 deep or on open ground with 8 dirt, no bed, food 10 to 14, sheep 36 to 44 out, sometimes a zombie; must still be sheltered near the start at dawn |
 | `dawn_leave` | sealed 3 deep in a hole (dark inside) just after dawn, food 8 to 12, 5 to 7 sheep 20 to 30 out: out of the hole within 120 s |
 | `drowned_water` | middle of a pool 13 to 19 wide, 4 to 6 deep, 1 or 2 drowned |
+| `frozen_night` | midnight with `doDaylightCycle` off (a night that never ends), sealed 3 deep or on open ground with 8 dirt, food 10 to 14, a stone sword, sheep 25 to 35 out, sometimes a zombie, `safety.frozenHoldMinutes` 1; must be alive at 4 min and not sealed in near the start then |
 
 ### Needs
 

@@ -127,7 +127,7 @@ export const lightHome = defineBehavior({
             }
           }
         }
-        if (!isDay(b) || agent.settings.canPlace === false) return 0
+        if (!isDay(b, agent) || agent.settings.canPlace === false) return 0
         if (current === 'light_home') return 18
         return due(b, now).length ? 18 : 0
       },

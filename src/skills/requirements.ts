@@ -26,6 +26,7 @@ import { miningState, depthOk } from './mining.ts'
 import { miningGate } from './progression.ts'
 import { HUNTABLE } from './combat.ts'
 import { runInline } from './escape.ts'
+import { clockStopped } from './daylight.ts'
 
 /** settings.requirements. Type, range and description of every key live in the requirements.* toggles. */
 export interface RequirementSettings {
@@ -289,7 +290,8 @@ export function requireWorld (bot: Bot, agent: Agent, s = requirementConfig(agen
     mobs,
     stations: { crafting_table: near('crafting_table', 16), furnace: near('furnace', 16) || near('lit_furnace', 16) },
     water,
-    night: t >= 12_542 && t <= 23_459,
+    // a night with the clock stopped never ends: searching waits for no morning (the danger still costs)
+    night: t >= 12_542 && t <= 23_459 && !clockStopped(bot, agent),
     danger: Math.min(1, hostiles / 4),
     can: {
       dig: agent.canDig,

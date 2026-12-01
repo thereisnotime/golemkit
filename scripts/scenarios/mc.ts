@@ -32,6 +32,13 @@ export interface McSetup {
   }
   /** Time of day in ticks when the bot joins (1000 morning, 6000 noon, 13000 dusk, 18000 midnight). */
   time: number
+  /**
+   * Gamerules for this run only, set on the local test server after the time (doDaylightCycle
+   * false: a night that never ends). Only the rules in SCENARIO_GAMERULES; put back when it stops.
+   */
+  gamerules?: Partial<Record<ScenarioGamerule, boolean>>
+  /** Settings blocks merged over the bot's for this run (`{ safety: { frozenHoldMinutes: 1 } }`), so a cap fits the time limit. */
+  settings?: Record<string, Record<string, unknown>>
   /** Run once the bot is in (mobs, ...). */
   afterSpawn: string[]
   /** What the bot is asked to do, as an owner would (an action with player priority); none = its own behaviours. */
@@ -45,6 +52,10 @@ export interface McSetup {
   /** Entities tagged with this belong to the scenario (summoned mobs). */
   tag: string
 }
+
+/** Gamerules a scenario may change, with the test server's value to put back afterwards. */
+export const SCENARIO_GAMERULES = { doDaylightCycle: true } as const
+export type ScenarioGamerule = keyof typeof SCENARIO_GAMERULES
 
 export type McGoal =
   | { type: 'reach', pos: P3, radius: number, maxDy?: number }

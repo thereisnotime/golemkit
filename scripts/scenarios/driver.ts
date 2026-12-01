@@ -8,7 +8,7 @@ import { Agent, PRIORITY, defineVariant, type ServerConfig } from '../../src/cor
 import { assertTestServer, type ScenarioDriver, type ScenarioSession } from '../../src/core/scenarios/index.ts'
 import { standardSkills, setHome } from '../../src/skills/index.ts'
 import { TESTSERVER, platformOf } from './config.ts'
-import { G, boxHas, commandError, forceloadArgs, goalHolds, inBox, type GoalView, type McGoal, type McScenario, type McSetup, type P3 } from './mc.ts'
+import { G, SCENARIO_GAMERULES, boxHas, commandError, forceloadArgs, goalHolds, inBox, type GoalView, type McGoal, type McScenario, type McSetup, type P3 } from './mc.ts'
 import { shelteredHere } from '../../src/skills/survival.ts'
 import type { Rcon } from './rcon.ts'
 import type { ScenarioBot } from './bot.ts'
@@ -65,6 +65,8 @@ export class McScenarioDriver implements ScenarioDriver<McSetup, McGoal> {
     const B = BOT_NAME
     assertTestServer(this.server, { host: TESTSERVER.host, port: TESTSERVER.port })
 
+    // the gamerules a scenario may change, back to the test server's (a run that never stopped)
+    for (const [k, v] of Object.entries(SCENARIO_GAMERULES)) await this.cmd(`gamerule ${k} ${v}`, false)
     // the world, by day so nothing spawns into it while it is built (the scenario's time comes last)
     await this.cmd('time set 1000', false)
     await this.cmd(`forceload add ${forceloadArgs(s.area)}`, false)
@@ -99,6 +101,8 @@ export class McScenarioDriver implements ScenarioDriver<McSetup, McGoal> {
       }
       if (s.bot.health !== undefined && s.bot.health < 20) await this.cmd(`damage ${B} ${20 - s.bot.health} minecraft:starve`, false)
       await this.cmd(`time set ${s.time}`)
+      // after the time: doDaylightCycle false keeps it there (a night that never ends)
+      for (const [k, v] of Object.entries(s.gamerules ?? {})) if (k in SCENARIO_GAMERULES) await this.cmd(`gamerule ${k} ${v}`)
       await pause(800)
     } finally {
       await setup.stop().catch(() => {})
@@ -107,7 +111,9 @@ export class McScenarioDriver implements ScenarioDriver<McSetup, McGoal> {
 
     // the real bot
     const bot = this.o.bot
-    const agent = new Agent(bot.def, this.server, { username: B, dataDir: runDir, owners: [OWNER_NAME], canDig: bot.canDig, settings: structuredClone(bot.settings) })
+    const settings = structuredClone(bot.settings) as Record<string, unknown>
+    for (const [k, v] of Object.entries(s.settings ?? {})) settings[k] = { ...(settings[k] as Record<string, unknown> | undefined), ...v }
+    const agent = new Agent(bot.def, this.server, { username: B, dataDir: runDir, owners: [OWNER_NAME], canDig: bot.canDig, settings })
     if (s.bot.home) setHome(agent, { x: s.bot.home.x, y: s.bot.home.y, z: s.bot.home.z })
     agent.protectedAreas.clear()
     if (s.protectedZone?.mode === 'told') agent.protectedAreas.add({ x: s.origin.x, y: G, z: s.origin.z }, { confirmed: true })
@@ -188,6 +194,7 @@ export class McScenarioDriver implements ScenarioDriver<McSetup, McGoal> {
         await this.cmd(`kill ${inBox(s.area)}`, false)
         if (s.protectedZone?.mode === 'server') await this.cmd(`setworldspawn ${TESTSERVER.worldSpawn.x} ${TESTSERVER.worldSpawn.y} ${TESTSERVER.worldSpawn.z}`, false)
         await this.cmd(`forceload remove ${forceloadArgs(s.area)}`, false)
+        for (const k of Object.keys(s.gamerules ?? {})) if (k in SCENARIO_GAMERULES) await this.cmd(`gamerule ${k} ${SCENARIO_GAMERULES[k as keyof typeof SCENARIO_GAMERULES]}`, false)
         agent.protectedAreas.clear()
       }
     }
