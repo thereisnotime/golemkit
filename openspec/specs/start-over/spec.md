@@ -170,3 +170,10 @@ The stash_precious behaviour SHALL put the precious items it carries (`stash.kin
 #### Scenario: weak with diamonds and iron
 - **WHEN** the bot has 4 health, 5 diamonds and 30 iron ingots, 20 blocks from home
 - **THEN** it goes home and stores them in its chest
+
+### Requirement: Start over with the clock stopped
+With the day/night cycle stopped the start-over SHALL NOT wait for the morning or stop at dusk: it packs and leaves, and walks its legs, as by day.
+
+#### Scenario: Frozen night while travelling
+- **WHEN** a run is travelling and the clock is stopped at night
+- **THEN** the next step is a leg, not shelter or wait

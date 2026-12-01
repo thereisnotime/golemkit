@@ -16,6 +16,7 @@ import {
 import { takeFoodFromOwnChests, knownContainers, knownAt, pantryChests } from './containers.ts'
 import { getHome, sameDimension } from './navigation.ts'
 import { meetRequirements, inlineRunner, requirementConfig } from './requirements.ts'
+import { clockStopped } from './daylight.ts'
 
 const BAD_FOOD = new Set(['rotten_flesh', 'spider_eye', 'poisonous_potato', 'pufferfish', 'suspicious_stew', 'chorus_fruit'])
 const WEAPON = /(_sword|_axe)$|^(trident|mace)$/
@@ -63,7 +64,7 @@ export function tripSample (bot: Bot, agent: Agent): TripSample {
   const pos = bot.entity?.position
   const distanceHome = home && pos && sameDimension(bot, home) ? Math.hypot(home.x - pos.x, home.z - pos.z) : null
   const storm = ((bot as { thunderState?: number }).thunderState ?? 0) > 0
-  return { bar: typeof bot.food === 'number' ? bot.food : 20, carried, items, distanceHome, daylightMs: daylightMs(bot), ...(storm ? { storm } : {}) }
+  return { bar: typeof bot.food === 'number' ? bot.food : 20, carried, items, distanceHome, daylightMs: clockStopped(bot, agent) ? null : daylightMs(bot), ...(storm ? { storm } : {}) }
 }
 
 /** The trip's pantry: the pantry (own and configured chests near home, pantryChests) within PANTRY_RANGE of the bot. */

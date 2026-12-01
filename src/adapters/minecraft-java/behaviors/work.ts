@@ -180,14 +180,14 @@ export const chopWoodLoop = defineBehavior({
   requires: ['chop_tree'],
   needs: { dig: true },
   priority: 'npc',
-  create (o) {
+  create (o, { agent }) {
     return {
       cooldownMs: 5000,
       failureCooldownMs: 60_000,
       maxFailureCooldownMs: 900_000,
       score ({ bot, bb }) {
         const needed = bb.need(WOOD_NEED) > 0
-        if (!isDay(bot) || (woodStock(bot) >= o.keep && !needed) || bot.inventory?.emptySlotCount?.() === 0) return 0
+        if (!isDay(bot, agent) || (woodStock(bot) >= o.keep && !needed) || bot.inventory?.emptySlotCount?.() === 0) return 0
         // spawnClearance is about the trees (chop_tree skips those near spawn), not where the bot
         // stands: it respawns at the world spawn after a death and has to start from there
         return needed ? 38 : 30

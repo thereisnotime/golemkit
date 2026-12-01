@@ -164,6 +164,15 @@ test('state machine: walks by day, shelters by night, waits at dusk', () => {
   if (det.do === 'leg') assert.equal(det.heading, 45); else assert.fail(det.do)
 })
 
+test('state machine: with the clock stopped there is no morning or dusk to wait for', () => {
+  const frozenNight = { isNight: true, daylightMs: 0, frozen: true }
+  assert.equal(startOverStep(st({ phase: 'packing' }), day({ x: 0, z: 0 }, frozenNight), S).do, 'pack')
+  assert.equal(startOverStep(st({}), day({ x: 100, z: 0 }, frozenNight), S).do, 'leg')
+  assert.equal(startOverStep(st({ shelterFails: 3 }), day({ x: 100, z: 0 }, frozenNight), S).do, 'leg')
+  assert.equal(startOverStep(st({}), day({ x: 100, z: 0 }, { daylightMs: 10_000, frozen: true }), S).do, 'leg', 'stopped at dusk')
+  assert.equal(startOverStep(st({ phase: 'packing' }), day({ x: 0, z: 0 }, { daylightMs: 60_000, frozen: true }), S).do, 'pack')
+})
+
 test('state machine: looks once far enough, settles on a good place', () => {
   assert.equal(startOverStep(st({}), day({ x: 520, z: 0 }), S).do, 'look')
   const good = startOverStep(st({}), day({ x: 520, z: 0 }, { site: GOOD }), S)

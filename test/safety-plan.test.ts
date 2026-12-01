@@ -332,3 +332,74 @@ test('sealed in by day, even where it is dark: carry on (leave the shelter); at 
   }
   assert.equal(safetyPlan(sit({ ...night, sealed: true, roofed: true, weapon: fist })).option, 'hold')
 })
+
+// A server with the day/night cycle off (production Pax held its shelter 18 hours at a night that
+// never ended), and permanent darkness underground: waiting for the morning is not a way out.
+const frozenNight = { night: true, toDawnS: 400, frozen: true }
+
+test('frozen night, sealed in with no mobs about: carry on after frozenHoldMinutes (and before it, holding never outranks)', () => {
+  for (const sealedS of [0, 60, 599, 600, 3600, 18 * 3600]) {
+    const d = safetyPlan(sit({ ...frozenNight, sealed: true, roofed: true, weapon: fist, food: 12, sealedS }))
+    assert.equal(d.option, 'none', `${sealedS}s: ${d.why}`)
+  }
+  const late = safetyPlan(sit({ ...frozenNight, sealed: true, sealedS: 900, threats: [{ name: 'zombie', dist: 20 }] }))
+  assert.notEqual(late.option, 'hold', late.why)
+  assert.ok(late.refused.some(r => r.option === 'hold' && /no dawn/.test(r.why)), JSON.stringify(late.refused))
+  // a zombie at the wall still keeps it in, cap or not
+  assert.equal(safetyPlan(sit({ ...frozenNight, sealed: true, sealedS: 900, threats: [{ name: 'zombie', dist: 3 }] })).option, 'hold')
+  // before the cap it holds against mobs about
+  assert.equal(safetyPlan(sit({ ...frozenNight, sealed: true, sealedS: 60, threats: [{ name: 'zombie', dist: 20 }] })).option, 'hold')
+  // the cap is the knob
+  const knob = { ...SAFETY_DEFAULTS, frozenHoldMinutes: 30 }
+  assert.equal(safetyPlan(sit({ ...frozenNight, sealed: true, sealedS: 900, threats: [{ name: 'zombie', dist: 20 }] }), knob).option, 'hold')
+})
+
+test('frozen night, a mob close: still fights, runs or shelters (with untilDay false)', () => {
+  const r = rng(7)
+  for (let i = 0; i < 200; i++) {
+    const w = pick(r, WEAPONS)
+    const mob = pick(r, ['zombie', 'husk', 'skeleton', 'spider'])
+    const d = safetyPlan(sit({ ...frozenNight, weapon: w, dark: true, health: 8 + Math.floor(r() * 12), threats: [{ name: mob, dist: 2 + r() * 4 }] }))
+    assert.ok(['fight', 'flee', 'shelter', 'cover', 'eat'].includes(d.option), `${mob} ${w.name}: ${d.option} ${d.why}`)
+    if (d.option === 'shelter') assert.equal(d.params.untilDay, false)
+  }
+  const s = safetyPlan(sit({ ...frozenNight, dark: true, weapon: fist, health: 6, blocks: 16, threats: [{ name: 'zombie', dist: 10 }, { name: 'zombie', dist: 11 }, { name: 'zombie', dist: 12 }] }))
+  const sh = s.scores.find(x => x.option === 'shelter')
+  assert.ok(sh, JSON.stringify(s.refused))
+  assert.equal(sh.params.untilDay, false)
+  assert.doesNotMatch(sh.why, /until morning/)
+})
+
+test('frozen night with nothing in reach: no shelter, no sleep; lit ground carries on; dark ground has the day horizon', () => {
+  for (const dark of [false, true]) {
+    const d = safetyPlan(sit({ ...frozenNight, dark, weapon: fist, bed: { dist: 5 } }))
+    assert.equal(d.option, 'none', `dark ${dark}: ${d.why}`)
+    assert.ok(d.refused.some(x => x.option === 'shelter' && /no dawn/.test(x.why)), JSON.stringify(d.refused))
+    assert.ok(d.refused.some(x => x.option === 'sleep'), JSON.stringify(d.refused))
+  }
+  // lit ground costs like the day, dark ground like the night, over the day horizon (not until dawn)
+  const lit = safetyPlan(sit({ ...frozenNight, weapon: stone }))
+  const dark = safetyPlan(sit({ ...frozenNight, dark: true, weapon: stone }))
+  const base = (d: ReturnType<typeof safetyPlan>) => d.scores.find(x => x.option === 'none')!.damage
+  assert.ok(base(lit) < 1, `${base(lit)}`)
+  assert.ok(base(dark) > base(lit) && base(dark) <= SAFETY_DEFAULTS.nightDps * SAFETY_DEFAULTS.horizon * 1.01, `${base(dark)}`)
+})
+
+test('an ordinary night is unchanged by the frozen rules', () => {
+  const a = safetyPlan(sit({ ...night, sealed: true, sealedS: 3 * 3600 }))
+  assert.equal(a.option, 'hold', a.why)
+  const b = safetyPlan(sit({ ...night, frozen: false, weapon: fist, home: { dist: 300 } }))
+  assert.equal(b.option, 'shelter', b.why)
+  assert.equal(b.params.untilDay, true)
+})
+
+test('a dark cave by day with nothing in reach: no shelter (the dark stays, there is no morning to wait for)', () => {
+  for (const w of WEAPONS) {
+    const d = safetyPlan(sit({ dark: true, weapon: w, food: 12 }))
+    assert.notEqual(d.option, 'shelter', `${w.name}: ${d.why}`)
+    assert.ok(d.refused.some(x => x.option === 'shelter'), JSON.stringify(d.refused))
+  }
+  // mobs in reach in the cave: sheltering is still on the table
+  const d = safetyPlan(sit({ dark: true, weapon: fist, health: 6, threats: [{ name: 'zombie', dist: 8 }, { name: 'zombie', dist: 9 }] }))
+  assert.ok(!d.refused.some(x => x.option === 'shelter' && /dark here stays/.test(x.why)), JSON.stringify(d.refused))
+})

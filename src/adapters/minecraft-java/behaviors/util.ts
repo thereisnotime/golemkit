@@ -4,6 +4,8 @@ import type { Bot } from 'mineflayer'
 import type { Agent } from '../../../core/index.ts'
 import { isHostile } from '../../../core/index.ts'
 import { getHome, getPlaces, sameDimension, type Place } from '../../../skills/navigation.ts'
+import { nightThatEnds } from '../../../skills/daylight.ts'
+import type { ClockAgent } from '../../../core/index.ts'
 
 export interface Point { x: number, y: number, z: number }
 
@@ -51,9 +53,9 @@ export function hostilesNear (bot: Bot, center: Point, radius: number, ignore: s
   return out.sort((a, b) => a.distance - b.distance)
 }
 
-export function isDay (bot: Bot): boolean {
-  const t = bot.time?.timeOfDay ?? 0
-  return t < 12542 || t > 23459
+/** Day for the chores that wait for it; a night with the clock stopped counts as day (it never ends; skills/daylight.ts). */
+export function isDay (bot: Bot, agent?: ClockAgent | null): boolean {
+  return !nightThatEnds(bot, agent)
 }
 
 export function countWhere (bot: Bot, test: (name: string) => boolean): number {

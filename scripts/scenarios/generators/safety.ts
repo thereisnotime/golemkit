@@ -239,4 +239,37 @@ const dawnLeave: Generator = {
   }
 }
 
-export const SAFETY: Generator[] = [nightOpen, respawnFar, mobGroup, skeletonOpen, creeperBusy, lowHpMobs, drownedWater, nightShelterNeeds, dawnLeave]
+const frozenNight: Generator = {
+  kind: 'frozen_night',
+  category: 'safety',
+  description: 'midnight with the daylight cycle off (gamerule doDaylightCycle false on the local test server: the night never ends), sealed 3 deep in a hole or on open ground with 8 dirt, needs pending (food 10 to 14, 10 planks, sheep 25 to 35 blocks off, sometimes a zombie about), safety.frozenHoldMinutes 1: alive at 4 minutes and not sealed in near the start then (live: Pax held its shelter 18 hours at a night that never ended)',
+  make (rng, c, seed) {
+    const area = around(c, 44, G - 6, G + 16)
+    const sealed = rng.chance(0.5)
+    const build = [...resetGround(area, 6, 16)]
+    const start = ground(c)
+    let pos = start
+    if (sealed) {
+      build.push(...fill({ x1: c.x, y1: G - 2, z1: c.z, x2: c.x, y2: G, z2: c.z }, 'air'), setblock({ x: c.x, y: G, z: c.z }, 'dirt'))
+      pos = { x: c.x, y: G - 2, z: c.z }
+    }
+    const mobs: string[] = []
+    for (let i = rng.int(4, 6); i > 0; i--) mobs.push(summon('sheep', ground(offset(rng, c, rng.int(25, 35))), tag(seed)))
+    const zombie = rng.chance(0.4)
+    if (zombie) mobs.push(summon('zombie', ground(offset(rng, c, rng.int(12, 18))), tag(seed), { helmet: true }))
+    const food = rng.int(10, 14)
+    return {
+      title: `frozen midnight, ${sealed ? 'sealed in a hole' : 'open ground, 8 dirt'}, food ${food}, sheep 30 out${zombie ? ', a zombie' : ''}`,
+      timeLimitS: 240,
+      pass: 'survive',
+      setup: {
+        origin: c, area, build, bot: { pos, inventory: ['oak_planks 10', 'stone_sword', ...(sealed ? [] : ['dirt 8'])], food },
+        time: 18_000, gamerules: { doDaylightCycle: false }, settings: { safety: { frozenHoldMinutes: 1 } }, afterSpawn: mobs, tag: tag(seed)
+      },
+      goal: { type: 'never' },
+      endGoal: { type: 'not', of: { type: 'sheltered', near: start, radius: 6 } }
+    }
+  }
+}
+
+export const SAFETY: Generator[] = [nightOpen, respawnFar, mobGroup, skeletonOpen, creeperBusy, lowHpMobs, drownedWater, nightShelterNeeds, dawnLeave, frozenNight]

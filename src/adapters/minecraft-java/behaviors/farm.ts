@@ -10,6 +10,7 @@ import { getFarms, nearestFarm, ownFarmRipe, saveFarm, animalsAround, type Farm 
 import { breadToBake, breedPlan, seedCount, BREED_FOOD } from '../../../skills/foodPlan.ts'
 import { isHungry } from './keepFed.ts'
 import { tripRun } from './trip.ts'
+import { nightThatEnds } from '../../../skills/daylight.ts'
 import { foodSourceChoice, runFoodSource, foodSettings } from '../../../skills/foodSources.ts'
 import { foodSourceText, type FoodSourceChoice } from '../../../skills/foodSourcePlan.ts'
 
@@ -77,7 +78,8 @@ const options = z.object({
 type O = z.infer<typeof options>
 
 /** Night, or a thunderstorm (mobs spawn): the same test stay_safe uses, so far trips and night retreat never disagree. */
-const nightNow = (bot: Bot) => { const t = bot.time?.timeOfDay ?? 0; return (bot as { thunderState?: number }).thunderState! > 0 || (t >= 12_542 && t <= 23_459) }
+/** Night or thunder; a night with the clock stopped does not count (it never ends). */
+const nightNow = (bot: Bot, agent?: Agent) => (bot as { thunderState?: number }).thunderState! > 0 || nightThatEnds(bot, agent)
 
 function inv (bot: Bot): Record<string, number> {
   const out: Record<string, number> = {}
@@ -103,7 +105,7 @@ export function senseFarm (agent: Agent, bot: Bot, o: O): FarmState {
   const canBreed = o.breed && !!agent.getAction('breed') &&
     !!breedPlan(animalsAround(agent, bot, pos, 24, breedKinds).adults, items, { maxHerd: o.maxHerd })
   return {
-    night: nightNow(bot),
+    night: nightNow(bot, agent),
     hungry: isHungry(food, health, { below: 10, healBelow: 8 }),
     hasFarm: !!farm,
     canSetUp: !!agent.getAction('start_farm') && !!agent.canDig && (seedCount(items) > 0 || grass() || !!getHome(agent)),

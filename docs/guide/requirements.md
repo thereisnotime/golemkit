@@ -45,6 +45,8 @@ requirement graph:
   table or furnace nearby, water, night, hostiles about (walking costs more). Something not in
   sight can be searched for at a cost (trees, stone, grass, sand, farm animals; ore only by
   prospecting with `dig_mine` and only when safe mining says it is ready); by default not at night.
+  A night with the day/night cycle stopped does not count as night here (it never ends, so "I look
+  for sheep by day" would wait forever; [frozen time](../concepts/world#frozen-time-and-permanent-darkness)); the hostiles about still make walking cost more.
   A source whose step failed in the last `requirements.avoidMinutes` (10) is skipped, so the next
   plan takes another tree, another cow.
 

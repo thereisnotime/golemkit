@@ -16,6 +16,7 @@ import {
   avoidPoints, avoidedAt, lookAround, factsText
 } from '../../../skills/startOver.ts'
 import { daylightMs, foodPoints } from '../../../skills/trip.ts'
+import { clockStopped } from '../../../skills/daylight.ts'
 import { fmtTally } from '../../../skills/containers.ts'
 import { getHome, setHome, getPlaces, inWater, legOverWater, clearHomeAway, homeAway } from '../../../skills/navigation.ts'
 import { itemName } from '../../../core/index.ts'
@@ -78,7 +79,8 @@ export const startOverBehavior = defineBehavior({
         homeAway(agent)
         if (now < waitUntil || !startingOver(agent)) return 0
         const st = startOverState(agent)!
-        const light = daylightMs(b)
+        // with the clock stopped there is no daybreak to wait for: it goes on as by day
+        const light = clockStopped(b, agent) ? Infinity : daylightMs(b)
         if (st.phase === 'packing' && !canLeave(light, startOverConfig(agent))) return 0 // leaves at daybreak; home is the place to be tonight
         return st.phase === 'travelling' && light === 0 ? START_OVER_NIGHT_SCORE : START_OVER_SCORE
       },
@@ -90,10 +92,11 @@ export const startOverBehavior = defineBehavior({
         const pos = bot.entity.position
         const here = { x: Math.floor(pos.x), y: Math.floor(pos.y), z: Math.floor(pos.z) }
         const light = daylightMs(bot)
-        const night = light === 0
+        const frozen = clockStopped(bot, agent)
+        const night = light === 0 && !frozen
         if (!night) { const d = applyDay(st); if (d !== st) { st = d; save(st) } }
         const facts: StepFacts = {
-          pos: here, isNight: night, daylightMs: light, avoided: avoidedAt(bot, s, here), avoid: avoidPoints(bot, s),
+          pos: here, isNight: light === 0, daylightMs: light, ...(frozen ? { frozen } : {}), avoided: avoidedAt(bot, s, here), avoid: avoidPoints(bot, s),
           wet: h => legOverWater(bot, h, s.legLength), swimming: inWater(bot), now: Date.now(), ...(bot.game?.dimension ? { dim: String(bot.game.dimension) } : {})
         }
         if (looked && Math.hypot(looked.x - here.x, looked.z - here.z) < 16) facts.site = looked.facts

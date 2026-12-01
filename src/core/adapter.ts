@@ -108,6 +108,8 @@ export interface WorldTime {
   isDay: boolean
   /** Night for sleeping and danger (Minecraft: beds work, or a thunderstorm). */
   isNight: boolean
+  /** The day/night cycle is stopped (Minecraft: gamerule doDaylightCycle false), when the game says; core/clock.ts. */
+  frozen?: boolean
 }
 
 /** Events an adapter emits. The Agent turns them into its own events (session, chat, ...). */

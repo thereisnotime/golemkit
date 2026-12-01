@@ -26,6 +26,7 @@ import { meetRequirements, planNext, noteStarving, type ActRunner, type WorldOpt
 import { SMELT, type Goal, type ReqPlace } from '../../../skills/requirePlan.ts'
 import { runtimeFor } from '../../../brains/behaviors/actions.ts'
 import { startingOver } from '../../../skills/startOver.ts'
+import { nightThatEnds } from '../../../skills/daylight.ts'
 
 /** Raw foods that are fine to eat uncooked in a pinch (raw chicken can poison). */
 const SAFE_RAW = new Set(['beef', 'porkchop', 'mutton', 'rabbit', 'cod', 'salmon', 'potato'])
@@ -98,7 +99,8 @@ const options = z.object({
 type O = z.infer<typeof options>
 
 /** Night, or a thunderstorm (mobs spawn): the same test stay_safe uses. */
-const isNightTime = (bot: Bot) => { const t = bot.time?.timeOfDay ?? 0; return (bot as { thunderState?: number }).thunderState! > 0 || (t >= 12_542 && t <= 23_459) }
+/** Night or thunder; a night with the clock stopped does not count (it never ends, so its chores would wait forever). */
+const isNightTime = (bot: Bot, agent?: Agent) => (bot as { thunderState?: number }).thunderState! > 0 || nightThatEnds(bot, agent)
 
 const CROP_ITEM: Record<string, string> = { wheat: 'wheat', carrots: 'carrot', carrot: 'carrot', potatoes: 'potato', potato: 'potato', beetroots: 'beetroot', beetroot: 'beetroot' }
 
@@ -181,7 +183,7 @@ export function senseChores (agent: Agent, bot: Bot, o: O): ChoreWorld {
   const grass = !!agent.canDig && !!agent.getAction('gather_seeds') && !!bot.findBlocks && breakableGrass(agent, bot, o.seedRange ?? 96).length > 0
   return {
     food: typeof bot.food === 'number' ? bot.food : 20,
-    night: isNightTime(bot),
+    night: isNightTime(bot, agent),
     danger: !!senseDanger(agent, bot),
     hasFarm: getFarms(agent).some(f => !f.dim || f.dim === bot.game?.dimension),
     canStartFarm: !!agent.getAction('start_farm') && !!agent.canDig,
@@ -323,7 +325,7 @@ export const keepFed = defineBehavior({
           try {
             const home = getHome(agent)
             const pos = bot.entity.position
-            if (home && sameDimension(bot, home) && Math.hypot(home.x - pos.x, home.z - pos.z) > 16 && agent.getAction('go_home') && !isNightTime(bot)) {
+            if (home && sameDimension(bot, home) && Math.hypot(home.x - pos.x, home.z - pos.z) > 16 && agent.getAction('go_home') && !isNightTime(bot, agent)) {
               const r = await ctx.act('go_home', { range: 4 })
               return { ok: true, message: `starving (food ${bot.food}/20), back home to wait for food: ${r.message}` }
             }

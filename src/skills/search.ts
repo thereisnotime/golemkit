@@ -306,7 +306,7 @@ async function scout (ctx: Ctx, center: Pos, radius: number, maxMinutes: number,
   let reason = ''
   const limits = { ...DEFAULT_SCOUT_LIMITS, atNight, maxMs: maxMinutes * 60_000, maxWalk: Math.max(600, radius * 12) }
   const progress = () => ({
-    legs, walked, consecutiveFailures, elapsedMs: Date.now() - t0, night: isNight(bot), health: bot.health ?? 20,
+    legs, walked, consecutiveFailures, elapsedMs: Date.now() - t0, night: isNight(bot, agent), health: bot.health ?? 20,
     hostilesNear: Object.values(bot.entities).filter(e => e?.type === 'hostile' && e.position.distanceTo(bot.entity.position) < 12).length
   })
   while (true) {
@@ -716,7 +716,7 @@ async function findEngine (ctx: Ctx, t: ResolvedTarget, o: FindOptions): Promise
       continue
     }
     if (phase === 'scout') {
-      if (isNight(bot) && !o.atNight) { notes.push('it is night, so I did not scout (at_night=true to go anyway)'); continue }
+      if (isNight(bot, agent) && !o.atNight) { notes.push('it is night, so I did not scout (at_night=true to go anyway)'); continue }
       if (roofAbove(bot, 32) !== null) {
         const sy = surfaceY(bot, bot.entity.position.x, bot.entity.position.z)
         if (sy === null || sy - bot.entity.position.y > 6) {

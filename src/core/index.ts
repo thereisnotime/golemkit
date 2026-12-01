@@ -55,6 +55,7 @@ export {
   beginTrip, activeTrip, endTrip, checkTrip, rethrowTurnBack, TripTurnBackError,
   type TripSettings, type TripKind, type TripKit, type TripPrep, type TripLack, type TripSample, type TripStart, type Trip
 } from './trip.ts'
+export { clockStalled, timeFrozen, dawnComes, sampleClock, clockSettings, CLOCK_DEFAULTS, TICKS_PER_S, type ClockSample, type ClockSettings, type ClockAgent } from './clock.ts'
 export {
   NEED_NAMES, IDLE_MODES, SEARCH_DEFAULTS, IDLE_DEFAULTS, SITES_DEFAULTS, needsSettings, idleSettings, sitesSettings,
   NeedsSettingsSchema, IdleSettingsSchema, SitesSettingsSchema,

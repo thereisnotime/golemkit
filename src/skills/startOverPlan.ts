@@ -628,6 +628,8 @@ export interface StepFacts {
   dim?: string
   /** Clock (epoch ms) for maxMinutes; without it there is no time limit. */
   now?: number
+  /** The day/night cycle is stopped (core/clock.ts): no morning or dusk to wait for, it goes on as by day. */
+  frozen?: boolean
 }
 
 export type StartOverStep =
@@ -650,9 +652,11 @@ export type StartOverStep =
  * avoid points, turn after turnAfterRejects rejected looks in a row, else look at the place (with
  * `site` known: settle when it passes); past maxDistance settle at the best fallback seen, else
  * turn (maxTurns times), else settle at the best place seen or give up; otherwise walk the next leg.
- * settling: settle at the target. Pure.
+ * settling: settle at the target. With the clock stopped (f.frozen) there is no morning or dusk
+ * to wait for: it packs, leaves and walks as by day (the safety planner deals with the mobs). Pure.
  */
-export function startOverStep (st: StartOverState | null | undefined, f: StepFacts, s: StartOverSettings): StartOverStep {
+export function startOverStep (st: StartOverState | null | undefined, fact: StepFacts, s: StartOverSettings): StartOverStep {
+  const f: StepFacts = fact.frozen ? { ...fact, isNight: false, daylightMs: Infinity } : fact
   if (!st) return { do: 'none' }
   if (st.phase === 'settled' || st.phase === 'failed') return { do: 'none' }
   // packing happens at home and leaving right after, so it waits for the morning (home is safe at night)

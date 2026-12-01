@@ -89,7 +89,9 @@ it was.
    makes the next one take the next detour. After a leg that works it is back on the main heading. It walks by day only. `duskSeconds`
    (30) before dark it stops, and at night it digs in (`bunker`, until morning). If that fails
    on protected ground (world spawn after a death), it walks `protectedStep` (24) blocks on and tries again; other
-   failures move it `shelterStep` (12) blocks on, and after `shelterTries` (3) of those it waits for the morning where it is. Meals and
+   failures move it `shelterStep` (12) blocks on, and after `shelterTries` (3) of those it waits for the morning where it is. With the
+   day/night cycle stopped ([frozen time](/concepts/world#frozen-time-and-permanent-darkness)) there is no morning or dusk to wait
+   for: it packs, leaves and walks on as by day, and stay_safe deals with the mobs. Meals and
    danger still go first: [keep_fed](/guide/behaviors), stay_safe and recover_drops all outrank it.
 4. **Look.** Once it is `minDistance` (500) blocks from the old base and outside the avoid points,
    it looks around after every leg (`siteVerdict`). It wants:

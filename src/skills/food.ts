@@ -31,6 +31,8 @@ import {
   type FoodSpot, type FoodSpotKind, type CellKind, type SiteCandidate, type Pos, type Waypoint
 } from './foodPlan.ts'
 import { baseAnchored } from '../core/baseAnchored.ts'
+import { nightThatEnds } from './daylight.ts'
+import type { ClockAgent } from '../core/clock.ts'
 
 // its farms are around home
 baseAnchored({ keys: ['farms'], places: ['farm:*'] })
@@ -352,7 +354,8 @@ export const inventory = (bot: Bot): Record<string, number> => {
 }
 
 /** Night, or a thunderstorm (mobs spawn): the same test stay_safe uses, so far trips and night retreat never disagree. */
-export const isNight = (bot: Bot) => { const t = bot.time?.timeOfDay ?? 0; return (bot as { thunderState?: number }).thunderState! > 0 || (t >= 12_542 && t <= 23_459) }
+/** Night or thunder, for the food gates: a night with the clock stopped does not count (it never ends; daylight.ts). */
+export const isNight = (bot: Bot, agent?: ClockAgent | null) => (bot as { thunderState?: number }).thunderState! > 0 || nightThatEnds(bot, agent)
 
 const here = (bot: Bot): Pos => { const p = bot.entity.position; return { x: Math.floor(p.x), y: Math.floor(p.y), z: Math.floor(p.z) } }
 
@@ -405,7 +408,7 @@ const findFood = defineAction({
   async run (ctx, p): Promise<ActionResult> {
     const { bot, agent, signal, log } = ctx
     if (!needsSurvival(bot)) return fail(`no need to look for food in ${bot.game.gameMode} mode`)
-    if (isNight(bot) && !p.atNight) return fail('it is night; I scout for food by day (atNight=true to go anyway)')
+    if (isNight(bot, agent) && !p.atNight) return fail('it is night; I scout for food by day (atNight=true to go anyway)')
     const dim = bot.game?.dimension
     const home = getHome(agent)
     const center = p.from === 'home' && home && sameDimension(bot, home) ? home : here(bot)
@@ -466,7 +469,7 @@ const findFood = defineAction({
     let reason: string | null = null
     const limits = { ...DEFAULT_SCOUT_LIMITS, atNight: p.atNight, maxMs: p.maxMinutes * 60_000, maxWalk: Math.max(600, p.radius * 12) }
     const progress = () => ({
-      legs, walked, consecutiveFailures, elapsedMs: Date.now() - t0, night: isNight(bot), health: bot.health ?? 20,
+      legs, walked, consecutiveFailures, elapsedMs: Date.now() - t0, night: isNight(bot, agent), health: bot.health ?? 20,
       hostilesNear: Object.values(bot.entities).filter(e => e?.type === 'hostile' && e.position.distanceTo(bot.entity.position) < 12).length
     })
     while (true) {

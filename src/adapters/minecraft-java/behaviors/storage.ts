@@ -63,7 +63,7 @@ export const checkStorage = defineBehavior({
       score: ({ bot, now, current }) => {
         const b = bot as Bot
         const m = memoryOptions(agent)
-        if (!m.enabled || !m.indexOwn || !b.entity || !needsSurvival(b) || !isDay(b)) return 0
+        if (!m.enabled || !m.indexOwn || !b.entity || !needsSurvival(b) || !isDay(b, agent)) return 0
         if (current === 'check_storage') return 14
         return nearHome(b) && due(b, now).length ? 14 : 0
       },
@@ -115,7 +115,7 @@ export const stashPrecious = defineBehavior({
         afterStartOver: settledUnstashed(agent),
         health: typeof bot.health === 'number' ? bot.health : 20,
         food: typeof bot.food === 'number' ? bot.food : 20,
-        night: !isDay(bot),
+        night: !isDay(bot, agent),
         armour: wornArmorPoints(bot)
       }, s)
     }

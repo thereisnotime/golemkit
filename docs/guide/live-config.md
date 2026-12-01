@@ -142,6 +142,9 @@ can't change their own.
 | `safety.maxShelterTries` | 1–10 | failed shelters in a row before it only holds its ground (default 4) |
 | `safety.maxExitWalk` | 0–128 | walk at most this far out of a protected area (spawn) to dig in, blocks (default 56) |
 | `safety.walkFactor` | 1–3 | path length over straight distance for walks home, to land and out of protection (default 1.4) |
+| `safety.frozenHoldMinutes` | 1–240 | with no dawn coming (the clock stopped at night, or dark where it stands), stay sealed in at most this long unless a mob is within 8 blocks, minutes (default 10); see [frozen time](../concepts/world#frozen-time-and-permanent-darkness) |
+| `clock.detectFrozen` | on/off | notice a stopped day/night cycle (doDaylightCycle off, or the clock standing still) so nothing waits for a morning that never comes (default on) |
+| `clock.frozenAfterS` | 10–3600 | seconds the time of day must stand still before the clock counts as stopped, when the game does not say (default 90) |
 | `mining.safe` | on/off | [safe mining](./progression#safe-mining): readiness before going deeper than `mining.safeDepth`, no caves, torches, climb out when losing underground (default on) |
 | `mining.safeDepth` | 0–64 | blocks below the surface it may dig or go for ore without being ready (default 8) |
 | `mining.needWeapon` | on/off | a sword or axe is part of being ready (default on) |
