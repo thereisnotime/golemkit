@@ -126,7 +126,7 @@ export interface BotStatus {
   goal: string | null
   progress: { at: number | null, what: string | null, quietMs: number }
   lastFailure: { what: string, message: string, at: number } | null
-  self: { position: { x: number, y: number, z: number } | null, dimension: string | null, health: number | null, food: number | null } | null
+  self: { position: { x: number, y: number, z: number } | null, dimension: string | null, health: number | null, food: number | null, time?: { timeOfDay: number, day: number, isNight: boolean, frozen?: boolean } | null } | null
   alert: { count: number, lastAt: number | null, nextAt: number | null }
   stuckAlertMs: number
   lastDisconnect: string | null

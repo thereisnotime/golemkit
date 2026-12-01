@@ -209,6 +209,11 @@ export class StatusTracker {
           health: st.health,
           food: st.food
         }
+        // the world clock as the game reports it, so 'is it night?' can be checked instead of guessed
+        try {
+          const t = this.agent.adapter.time?.()
+          if (t) self.time = { timeOfDay: t.timeOfDay, day: t.day, isNight: t.isNight, ...(t.frozen !== undefined ? { frozen: t.frozen } : {}) }
+        } catch {}
       }
     } catch {}
     const notes: Record<string, string[]> = {}
