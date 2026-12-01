@@ -10,7 +10,7 @@ problem the bot runs into belongs to one of three categories, each owned by one 
 
 | category | the problem | examples |
 |---|---|---|
-| movement | can't get from here to there | tree tops, flooded or sealed shafts, frozen lakes, protected ground, drops and cliffs, gaps, chasms, ladders, sheer blocks |
+| movement | can't get from here to there | tree tops, flooded or sealed shafts, frozen lakes, protected ground, drops and cliffs, gaps, chasms, ladders, sheer blocks, a base's gate (wooden or iron) |
 | safety | not safe right now | night without gear, mob groups, skeletons in the open, creepers, low health, drowned |
 | needs | missing something it needs | no weapon, wood, tools, food or bed; a gate that waits forever |
 
@@ -90,14 +90,17 @@ A generator (`scripts/scenarios/generators/<category>.ts`) turns a seed into a `
   `doDaylightCycle: false` keeps it there), `settings` blocks merged over the bot's (a cap that fits
   the time limit), mobs to summon once it is in (tagged, persistent, helmeted
   where the sun would burn them), the task (an action given as an owner would, with player
-  priority, given again up to 3 times while the goal is open; a "busy" refusal while a reflex holds the body, or "not connected" while it reconnects, is not counted) and an optional no-dig zone;
+  priority, given again up to 3 times while the goal is open; a "busy" refusal while a reflex holds the body, or "not connected" while it reconnects, is not counted), `tasks` (with a `seq` goal: one task per stage, the next given once the stage
+  before holds), `storage` to start the agent with (a gate it knows, `base.gate`), an optional no-dig
+  zone and `noDig` boxes (blocks it must keep: a dig in one fails the run);
 - `goal`: `reach` (a point within a radius), `items` (every group of alternatives held),
   `food` (at least), `tagGone` (the scenario's mobs dead), `bed` (held or placed near home),
-  `all`/`any`, or `never`;
+  `all`/`any`, `seq` (each in turn), `block` (a block and its properties: a door shut, a lever
+  off), or `never`;
 - `pass`: `reach` scenarios pass when the goal holds before the time limit; `survive` scenarios
   pass when the bot is alive at the time limit (their goal, if any, ends them early) and their
   `endGoal`, if any, holds then (`sheltered`: closed in near a point);
-- a death or a broken rule (digging in a `told` protected zone) fails it at once.
+- a death or a broken rule (digging in a `told` protected zone or a `noDig` box) fails it at once.
 
 The driver (`scripts/scenarios/driver.ts`) builds it over RCON (by day, so nothing spawns into it
 meanwhile), logs the bot in brainless first to place it (teleport, clear, kit, health, food, then
@@ -127,6 +130,8 @@ stuck time (seconds spent within 1.5 blocks for 15 s or more while the goal was 
 | `bridge_gap` | a chasm 4 to 7 wide, 8 to 14 deep, across the whole cell, 16 dirt or cobblestone: bridge it |
 | `pillar_up` | the goal on a sheer stone block 3 to 6 high (3x3 to 7x7), blocks in hand: pillar up beside it |
 | `ladder` | the goal on a deepslate brick block 5 to 12 high (too hard to dig by hand), a ladder or vines up one face |
+| `gate_iron` | a roofed yard 9x9 to 15x15, walls 3 or 4 high (cobblestone, stone bricks, planks), an iron door with a lever beside it on each face on any side, home inside, the gate known (`base.gate`): go home, then out to a point 6 to 10 past the wall; in, out, door shut, levers off, no wall block dug |
+| `gate_wood` | the same yard with an oak door: in, out, door shut, no wall block dug |
 
 `powder_snow` was dropped: mineflayer's physics walks on powder snow, so the scenario passed
 whatever the planner did and proved nothing.

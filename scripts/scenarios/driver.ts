@@ -8,7 +8,7 @@ import { Agent, PRIORITY, defineVariant, type ServerConfig } from '../../src/cor
 import { assertTestServer, type ScenarioDriver, type ScenarioSession } from '../../src/core/scenarios/index.ts'
 import { standardSkills, setHome } from '../../src/skills/index.ts'
 import { TESTSERVER, platformOf } from './config.ts'
-import { G, SCENARIO_GAMERULES, boxHas, commandError, forceloadArgs, goalHolds, inBox, type GoalView, type McGoal, type McScenario, type McSetup, type P3 } from './mc.ts'
+import { G, SCENARIO_GAMERULES, boxHas, commandError, forceloadArgs, goalHolds, inBox, seqStage, type GoalView, type McGoal, type McScenario, type McSetup, type P3 } from './mc.ts'
 import { shelteredHere } from '../../src/skills/survival.ts'
 import type { Rcon } from './rcon.ts'
 import type { ScenarioBot } from './bot.ts'
@@ -115,6 +115,7 @@ export class McScenarioDriver implements ScenarioDriver<McSetup, McGoal> {
     for (const [k, v] of Object.entries(s.settings ?? {})) settings[k] = { ...(settings[k] as Record<string, unknown> | undefined), ...v }
     const agent = new Agent(bot.def, this.server, { username: B, dataDir: runDir, owners: [OWNER_NAME], canDig: bot.canDig, settings })
     if (s.bot.home) setHome(agent, { x: s.bot.home.x, y: s.bot.home.y, z: s.bot.home.z })
+    for (const [k, v] of Object.entries(s.storage ?? {})) agent.storage.set(k, v)
     agent.protectedAreas.clear()
     if (s.protectedZone?.mode === 'told') agent.protectedAreas.add({ x: s.origin.x, y: G, z: s.origin.z }, { confirmed: true })
     let violation: string | null = null
@@ -122,23 +123,36 @@ export class McScenarioDriver implements ScenarioDriver<McSetup, McGoal> {
     agent.adapter.on('death', () => { for (const f of deathFns) f() })
     agent.on('session', () => {
       const zone = s.protectedZone
-      if (zone?.mode !== 'told') return
-      agent.bot.on('diggingCompleted', (block: { position: P3, name: string }) => {
-        if (boxHas(zone.box, block.position)) violation = `dug ${block.name} at ${block.position.x} ${block.position.y} ${block.position.z} inside the protected zone`
-      })
+      if (zone?.mode === 'told') {
+        agent.bot.on('diggingCompleted', (block: { position: P3, name: string }) => {
+          if (boxHas(zone.box, block.position)) violation = `dug ${block.name} at ${block.position.x} ${block.position.y} ${block.position.z} inside the protected zone`
+        })
+      }
+      const keep = s.noDig ?? []
+      if (keep.length) {
+        agent.bot.on('diggingCompleted', (block: { position: P3, name: string }) => {
+          if (keep.some(b => boxHas(b, block.position))) violation = `dug ${block.name} at ${block.position.x} ${block.position.y} ${block.position.z}, a block it must keep (the wall)`
+        })
+      }
     })
     // mobs that spawned at the scenario's time while the bot was put in place are not the scenario's
     await this.cmd(`kill ${inBox(s.area, 'type=!player,type=!item')}`, false)
     await connect(agent)
     for (const c of s.afterSpawn) await this.cmd(c)
 
-    // the task, as an owner would give it; given again (up to 3 times) when it ends before the goal holds
+    // the task, as an owner would give it; given again (up to 3 times) when it ends before the goal holds.
+    // With `tasks` and a seq goal, the task of the stage the goal has got to (a new stage: 3 more tries)
     let issued = 0
     let stopped = false
+    const progress = new Map<McGoal, number>()
+    let taskStage = 0
+    const currentTask = () => s.tasks?.length ? s.tasks[Math.min(seqStage(spec.goal, progress), s.tasks.length - 1)] : s.task
     const giveTask = () => {
-      if (!s.task || stopped || issued >= 3) return
+      const stage = seqStage(spec.goal, progress)
+      if (stage !== taskStage) { taskStage = stage; issued = 0 }
+      const t = currentTask()
+      if (!t || stopped || issued >= 3) return
       issued++
-      const t = s.task
       void agent.act(t.action, t.params, { caller: { kind: 'player', name: OWNER_NAME }, priority: PRIORITY.player, player: OWNER_NAME })
         .then(r => {
           log(`  task ${t.action} #${issued}: ${r.ok ? 'ok' : 'failed'}: ${r.message.slice(0, 160)}`)
@@ -172,7 +186,14 @@ export class McScenarioDriver implements ScenarioDriver<McSetup, McGoal> {
             const m = /count:? (\d+)/i.exec(a)
             return m ? Number(m[1]) : /failed/i.test(a) ? 0 : 1
           },
-          sheltered: () => { try { return shelteredHere(agent.bot, true) } catch { return false } }
+          sheltered: () => { try { return shelteredHere(agent.bot, true) } catch { return false } },
+          block: p => {
+            try {
+              const b = agent.bot.blockAt(agent.bot.entity.position.clone().set(p.x, p.y, p.z))
+              return b ? { name: b.name, props: b.getProperties() as Record<string, unknown> } : null
+            } catch { return null }
+          },
+          progress
         }
     }
     return {
@@ -182,7 +203,14 @@ export class McScenarioDriver implements ScenarioDriver<McSetup, McGoal> {
         lastPos = me.position
         return { alive: (me.health ?? 20) > 0, health: me.health, pos: me.position }
       },
-      goal: async () => view().then(v => v ? goalHolds(spec.goal, v) : false),
+      goal: async () => view().then(async v => {
+        if (!v) return false
+        const before = seqStage(spec.goal, progress)
+        const held = await goalHolds(spec.goal, v)
+        // a stage done: the next stage's task is given now (the last one ended, or ends on its own)
+        if (!held && seqStage(spec.goal, progress) !== before && s.tasks?.length) setTimeout(giveTask, 500)
+        return held
+      }),
       endGoal: async () => view().then(v => v && spec.endGoal ? goalHolds(spec.endGoal, v) : false),
       violation: () => violation,
       onDeath: fn => { deathFns.push(fn) },

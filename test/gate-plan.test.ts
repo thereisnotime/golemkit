@@ -5,7 +5,8 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { Vec3 } from 'vec3'
 import { planGatePass, leverSpots, sideOf, type Gate } from '../src/skills/gatePlan.ts'
-import { passGate, readGate, rememberGate, knownGate, throughGateToward, type KnownGate } from '../src/skills/gate.ts'
+import { passGate, readGate, rememberGate, knownGate, throughGateToward, installGateWalk, setShellProvider, shellOf, type KnownGate } from '../src/skills/gate.ts'
+import { Scope, goto, goals } from '../src/core/index.ts'
 
 // a gate in a wall along x at z = 10: outside is z = 11, inside z = 9 (the yard z 2..9)
 const GATE: Gate = { door: { x: 5, y: 65, z: 10 }, outside: { x: 5, y: 65, z: 11 }, inside: { x: 5, y: 65, z: 9 } }
@@ -46,9 +47,15 @@ test('plan: wooden door by hand; iron door by the lever on its side, shut by the
   assert.equal(sideOf({ x: 5.5, z: 11.5 }, KG.box), 'outside')
 })
 
-/** A fake bot at a gate: the door opens by hand (wood) or while either lever is on (iron); walking forward moves it to the far side if the door is open. */
-function gateWorld (door: 'oak_door' | 'iron_door', o: { leverOut?: boolean, leverIn?: boolean, start?: 'inside' | 'outside' } = {}) {
-  const state = { open: false, on: new Map<string, boolean>(), uses: [] as string[] }
+/**
+ * A fake bot at a gate. The door opens by hand (wood) or while either lever is on (iron). Its shut
+ * panel is on the door cell's outer edge: from outside the doorway is closed, from inside the bot
+ * can stand in it. `reach` is how far the server lets a use go (from the eyes, roughly: the cell
+ * middle), `refuse` lists levers that never flip. Walking forward moves the bot to the cell it
+ * looked at when nothing is in the way.
+ */
+function gateWorld (door: 'oak_door' | 'iron_door', o: { leverOut?: boolean, leverIn?: boolean, start?: 'inside' | 'outside', reach?: number, refuse?: string[] } = {}) {
+  const state = { open: false, on: new Map<string, boolean>(), uses: [] as string[], refused: [] as string[] }
   const k = (p: { x: number, y: number, z: number }) => `${Math.floor(p.x)},${Math.floor(p.y)},${Math.floor(p.z)}`
   if (o.leverOut !== false) state.on.set(k(LEVER_OUT), false)
   if (o.leverIn !== false) state.on.set(k(LEVER_IN), false)
@@ -56,8 +63,9 @@ function gateWorld (door: 'oak_door' | 'iron_door', o: { leverOut?: boolean, lev
   const doorOpen = () => door === 'iron_door' ? powered() : state.open
   const start = o.start === 'inside' ? GATE.inside : GATE.outside
   const pos = new Vec3(start.x + 0.5, start.y, start.z + 0.5)
-  const controls: Record<string, boolean> = {}
   let dest: Vec3 | null = null
+  // z 11 outside, 10 the doorway, 9 and less inside: crossing between 10 and 11 needs the door open
+  const crossesPanel = (fromZ: number, toZ: number) => (fromZ >= 11) !== (toZ >= 11)
   const bot = {
     entity: { position: pos },
     blockAt (p: Vec3) {
@@ -68,6 +76,8 @@ function gateWorld (door: 'oak_door' | 'iron_door', o: { leverOut?: boolean, lev
     },
     async activateBlock (b: { name: string, position: Vec3 }) {
       const key = k(b.position)
+      const d = Math.hypot(pos.x - (b.position.x + 0.5), pos.z - (b.position.z + 0.5))
+      if (d > (o.reach ?? 4.5) || o.refuse?.includes(key)) { state.refused.push(`${b.name}@${key}`); return }
       state.uses.push(`${b.name}@${key}`)
       if (b.name === 'lever') state.on.set(key, !state.on.get(key))
       else if (b.name === 'oak_door') state.open = !state.open
@@ -75,11 +85,12 @@ function gateWorld (door: 'oak_door' | 'iron_door', o: { leverOut?: boolean, lev
     },
     async lookAt (p: Vec3) { dest = p },
     setControlState (c: string, v: boolean) {
-      controls[c] = v
-      // forward through an open door ends on the far side
-      if (c === 'forward' && v && dest && doorOpen()) { pos.x = Math.floor(dest.x) + 0.5; pos.z = Math.floor(dest.z) + 0.5 }
+      if (c !== 'forward' || !v || !dest) return
+      const to = { x: Math.floor(dest.x), z: Math.floor(dest.z) }
+      if (crossesPanel(Math.floor(pos.z), to.z) && !doorOpen()) return
+      pos.x = to.x + 0.5; pos.z = to.z + 0.5
     },
-    pathfinder: { setGoal () {} }
+    pathfinder: { setGoal () {}, stop () {}, async goto () {} }
   }
   return { bot, state, doorOpen, pos }
 }
@@ -145,4 +156,69 @@ test('go_home through the gate: only when home is on the other side of a gate it
   assert.ok(r?.ok, r?.why ?? "no gate")
   assert.equal(sideOf(w.pos, KG.box), 'inside')
   assert.equal(w.doorOpen(), false)
+})
+
+test("the lever behind won't flip from the far side: back into the doorway, flip it there, on in", async () => {
+  // the server takes uses within 2 blocks: from inside (z 9) the outside lever is 2.2 off
+  const w = gateWorld('iron_door', { reach: 2 })
+  const r = await passGate(ctxOf(w.bot), KG, 'inside')
+  assert.ok(r.ok, r.why)
+  assert.equal(w.doorOpen(), false)
+  assert.equal(sideOf(w.pos, KG.box), 'inside')
+  assert.deepEqual(w.state.refused, ['lever@6,66,11'])
+  assert.deepEqual(w.state.uses, ['lever@6,66,11', 'lever@6,66,11'])
+})
+
+test('going out, the door shuts between the doorway and outside: the outside lever opens it, then goes off', async () => {
+  const w = gateWorld('iron_door', { reach: 2, start: 'inside' })
+  const r = await passGate(ctxOf(w.bot), KG, 'outside')
+  assert.ok(r.ok, r.why)
+  assert.equal(Math.floor(w.pos.z), 11, 'outside, not in the doorway')
+  assert.equal(w.doorOpen(), false)
+  // inside lever on, (refused from outside), off from the doorway, outside lever on, out, off
+  assert.deepEqual(w.state.uses, ['lever@6,66,9', 'lever@6,66,9', 'lever@6,66,11', 'lever@6,66,11'])
+})
+
+test('a lever that never flips back: left open with a note, never left in the doorway; the next pass shuts it', async () => {
+  const w = gateWorld('iron_door', { refuse: [] })
+  // the outside lever flips on but then refuses every use
+  let n = 0
+  const act = w.bot.activateBlock.bind(w.bot)
+  w.bot.activateBlock = async (b: { name: string, position: Vec3 }) => { if (b.position.z === 11 && n++ > 0) { w.state.refused.push('stuck'); return } return act(b) }
+  const r = await passGate(ctxOf(w.bot), KG, 'inside')
+  assert.ok(r.ok, r.why)
+  assert.match(r.why, /left open/)
+  assert.equal(sideOf(w.pos, KG.box), 'inside')
+  assert.notEqual(Math.floor(w.pos.z), 10)
+  assert.equal(w.doorOpen(), true)
+  // next time out: the door stands open, the lever on the outside is next to it then
+  w.bot.activateBlock = act
+  const out = await passGate(ctxOf(w.bot), KG, 'outside')
+  assert.ok(out.ok, out.why)
+  assert.equal(w.doorOpen(), false)
+})
+
+test('every goto to the other side of the walls goes through the gate first (the path prelude)', async () => {
+  const store = new Map<string, unknown>([['base.gate', KG]])
+  const agent = { storage: { get: (key: string) => store.get(key), set () {}, delete () {} }, log: { info () {} } }
+  const w = gateWorld('iron_door', { start: 'inside' })
+  const scope = new Scope('test')
+  installGateWalk(agent as never, w.bot as never, scope)
+  await goto(w.bot as never, new goals.GoalNear(5, 65, 20, 1), new AbortController().signal)
+  assert.equal(Math.floor(w.pos.z), 11, 'out through the gate')
+  assert.equal(w.doorOpen(), false)
+  assert.deepEqual(w.state.uses, ['lever@6,66,9', 'lever@6,66,9'])
+  // a walk on the same side doesn't touch the gate
+  await goto(w.bot as never, new goals.GoalNear(20, 65, 20, 1), new AbortController().signal)
+  assert.equal(w.state.uses.length, 2)
+  scope.dispose()
+})
+
+test('the shell: wall, lip, gate and levers are no-break and no-place for the local planner', () => {
+  const agent = {}
+  const off = setShellProvider(agent, () => ({ block: new Set(['5,65,10', '5,66,10', '6,66,10']), place: new Set(['5,65,11']) }))
+  const sh = shellOf(agent, 1)
+  assert.ok(sh.block.has('6,66,10') && sh.place.has('5,65,11'))
+  off()
+  assert.equal(shellOf(agent, 2).block.size, 0)
 })

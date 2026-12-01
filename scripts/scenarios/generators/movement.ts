@@ -322,5 +322,88 @@ const cliffWater: Generator = {
   }
 }
 
-export const MOVEMENT: Generator[] = [treeTop, shaft, iceIsland, pitWaterLid, protectedZone, ledgeDrop, cliffWater, gapJump, bridgeGap, pillarUp, ladderUp]
+/**
+ * A small walled yard with a gate, as a base it knows (`base.gate`, what base projects remember):
+ * walls 3 or 4 high all round (cobblestone, stone bricks or planks: blocks that carry a lever's
+ * power), the gate somewhere on one side, home inside. Iron: an iron door with a lever on the wall
+ * face beside it inside and outside; wood: an oak door. The bot starts outside, goes home (in
+ * through the gate) and then to a point outside (out through it). Passes when it got in, got out
+ * and the door is shut afterwards (the levers off), with no wall block dug on the way.
+ */
+function walledYard (iron: boolean): Generator['make'] {
+  return (rng, c, seed) => {
+    const r = rng.int(4, 7)
+    const h = rng.int(3, 4)
+    const wall = rng.pick(['cobblestone', 'stone_bricks', 'oak_planks', 'spruce_planks'])
+    const area = around(c, 30)
+    const build = [...resetGround(area)]
+    const ring: Box[] = [
+      { x1: c.x - r - 1, y1: G + 1, z1: c.z - r - 1, x2: c.x + r + 1, y2: G + h, z2: c.z - r - 1 },
+      { x1: c.x - r - 1, y1: G + 1, z1: c.z + r + 1, x2: c.x + r + 1, y2: G + h, z2: c.z + r + 1 },
+      { x1: c.x - r - 1, y1: G + 1, z1: c.z - r - 1, x2: c.x - r - 1, y2: G + h, z2: c.z + r + 1 },
+      { x1: c.x + r + 1, y1: G + 1, z1: c.z - r - 1, x2: c.x + r + 1, y2: G + h, z2: c.z + r + 1 }
+    ]
+    for (const b of ring) build.push(...fill(b, wall))
+    // a roof of the same over the yard: no way over the top either
+    build.push(...fill({ x1: c.x - r - 1, y1: G + h + 1, z1: c.z - r - 1, x2: c.x + r + 1, y2: G + h + 1, z2: c.z + r + 1 }, wall))
+    for (let x = c.x - r; x <= c.x + r; x += 4) for (let z = c.z - r; z <= c.z + r; z += 4) build.push(setblock({ x, y: G + h, z }, 'lantern[hanging=true]'))
+    // the gate: a side (n, s, w, e), somewhere along it (not at a corner, room for the lever)
+    const side = rng.int(0, 3)
+    const along = rng.int(-r + 2, r - 2)
+    const inward = [{ x: 0, z: 1 }, { x: 0, z: -1 }, { x: 1, z: 0 }, { x: -1, z: 0 }][side]!
+    const door = [{ x: c.x + along, z: c.z - r - 1 }, { x: c.x + along, z: c.z + r + 1 }, { x: c.x - r - 1, z: c.z + along }, { x: c.x + r + 1, z: c.z + along }][side]!
+    // a door faces the way you look placing it from outside: inward
+    const facing = inward.z === 1 ? 'south' : inward.z === -1 ? 'north' : inward.x === 1 ? 'east' : 'west'
+    const outFacing = inward.z === 1 ? 'north' : inward.z === -1 ? 'south' : inward.x === 1 ? 'west' : 'east'
+    const kind = iron ? 'iron_door' : 'oak_door'
+    build.push(setblock({ x: door.x, y: G + 1, z: door.z }, `${kind}[facing=${facing},half=lower,hinge=left,open=false]`))
+    build.push(setblock({ x: door.x, y: G + 2, z: door.z }, `${kind}[facing=${facing},half=upper,hinge=left,open=false]`))
+    const levers: P3[] = []
+    if (iron) {
+      // on the wall block beside the door (along the wall), head height, both faces
+      const host = { x: door.x + Math.abs(inward.z), y: G + 2, z: door.z + Math.abs(inward.x) }
+      const lin = { x: host.x + inward.x, y: host.y, z: host.z + inward.z }
+      const lout = { x: host.x - inward.x, y: host.y, z: host.z - inward.z }
+      build.push(setblock(lin, `lever[face=wall,facing=${facing},powered=false]`), setblock(lout, `lever[face=wall,facing=${outFacing},powered=false]`))
+      levers.push(lin, lout)
+    }
+    const inside = { x: door.x + inward.x, y: G + 1, z: door.z + inward.z }
+    const outside = { x: door.x - inward.x, y: G + 1, z: door.z - inward.z }
+    const gate = { door: { x: door.x, y: G + 1, z: door.z }, inside, outside, box: { x0: c.x - r, z0: c.z - r, x1: c.x + r, z1: c.z + r } }
+    // home somewhere in the yard, the start and the goal outside on any side
+    const home = { x: c.x + rng.int(-r + 1, r - 1), y: G + 1, z: c.z + rng.int(-r + 1, r - 1) }
+    const start = ground(offset(rng, c, r + rng.int(5, 9)))
+    const goal = ground(offset(rng, c, r + rng.int(6, 10)))
+    const shut: McGoal[] = [{ type: 'block', pos: gate.door, name: kind, props: { open: false } }, ...levers.map(p => ({ type: 'block' as const, pos: p, name: '^lever$', props: { powered: false } }))]
+    return {
+      title: `${2 * r + 1}x${2 * r + 1} yard walled ${h} high in ${wall}, ${iron ? 'iron gate with levers' : 'wooden gate'} on the ${['north', 'south', 'west', 'east'][side]} side: in, then out`,
+      timeLimitS: 240,
+      pass: 'reach',
+      setup: {
+        origin: c, area, build, bot: { pos: start, inventory: [], home }, time: 6000, afterSpawn: [],
+        tasks: [{ action: 'go_home', params: { range: 1 } }, goto(goal)],
+        storage: { 'base.gate': gate },
+        noDig: [...ring, { x1: c.x - r - 1, y1: G + h + 1, z1: c.z - r - 1, x2: c.x + r + 1, y2: G + h + 1, z2: c.z + r + 1 }],
+        tag: tag(seed)
+      },
+      goal: { type: 'seq', of: [{ type: 'reach', pos: home, radius: 1.5, maxDy: 1 }, { type: 'all', of: [reach(goal), ...shut] }] }
+    }
+  }
+}
+
+const gateIron: Generator = {
+  kind: 'gate_iron',
+  category: 'movement',
+  description: 'outside a small roofed yard (9x9 to 15x15, walls 3 or 4 high in cobblestone, stone bricks or planks) with an iron door and a lever beside it on each face, home inside: go home through the gate, then to a point outside; pass when in, out, the door shut and the levers off, no wall block dug',
+  make: walledYard(true)
+}
+
+const gateWood: Generator = {
+  kind: 'gate_wood',
+  category: 'movement',
+  description: 'the same yard with an oak door as its gate: go home through it, then out to a point outside; pass when in, out and the door shut, no wall block dug',
+  make: walledYard(false)
+}
+
+export const MOVEMENT: Generator[] = [treeTop, shaft, iceIsland, pitWaterLid, protectedZone, ledgeDrop, cliffWater, gapJump, bridgeGap, pillarUp, ladderUp, gateIron, gateWood]
 export type { Rng }

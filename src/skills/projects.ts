@@ -37,7 +37,7 @@ import { hatchCells } from './stairMinePlan.ts'
 import { mineCells } from './baseSafetyPlan.ts'
 import { plotFarmSettings } from './plotFarmPlan.ts'
 import { baseAnchored } from '../core/baseAnchored.ts'
-import { passGate, rememberGate, type KnownGate } from './gate.ts'
+import { passGate, rememberGate, knownGate, setShellProvider, shellOf, type KnownGate, type Shell } from './gate.ts'
 import { meetRequirements, inlineRunner } from './requirements.ts'
 // registers the generated fortress blueprint (`keep`) so the base can be one
 import './fortressDesign.ts'
@@ -800,21 +800,52 @@ const workOnBase = defineAction({
 /**
  * The base's own blocks (walls, floor, towers, the rows), which the pathfinder only digs through
  * when there is no other way: a bot leaving its outpost dug a wall block on every trip and rebuilt
- * it the next session. Not forbidden outright: mineflayer-pathfinder can't walk through a door, so
- * with the gate shut a closed base would lock the bot in or out (it stood outside for 7 minutes in
- * a live run); the survey puts back what it dug. Only once the base is settled (settings or
- * remembered when work started).
+ * it the next session. Its shell (the walls stage and an upgrade of it: wall, lip, gate, levers)
+ * is forbidden outright once the gate is known: every walk to the other side of the walls goes
+ * through the gate first (gate.ts), so nothing needs to tunnel. Without a known gate it only costs
+ * a lot (mineflayer-pathfinder can't use a door: a closed base would lock the bot in or out). Only
+ * once the base is settled (settings or remembered when work started).
  */
 export const BASE_BREAK_COST = 40
-function baseBlockKeys (agent: Agent): Set<string> {
-  const out = new Set<string>()
+function settledBase (agent: Agent): { cells: WorldCell[], bp: Blueprint } | null {
   const s = settingsOf(agent)
   const spots = spotsOf(agent)
   const at = s.base ? { origin: { x: Math.floor(s.base.x), y: Math.floor(s.base.y), z: Math.floor(s.base.z) }, facing: s.base.facing } : spots.anchor
-  if (!at) return out
+  if (!at) return null
   const bp = blueprintNamed(agent, s.template)
-  if (!bp) return out
-  for (const c of solidCells(placeCells(rotate(bp, at.facing ?? bp.facing), at.origin))) out.add(key(c))
+  if (!bp) return null
+  return { cells: placeCells(rotate(bp, at.facing ?? bp.facing), at.origin), bp }
+}
+
+/**
+ * The shell of the settled base, when its gate is known: the cells of the walls stage and of the
+ * stages that upgrade them (gate_upgrade), solid or not (the door's upper half, the levers), and
+ * the gate's steps (nothing placed there). Empty otherwise.
+ */
+export function baseShell (agent: Agent): Shell {
+  const g = knownGate(agent)
+  const b = g ? settledBase(agent) : null
+  if (!g || !b) return { block: new Set(), place: new Set() }
+  const stages = blueprintStages(b.bp)
+  const walls = stages.find(st => st.name === 'walls') ?? stages[0]!
+  const shellStages = stages.filter(st => st === walls || (st.strict && st.after.includes(walls.name)))
+  const block = new Set<string>()
+  for (const st of shellStages) for (const c of stageCells(b.cells, st, stages)) if (c.role !== 'air') block.add(key(c))
+  // the door's upper half (a passive cell of the door role is in already)
+  block.add(key({ x: g.door.x, y: g.door.y + 1, z: g.door.z }))
+  const place = new Set<string>()
+  for (const p of [g.inside, g.outside]) for (const dy of [0, 1]) place.add(key({ x: p.x, y: p.y + dy, z: p.z }))
+  return { block, place }
+}
+
+function baseBlockKeys (agent: Agent): Set<string> {
+  const out = new Set<string>()
+  const b = settledBase(agent)
+  if (!b) return out
+  const s = settingsOf(agent)
+  const spots = spotsOf(agent)
+  const at = s.base ? { origin: { x: Math.floor(s.base.x), y: Math.floor(s.base.y), z: Math.floor(s.base.z) } } : spots.anchor!
+  for (const c of solidCells(b.cells)) out.add(key(c))
   const lib = agentLibrary(agent).blueprints
   for (const [fit, name] of [[spots.storage, 'storage_row'], [spots.workshop, 'workshop_row']] as const) {
     const rb = fit ? lib.get(name) : undefined
@@ -831,14 +862,19 @@ function guardBase (agent: Agent, bot: Bot): () => void {
   const cost = (b: { position: Pos }) => {
     const now = Date.now()
     if (now - at > 30_000) { at = now; try { keys = baseBlockKeys(agent) } catch { keys = new Set() } }
-    return keys.has(key(b.position)) ? BASE_BREAK_COST : 0
+    const k = key(b.position)
+    if (shellOf(agent, now).block.has(k)) return Infinity
+    return keys.has(k) ? BASE_BREAK_COST : 0
   }
-  let attached: { exclusionAreasBreak: unknown[] } | null = null
+  // nothing placed in the shell or on the gate's steps (a scaffold block in front of the gate shuts it for good)
+  const placeCost = (b: { position: Pos }) => { const sh = shellOf(agent); const k = key(b.position); return sh.block.has(k) || sh.place.has(k) ? Infinity : 0 }
+  let attached: { exclusionAreasBreak: unknown[], exclusionAreasPlace: unknown[] } | null = null
   const attach = () => {
-    const m = bot.pathfinder?.movements as unknown as { exclusionAreasBreak?: unknown[] } | undefined
-    if (!m?.exclusionAreasBreak || m === attached) return
+    const m = bot.pathfinder?.movements as unknown as { exclusionAreasBreak?: unknown[], exclusionAreasPlace?: unknown[] } | undefined
+    if (!m?.exclusionAreasBreak || !m.exclusionAreasPlace || m === attached) return
     m.exclusionAreasBreak.push(cost)
-    attached = m as { exclusionAreasBreak: unknown[] }
+    m.exclusionAreasPlace.push(placeCost)
+    attached = m as { exclusionAreasBreak: unknown[], exclusionAreasPlace: unknown[] }
   }
   attach()
   const scope = new Scope('guard-base')
@@ -846,7 +882,10 @@ function guardBase (agent: Agent, bot: Bot): () => void {
   scope.interval(attach, 10_000)
   return () => {
     scope.dispose()
-    if (attached) attached.exclusionAreasBreak = attached.exclusionAreasBreak.filter(f => f !== cost)
+    if (attached) {
+      attached.exclusionAreasBreak = attached.exclusionAreasBreak.filter(f => f !== cost)
+      attached.exclusionAreasPlace = attached.exclusionAreasPlace.filter(f => f !== placeCost)
+    }
   }
 }
 
@@ -899,7 +938,11 @@ export const baseProjects = () => defineSkill({
   capabilities: ['move', 'place'],
   description: 'Long-term base projects: improving and extending the fortress by itself.',
   actions: [projectsAction, projectAction, planBaseAction, workOnBase, checkBaseAction, secureBaseAction],
-  setup (agent, bot) { return guardBase(agent, bot as Bot) },
+  setup (agent, bot, scope) {
+    // the shell kept whole (gate.ts; navigation installs the walk through the gate)
+    scope.add(setShellProvider(agent, () => baseShell(agent)))
+    return guardBase(agent, bot as Bot)
+  },
   status: projectStatus,
   observe (agent) {
     const st = loadState(agent)

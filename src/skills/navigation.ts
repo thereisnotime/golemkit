@@ -10,7 +10,7 @@ import { sprintAway } from './escape.ts'
 import { isRangedMob } from './weapons.ts'
 import { gotoWithin as walkWithin, GotoTimeoutError } from './world.ts'
 import { prepareTripAction } from './trip.ts'
-import { throughGateToward } from './gate.ts'
+import { installGateWalk } from './gate.ts'
 import { assertNotSheltered, ShelteredError } from './survival.ts'
 import { surfaceAt } from './food.ts'
 
@@ -323,10 +323,7 @@ const goHome = defineAction({
           throw e
         }
       }
-      // home inside walls with a gate it knows (base projects remember it): in through the gate, so
-      // the pathfinder, which can't use a door, doesn't dig through the wall (an iron gate: its lever)
-      const gate = await throughGateToward(ctx, home)
-      if (gate && !gate.ok) ctx.log?.debug?.('go_home: gate', { why: gate.why })
+      // home inside walls with a gate it knows: goto's path prelude walks in through the gate first (gate.ts)
       arrived = await gotoWithin(bot, new goals.GoalNear(home.x, home.y, home.z, range), signal, 60000)
     } catch (e) {
       checkAborted(signal)
@@ -426,6 +423,8 @@ export const navigation = () => defineSkill({
   capabilities: ['move'],
   description: 'Home, wandering and named places.',
   actions: [wander, setHomeAction, goHome, rememberPlace, forgetPlace, places, gotoPlace, flee, prepareTripAction],
+  // every walk across the base's walls goes through its gate (gate.ts)
+  setup: (agent, bot, scope) => { installGateWalk(agent, bot as Bot, scope) },
   observe: (agent, bot) => {
     const home = getHome(agent)
     return {

@@ -100,9 +100,18 @@ stood locked out for seven minutes. For work inside (the floor, the rows,
 lighting) the session walks in through the gate itself (`src/skills/gate.ts`, decisions in
 `gatePlan.ts`): to the spot in front of it, opens the door (an iron door: flips the lever on the
 wall beside it), steps through and shuts it (the same lever off again, from the other side). The
-survey remembers the gate (`base.gate`), and `go_home` walks through it the same way when home is
-inside the walls and the bot isn't. Leaving, a closed base still costs a block when there is no
-other way out; the next survey puts it back. The chore is sticky, so picking up a few drops doesn't cut a session short.
+survey remembers the gate (`base.gate`), and from then on every walk to a point on the other side
+of the walls (go_home, goto, any action's path) goes through the gate first, in or out: a prelude
+to `goto` (`setPathPrelude` in the adapter's helpers, installed by navigation). With the gate known
+the base's shell (the cells of the walls stage and of the stages that upgrade it: wall, lip, gate,
+levers) is no-break and no-place for the pathfinder and for the local planner, and nothing is
+placed on the gate's steps, so the bot never tunnels through its own wall; the rest of the base
+(floor, rows) still only costs a lot to dig. Without a known gate the walls cost a lot too, as before.
+An iron gate's lever behind it that won't flip from the far side (the server refuses the use, or
+it is out of reach) is flipped from the doorway instead; when the door then shuts between the
+doorway and where it was going, the lever on that side opens it for the step out and goes off from
+next to it. If nothing works the gate is left open with a note (the next pass turns the lever off
+from its own side), and the bot never stays in the doorway. The chore is sticky, so picking up a few drops doesn't cut a session short.
 
 Progress is the world itself plus `projects.state` in agent storage, so a session cut short by a
 reflex, a death, a disconnect or a restart picks up where it was. A project that got nothing done

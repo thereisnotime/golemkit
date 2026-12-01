@@ -7,9 +7,9 @@ import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Vec3 } from 'vec3'
-import { Agent, defineVariant } from '../src/core/index.ts'
+import { Agent, defineVariant, Scope } from '../src/core/index.ts'
 import { standardSkills, extendedSkills } from '../src/skills/index.ts'
-import { planBase, gateOf } from '../src/skills/projects.ts'
+import { planBase, gateOf, baseShell, baseProjects } from '../src/skills/projects.ts'
 import { settleSite, siteCells, footprintColumns, groundOffsets, decideGate } from '../src/skills/fortress.ts'
 import { knownGate } from '../src/skills/gate.ts'
 import { ownBlocks } from '../src/skills/construction.ts'
@@ -104,7 +104,7 @@ test('iron gate on Hard: decided from the difficulty, the wooden stand-in left f
     // the walls stage put the wooden door in: its own block, so gate_upgrade may swap it
     const own = ownBlocks(agent); own.add(door); own.save()
     // the walls stand, a wooden door in the gate
-    const walls = new Set(siteCells(agent, decided).filter(c => ['foundation', 'wall', 'lip'].includes(c.role)).map(c => `${c.x},${c.y},${c.z}`))
+    const walls = new Set(siteCells(agent, decided).filter(c => ['foundation', 'wall', 'lever_wall', 'lip'].includes(c.role)).map(c => `${c.x},${c.y},${c.z}`))
     const base = bot.blockAt
     bot.blockAt = (p: Vec3) => {
       const key = `${Math.floor(p.x)},${Math.floor(p.y)},${Math.floor(p.z)}`
@@ -129,4 +129,45 @@ test('iron gate on Hard: decided from the difficulty, the wooden stand-in left f
     assert.equal(sideOf(g.inside, g.box), 'inside')
     assert.equal(sideOf(g.outside, g.box), 'outside')
   }
+})
+
+test('the shell: once the gate is known, the pathfinder may not break or place in the wall, lip, gate or levers', () => {
+  const { agent, bot, st } = keepAgent('south')
+  const iron = { ...st, gate: 'iron' as const }
+  agent.storage.set(FORTRESS_KEY, iron)
+  settleSite(agent, bot as never, iron, 'owner1')
+  const cells = siteCells(agent, iron)
+  const door = cells.find(c => c.role === 'door' && !c.passive)!
+  const levers = cells.filter(c => c.role === 'lever')
+  const wall = cells.find(c => c.role === 'wall')!
+  const lip = cells.find(c => c.role === 'lip')!
+  const floor = cells.find(c => c.role === 'floor')!
+  const movements = { exclusionAreasBreak: [] as ((b: { position: unknown }) => number)[], exclusionAreasPlace: [] as ((b: { position: unknown }) => number)[] }
+  ;(bot as { pathfinder?: unknown }).pathfinder = { movements, setGoal () {} }
+  const scope = new Scope('test')
+  const off = baseProjects().setup!(agent, bot as never, scope) as () => void
+  const brk = (p: { x: number, y: number, z: number }) => movements.exclusionAreasBreak.reduce((n, f) => n + f({ position: p }), 0)
+  const plc = (p: { x: number, y: number, z: number }) => movements.exclusionAreasPlace.reduce((n, f) => n + f({ position: p }), 0)
+  // no gate known yet: the walls only cost a lot, as before
+  assert.equal(knownGate(agent), null)
+  assert.equal(brk(wall), 40)
+  // the survey remembers the gate: from then on the shell is forbidden
+  const p = planBase(agent, bot as never)
+  if (typeof p === 'string') throw new Error(p)
+  assert.ok(knownGate(agent))
+  const sh = baseShell(agent)
+  for (const c of [door, wall, lip, ...levers]) assert.ok(sh.block.has(`${c.x},${c.y},${c.z}`), `${c.role} at ${c.x} ${c.y} ${c.z}`)
+  assert.ok(!sh.block.has(`${floor.x},${floor.y},${floor.z}`))
+  const g = knownGate(agent)!
+  assert.ok(sh.place.has(`${g.outside.x},${g.outside.y},${g.outside.z}`))
+  // the pathfinder's own cache of the shell is 30 s: a fresh setup reads it now
+  off(); scope.dispose()
+  movements.exclusionAreasBreak.length = 0; movements.exclusionAreasPlace.length = 0
+  const scope2 = new Scope('test2')
+  const off2 = baseProjects().setup!(agent, bot as never, scope2) as () => void
+  assert.equal(brk(wall), Infinity)
+  assert.equal(brk(levers[0]!), Infinity)
+  assert.equal(plc(g.outside), Infinity)
+  assert.equal(brk(floor), 40, 'the yard floor still only costs')
+  off2(); scope2.dispose()
 })

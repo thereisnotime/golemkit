@@ -132,6 +132,26 @@ export const FORTRESS_TEMPLATE = 'keep'
 // ------------------------------------------------------------------ blocks
 
 const STONE = 'cobblestone|mossy_cobblestone|cobbled_deepslate|stone|stone_bricks|mossy_stone_bricks|cracked_stone_bricks|andesite|polished_andesite|diorite|polished_diorite|granite|polished_granite|deepslate_bricks|deepslate_tiles|polished_deepslate|tuff|tuff_bricks|blackstone|polished_blackstone|polished_blackstone_bricks|smooth_stone|bricks'
+/** Wood planks (the lever's wall may be planks where the walls are). */
+const PLANKS = 'oak_planks|spruce_planks|birch_planks|jungle_planks|acacia_planks|dark_oak_planks|mangrove_planks|cherry_planks|pale_oak_planks|bamboo_planks|crimson_planks|warped_planks'
+
+/**
+ * Carries redstone power to the door: a full, opaque block (the stone family, bricks, planks).
+ * Not glass, leaves, slabs, stairs, walls, ice, glowstone or the other see-through or partial
+ * blocks a lever on them wouldn't power the door through. Pure.
+ */
+export function conductive (name: string): boolean {
+  if (/glass|leaves|slab|stairs|_wall$|fence|pane|carpet|ice$|^snow|glowstone|sea_lantern|redstone_block|observer|piston|tnt|slime|honey|scaffolding|farmland|dirt_path|soul_sand|mud$|chest|barrel|shulker|hopper|door|lantern|torch|lever|button|plate|sign|banner|_bed$|spawner|beacon/.test(name)) return false
+  return new RegExp(`^(${STONE}|${PLANKS})$`).test(name)
+}
+
+/** Every item a role takes (its default, the alternatives of its accept pattern, its fallbacks) carries power. Pure. */
+export function roleConductive (r: Pick<Role, 'default' | 'accept' | 'fallback'>): boolean {
+  const alts = (r.accept ?? `^${r.default}$`).replace(/^\^\(?/, '').replace(/\)?\$$/, '').split('|')
+  const fbs = (r.fallback ?? []).map(f => typeof f === 'string' ? f : f.item)
+  return [r.default, ...alts, ...fbs].every(conductive)
+}
+
 const GROUND = 'grass_block|dirt|coarse_dirt|rooted_dirt|podzol|mycelium|moss_block|mud|farmland|dirt_path|sand|red_sand|gravel|clay|snow_block|stone|deepslate|andesite|diorite|granite|tuff|calcite|cobblestone|cobbled_deepslate'
 
 /** The roles of the generated blueprint. */
@@ -144,7 +164,13 @@ export function fortressRoles (s: Pick<FortressSettings, 'planks' | 'light'>, ga
     lip: role({ default: 'cobblestone', accept: `^(${STONE})$`, ...planks }),
     // any door closes the wall (a wooden one stands in for iron until it has one: gate_upgrade swaps it)
     door: role({ default: 'oak_door', accept: '_door$', kind: 'door', wood: true }),
-    ...(gate === 'iron' ? { lever: role({ default: 'lever', accept: '^lever$', kind: 'attachment' }) } : {}),
+    ...(gate === 'iron'
+      ? {
+          lever: role({ default: 'lever', accept: '^lever$', kind: 'attachment' }),
+          // the two wall blocks the levers hang on carry the power to the door: conductive blocks only
+          lever_wall: role({ default: 'cobblestone', accept: `^(${STONE}|${PLANKS})$` })
+        }
+      : {}),
     floor: role({ default: 'dirt', accept: `^(${GROUND})$` }),
     fill: role({ default: 'dirt', accept: `^(${GROUND}|${STONE})$` }),
     light: role({ default: s.light, accept: s.light === 'lantern' ? '^lantern$|^(wall_)?torch$' : '^(wall_)?torch$|^lantern$', kind: 'attachment' }),
@@ -161,7 +187,7 @@ export function fortressRoles (s: Pick<FortressSettings, 'planks' | 'light'>, ga
 }
 
 /** Blocks light doesn't pass (full blocks). Doors, fences, beds, chests and lights let it through. */
-const OPAQUE = new Set(['foundation', 'wall', 'lip', 'floor', 'fill', 'house', 'roof', 'table', 'furnace'])
+const OPAQUE = new Set(['foundation', 'wall', 'lever_wall', 'lip', 'floor', 'fill', 'house', 'roof', 'table', 'furnace'])
 /**
  * What the wall ring may be made of: full blocks and the shut gate. Not a fence or a fence gate
  * (spiders climb them, and nothing that isn't a full block carries the lip), not a chest or a bed.
@@ -314,6 +340,7 @@ export function generateFortress (settings: Partial<FortressSettings> = {}, grou
     const ly = Math.min(2, top - 1)
     const lg = ground(lx, gate.outside.z)
     for (let y = 1; y <= lg; y++) if (y < top && y !== ly) put(lx, y, gate.outside.z, { role: 'air' })
+    put(lx, ly, gate.at.z, { role: 'lever_wall', glyph: '#' })
     put(lx, ly, gate.outside.z, { role: 'lever', state: { face: 'wall', facing: 'south' }, glyph: 'v' })
     put(lx, ly, gate.inside.z, { role: 'lever', state: { face: 'wall', facing: 'north' }, glyph: 'v' })
     gate.levers = [{ x: lx, y: ly, z: gate.inside.z }, { x: lx, y: ly, z: gate.outside.z }]
@@ -572,6 +599,7 @@ export function gateProblems (m: FortressModel, difficulty?: Difficulty | null):
   for (const [key, c] of m.cells) if (near(key) && /plate|button/.test(c.role)) out.push(`${c.role} by the gate at ${key.replace(/,/g, ' ')}: mobs or arrows would open it`)
   if (m.gate.kind !== 'iron') return out
   const levers = [...m.cells.entries()].filter(([, c]) => c.role === 'lever')
+  const roles = fortressRoles(m.settings, m.gate.kind)
   let inside = 0; let outside = 0
   for (const [key, c] of levers) {
     const [x, y, z] = key.split(',').map(Number) as [number, number, number]
@@ -581,6 +609,8 @@ export function gateProblems (m: FortressModel, difficulty?: Difficulty | null):
     const sx = x + back[0]!; const sz = z + back[1]!
     const sup = m.cells.get(k3(sx, y, sz))
     if (!sup || !OPAQUE.has(sup.role)) { out.push(`lever at ${x} ${y} ${z} hangs on nothing solid`); continue }
+    const host = roles[sup.role]
+    if (!host || !roleConductive(host)) { out.push(`lever at ${x} ${y} ${z} hangs on ${sup.role}, which may be a block that doesn't carry power to the door`); continue }
     if (Math.abs(sx - m.gate.at.x) + Math.abs(sz - m.gate.at.z) !== 1 || y < 1 || y > 2) { out.push(`lever at ${x} ${y} ${z} doesn't hang next to the door`); continue }
     if (ringOf(m, x, z) === 0) outside++
     else if (ringOf(m, x, z) >= 2) inside++
@@ -629,7 +659,7 @@ export function fortressBlueprint (m: FortressModel): Blueprint {
       floorLayer: -m.minY,
       plotGlyphs: ['p', 'w'],
       stages: [
-        { name: 'walls', title: 'walls, lip and gate', roles: ['foundation', 'wall', 'lip', 'door'] },
+        { name: 'walls', title: 'walls, lip and gate', roles: ['foundation', 'wall', 'lever_wall', 'lip', 'door'] },
         // an iron gate: the wooden stand-in swapped for the iron door, the levers either side; its
         // items come through the requirements planner (iron is mined and smelted, not gathered)
         ...(m.gate.kind === 'iron' ? [{ name: 'gate_upgrade', title: 'iron door and levers at the gate', roles: ['door', 'lever'], strict: { door: 'iron_door' }, obtain: true, after: ['walls'] }] : []),
@@ -651,9 +681,9 @@ export function fortressBill (m: FortressModel): Record<string, number> {
   return out
 }
 
-/** Stone it takes (foundation, wall, lip, roof), the most it has to gather. Pure. */
+/** Stone it takes (foundation, wall and the levers' wall, lip, roof), the most it has to gather. Pure. */
 export function stoneNeeded (bill: Record<string, number>): number {
-  return (bill.foundation ?? 0) + (bill.wall ?? 0) + (bill.lip ?? 0) + (bill.roof ?? 0)
+  return (bill.foundation ?? 0) + (bill.wall ?? 0) + (bill.lever_wall ?? 0) + (bill.lip ?? 0) + (bill.roof ?? 0)
 }
 
 // ------------------------------------------------------------------ the site

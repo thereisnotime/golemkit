@@ -6,7 +6,7 @@ import { TOGGLES, getPath } from '../src/core/toggles.ts'
 import {
   generateFortress, validateFortress, fortressBlueprint, fortressBill, stoneNeeded, fortressSettings, FORTRESS_DEFAULTS, FORTRESS_TEMPLATE,
   spawnCells, lightMap, floorLevel, flatness, fortressSiteVerdict, scoutTargets, fortressStep, applyFortressLook, fortressNews, footprint,
-  gateKind, difficultyOf, gateBill, gateProblems,
+  gateKind, difficultyOf, gateBill, gateProblems, conductive, roleConductive, fortressRoles,
   type FortressModel, type FortressState, type FortressSite
 } from '../src/skills/fortressPlan.ts'
 import { rotate, placeCells } from '../src/skills/blueprint.ts'
@@ -130,8 +130,9 @@ test('blueprint: base projects read its stages, interior, gate and farm plot', (
 
 test('materials: stone for the walls, the lip and the roof', () => {
   const bill = fortressBill(generateFortress())
-  // 88 wall columns x 4 high minus the door's two cells, and 96 lip cells
-  assert.equal(bill.wall, 88 * 4 - 2)
+  // 88 wall columns x 4 high minus the door's two cells and the block the levers hang on, and 96 lip cells
+  assert.equal(bill.wall, 88 * 4 - 3)
+  assert.equal(bill.lever_wall, 1)
   assert.equal(bill.lip, 96)
   assert.equal(bill.door, 1)
   // the iron gate: the door and two levers, from 6 ingots, 2 sticks and 2 cobblestone
@@ -249,7 +250,7 @@ test('gate: an iron door with a lever on the wall each side, the lip over it, pr
   assert.equal(at(m, 12, 1, 23)?.role, 'door')
   assert.deepEqual(at(m, 13, 2, 22), { role: 'lever', state: { face: 'wall', facing: 'north' }, glyph: 'v' })
   assert.deepEqual(at(m, 13, 2, 24), { role: 'lever', state: { face: 'wall', facing: 'south' }, glyph: 'v' })
-  assert.equal(at(m, 13, 2, 23)?.role, 'wall')
+  assert.equal(at(m, 13, 2, 23)?.role, 'lever_wall')
   assert.deepEqual(m.gate.levers, [{ x: 13, y: 2, z: 22 }, { x: 13, y: 2, z: 24 }])
   // the lip runs on over the gate and the outside lever
   for (const x of [11, 12, 13, 14]) assert.equal(at(m, x, 4, 24)?.role, 'lip')
@@ -260,6 +261,22 @@ test('gate: an iron door with a lever on the wall each side, the lip over it, pr
   const hill = generateFortress({}, (x, z) => z === 24 && x === 13 ? 3 : 0, 'iron')
   assert.deepEqual(validateFortress(hill, { difficulty: 'hard' }).problems, [])
   assert.equal(at(hill, 13, 3, 24)?.role, 'air')
+})
+
+test('lever power: the levers hang on conductive full blocks only', () => {
+  for (const n of ['cobblestone', 'stone', 'stone_bricks', 'cobbled_deepslate', 'bricks', 'oak_planks', 'spruce_planks', 'tuff']) assert.ok(conductive(n), n)
+  for (const n of ['glass', 'white_stained_glass', 'oak_leaves', 'stone_slab', 'cobblestone_stairs', 'cobblestone_wall', 'ice', 'packed_ice', 'glowstone', 'sea_lantern', 'oak_fence', 'dirt', 'redstone_block']) assert.ok(!conductive(n), n)
+  const roles = fortressRoles({ planks: true, light: 'torch' }, 'iron')
+  assert.ok(roleConductive(roles.lever_wall!))
+  assert.ok(!roleConductive({ default: 'cobblestone', accept: '^(cobblestone|glass)$' }))
+  assert.ok(!roleConductive({ default: 'cobblestone', accept: '^cobblestone$', fallback: ['oak_leaves'] }))
+  // a lever on a block that isn't the conductive host fails the proof
+  const m = generateFortress({}, () => 0, 'iron')
+  m.cells.set('13,2,23', { role: 'house' })
+  assert.match(gateProblems(m).join(';'), /doesn't carry power/)
+  // the host is part of the walls stage
+  const stages = blueprintStages(fortressBlueprint(generateFortress({}, () => 0, 'iron')))
+  assert.ok(stages[0]!.roles.includes('lever_wall'))
 })
 
 test('gate validator: a lever missing or on nothing, a pressure plate outside, another opening', () => {

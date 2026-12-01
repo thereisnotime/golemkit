@@ -9,7 +9,7 @@ import {
 } from '../src/core/scenarios/index.ts'
 import { scenarioVerdict, gateCategory, AUTONOMY_DEFAULTS, buildBrief, STANDING_RULES, type Problem } from '../src/core/autonomy/index.ts'
 import { GENERATORS } from '../scripts/scenarios/generators/index.ts'
-import { planScenarios, scenarioById, fill, goalHolds, boxHas, commandError, cellOrigin, type GoalView, type McScenario } from '../scripts/scenarios/mc.ts'
+import { planScenarios, scenarioById, fill, goalHolds, boxHas, commandError, cellOrigin, seqStage, type GoalView, type McScenario, type McGoal } from '../scripts/scenarios/mc.ts'
 import { encodePacket, decodePackets } from '../scripts/scenarios/rcon.ts'
 
 // ------------------------------------------------------------------ rng
@@ -286,4 +286,52 @@ test('autonomy brief: classify, fix in the category planner, extend a generator,
   assert.match(brief, /commit message body says the category/)
   assert.match(brief, /refuses the commit when the pass rate drops/)
   assert.match(brief, /only exception is scenario setup/)
+})
+
+test('goals: seq holds once each stage held in turn; block checks a block and its properties', async () => {
+  const progress = new Map<McGoal, number>()
+  let at = { x: 0.5, y: 1, z: 0.5 }
+  let door = { name: 'iron_door', props: { open: true } as Record<string, unknown> }
+  const v = (): GoalView => ({ pos: at, items: [], food: 20, bedNear: () => false, tagCount: async () => 0, block: () => door, progress })
+  const home = { type: 'reach' as const, pos: { x: 0, y: 1, z: 0 }, radius: 1 }
+  const out = { type: 'reach' as const, pos: { x: 20, y: 1, z: 0 }, radius: 1 }
+  const shut = { type: 'block' as const, pos: { x: 5, y: 1, z: 0 }, name: 'iron_door', props: { open: false } }
+  const g: McGoal = { type: 'seq', of: [home, { type: 'all', of: [out, shut] }] }
+  // out first doesn't count: home has to hold first
+  at = { x: 20.5, y: 1, z: 0.5 }
+  door = { name: 'iron_door', props: { open: false } }
+  assert.equal(await goalHolds(g, v()), false)
+  assert.equal(seqStage(g, progress), 0)
+  at = { x: 0.5, y: 1, z: 0.5 }
+  assert.equal(await goalHolds(g, v()), false)
+  assert.equal(seqStage(g, progress), 1)
+  // out with the door left open: not yet
+  at = { x: 20.5, y: 1, z: 0.5 }
+  door = { name: 'iron_door', props: { open: true } }
+  assert.equal(await goalHolds(g, v()), false)
+  door = { name: 'iron_door', props: { open: false } }
+  assert.equal(await goalHolds(g, v()), true)
+  assert.equal(await goalHolds(shut, { ...v(), block: () => ({ name: 'oak_door', props: { open: false } }) }), false)
+})
+
+test('gate scenarios: a walled yard with the gate it knows, in then out, the wall kept', () => {
+  for (const kind of ['gate_iron', 'gate_wood']) {
+    for (const s of planScenarios(GENERATORS, ['movement'], 4, 11, kind)) {
+      const st = s.setup
+      const gate = st.storage!['base.gate'] as { door: { x: number, y: number, z: number }, inside: { x: number, z: number }, outside: { x: number, z: number }, box: { x0: number, z0: number, x1: number, z1: number } }
+      const inBoxXZ = (p: { x: number, z: number }) => p.x >= gate.box.x0 && p.x <= gate.box.x1 && p.z >= gate.box.z0 && p.z <= gate.box.z1
+      assert.ok(inBoxXZ(gate.inside) && !inBoxXZ(gate.outside) && !inBoxXZ(gate.door), s.id)
+      assert.ok(st.bot.home && inBoxXZ(st.bot.home), `${s.id}: home inside`)
+      assert.ok(!inBoxXZ(st.bot.pos), `${s.id}: starts outside`)
+      assert.deepEqual(st.tasks!.map(t => t.action), ['go_home', 'goto'])
+      assert.equal(s.goal.type, 'seq')
+      // the door, and for iron the two levers beside it on both faces, are built
+      const door = st.build.filter(c => c.includes(`${gate.door.x} ${gate.door.y} ${gate.door.z} `))
+      assert.ok(door.some(c => kind === 'gate_iron' ? /iron_door\[.*half=lower/.test(c) : /oak_door\[.*half=lower/.test(c)), s.id)
+      const levers = st.build.filter(c => /lever\[face=wall/.test(c))
+      assert.equal(levers.length, kind === 'gate_iron' ? 2 : 0, s.id)
+      // the wall (and the door) may not be dug
+      assert.ok(st.noDig!.some(b => boxHas(b, gate.door)), s.id)
+    }
+  }
 })

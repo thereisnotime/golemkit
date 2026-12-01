@@ -14,6 +14,7 @@ import { digBlock, DigRefusedError, findItem } from './world.ts'
 import { inSquare } from './descendPlan.ts'
 import { spawnSquareOf } from './descend.ts'
 import { keepWhenPathing } from '../adapters/minecraft-java/noBreak.ts'
+import { shellOf } from './gate.ts'
 
 // ---------------------------------------------------------------- blocks to build with
 
@@ -151,6 +152,7 @@ export function gridHere (bot: Bot, agent: Agent, s: LocalMoveSettings, goal?: L
   const wear = wearOf(bot)
   const square = (() => { try { return spawnSquareOf(bot, agent) } catch { return null } })()
   const refused = refusedOf(bot)
+  const shell = shellOf(agent)
   const creative = bot.game?.gameMode === 'creative'
   const effects = (bot.entity as { effects?: unknown }).effects ?? {}
   const digCache = new Map<number, number | undefined>()
@@ -174,8 +176,11 @@ export function gridHere (bot: Bot, agent: Agent, s: LocalMoveSettings, goal?: L
     if (!b) return { kind: 'unknown' }
     const name = b.name
     const isProtected = !!agent.protectedAreas?.isProtected(pos) || inSquare(pos, square)
-    const noBreak = isProtected || refused.has(`${x},${y},${z}`) || keepWhenPathing(name)
-    const base = { name, noBreak, noPlace: isProtected }
+    // the base's own wall, lip, gate and levers: through the gate (gate.ts), never through the wall
+    const k = `${x},${y},${z}`
+    const inShell = shell.block.has(k)
+    const noBreak = isProtected || inShell || refused.has(k) || keepWhenPathing(name)
+    const base = { name, noBreak, noPlace: isProtected || inShell || shell.place.has(k) }
     if (name === 'lava') return { kind: 'lava', name }
     if (WATERY.test(name) || (b.getProperties?.() as { waterlogged?: unknown } | undefined)?.waterlogged === true) return { kind: 'water', ...base, digMs: b.boundingBox === 'block' ? digMsOf(b) : undefined }
     if (CLIMBABLE.test(name)) return { kind: 'climb', ...base, digMs: digMsOf(b) }

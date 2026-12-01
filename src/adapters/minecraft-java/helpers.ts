@@ -53,6 +53,31 @@ export function setPathFailHandler (bot: Bot, fn: PathFailHandler): () => void {
   return () => { if (pathFail.get(bot) === fn) pathFail.delete(bot) }
 }
 
+/**
+ * Runs before a walk to a fixed point (skills/gate.ts installs one: through the base's gate when
+ * the point is on the other side of the walls, since the pathfinder can't use a door). It may move
+ * the bot; it never throws for a failure of its own (the walk goes on from wherever it is).
+ */
+export type PathPrelude = (target: { x: number, y?: number, z: number }, signal: AbortSignal) => Promise<void>
+
+const prelude = new WeakMap<object, PathPrelude>()
+const inPrelude = new WeakSet<object>()
+
+/** Sets the bot's path prelude; returns the function that removes it (only if still the same one). */
+export function setPathPrelude (bot: Bot, fn: PathPrelude): () => void {
+  prelude.set(bot, fn)
+  return () => { if (prelude.get(bot) === fn) prelude.delete(bot) }
+}
+
+async function runPrelude (bot: Bot, goal: Goal, signal: AbortSignal): Promise<void> {
+  const fn = prelude.get(bot)
+  if (!fn || inPrelude.has(bot) || !bot.entity || signal.aborted) return
+  const t = fixedTarget(goal)
+  if (!t) return
+  inPrelude.add(bot)
+  try { await fn(t, signal) } catch { checkAborted(signal) } finally { inPrelude.delete(bot) }
+}
+
 /** Blocks the bot may move during a failed path and still count as not having moved. */
 const STUCK_MOVE = 2
 
@@ -132,6 +157,7 @@ async function gotoWatched (bot: Bot, goal: Goal, signal: AbortSignal): Promise<
  * more go from wherever that left the bot.
  */
 export async function goto (bot: Bot, goal: Goal, signal: AbortSignal): Promise<void> {
+  await runPrelude(bot, goal, signal)
   const from = posOf(bot)
   try {
     await gotoWatched(bot, goal, signal)

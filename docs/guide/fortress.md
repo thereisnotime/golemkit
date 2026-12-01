@@ -69,8 +69,12 @@ stands in, and the stage `gate_upgrade` (after `walls`) swaps it for the iron do
 levers once it has the door. Its items (the iron door from 6 ingots, two levers from a stick and a
 cobblestone each) come from the [requirements planner](./requirements), which mines and smelts the
 iron. Walking through: the bot flips the lever on its side, walks through and turns that lever off
-again from the other side (`src/skills/gate.ts`); base projects do that for their inside stages and
-`go_home` when home is inside the walls.
+again from the other side (`src/skills/gate.ts`), from the doorway when the far side is out of
+reach. Every walk across the walls goes through the gate (in or out), and the wall, lip, gate and
+levers are no-break and no-place for the pathfinder and the local planner
+([base projects](./base-projects)). The two wall blocks the levers hang on are their own role
+(`lever_wall`): only blocks that carry redstone power (the stone family, bricks, planks; not glass,
+leaves, slabs, stairs, ice), and the validator checks it.
 
 The wall in cross-section, outside on the left. Spiders climb any vertical face, but not round an
 overhang: the lip stops them at the top course.

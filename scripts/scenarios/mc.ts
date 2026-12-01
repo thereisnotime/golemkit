@@ -43,6 +43,12 @@ export interface McSetup {
   afterSpawn: string[]
   /** What the bot is asked to do, as an owner would (an action with player priority); none = its own behaviours. */
   task?: { action: string, params: Record<string, unknown> }
+  /** With a `seq` goal: one task per stage, the next given once the stage before holds (instead of `task`). */
+  tasks?: { action: string, params: Record<string, unknown> }[]
+  /** Agent storage to start with (a base's gate it knows: `base.gate`). */
+  storage?: Record<string, unknown>
+  /** Blocks the bot must not dig (a wall it should walk round or through the gate of): a dig in one is a violation. */
+  noDig?: Box[]
   /**
    * Ground the bot must not dig in. 'told': in its protected-area memory from the start, digging
    * there is a violation. 'server': the world spawn is moved here so the server's spawn
@@ -70,6 +76,10 @@ export type McGoal =
   /** The goal does not hold (say, no longer sheltered). */
   | { type: 'not', of: McGoal }
   | { type: 'any', of: McGoal[] }
+  /** Each in turn: holds once the last held after the ones before it (needs `GoalView.progress`). */
+  | { type: 'seq', of: McGoal[] }
+  /** The block at `pos` matches `name` (a regex) and has these properties (`open: false`). */
+  | { type: 'block', pos: P3, name: string, props?: Record<string, string | boolean> }
 
 export type McScenario = ScenarioSpec<McSetup, McGoal>
 
@@ -214,6 +224,10 @@ export interface GoalView {
   tagCount (tag: string): Promise<number>
   /** Closed in where it stands: a roof within 3 and no open side at the feet or head. */
   sheltered? (): boolean
+  /** A block and its properties (null: not loaded). */
+  block? (p: P3): { name: string, props: Record<string, unknown> } | null
+  /** Where each `seq` goal has got to (kept by the caller between checks). */
+  progress?: Map<McGoal, number>
 }
 
 export async function goalHolds (g: McGoal, v: GoalView): Promise<boolean> {
@@ -231,8 +245,22 @@ export async function goalHolds (g: McGoal, v: GoalView): Promise<boolean> {
     case 'not': return !await goalHolds(g.of, v)
     case 'all': { for (const x of g.of) if (!await goalHolds(x, v)) return false; return true }
     case 'any': { for (const x of g.of) if (await goalHolds(x, v)) return true; return false }
+    case 'seq': {
+      let i = v.progress?.get(g) ?? 0
+      while (i < g.of.length && await goalHolds(g.of[i]!, v)) i++
+      v.progress?.set(g, i)
+      return i >= g.of.length
+    }
+    case 'block': {
+      const b = v.block?.(g.pos)
+      if (!b || !new RegExp(g.name).test(b.name)) return false
+      return Object.entries(g.props ?? {}).every(([k, want]) => String(b.props[k]) === String(want))
+    }
   }
 }
+
+/** How far a `seq` goal has got (0 for any other goal). */
+export const seqStage = (g: McGoal, progress: Map<McGoal, number>): number => g.type === 'seq' ? progress.get(g) ?? 0 : 0
 
 /** Does a box hold this block position? */
 export const boxHas = (b: Box, p: P3): boolean =>

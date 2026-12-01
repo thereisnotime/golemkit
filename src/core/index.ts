@@ -26,7 +26,7 @@ export {
 export { StatusTracker, statusAction, PROGRESS_DISTANCE, type DeciderSource, type StatusAgent } from './statusTracker.ts'
 export { distance } from './format.ts'
 export { Fleet, Blackboard, type FleetMessage, type FleetEvents } from './fleet.ts'
-export { goals, Movements, goto, gotoTimed, setPathFailHandler, type PathFailHandler, type PathFailOutcome, travel, reachMovements, type ReachMoves, surfaceY, roofed, TravelUndergroundError, TravelUnderwaterError, swimUp, holdGoal, playerEntity, isHostile, FLYING, nearestHostile, itemName, fmtPos, needsSurvival, gameModeNote } from '../adapters/minecraft-java/helpers.ts'
+export { goals, Movements, goto, gotoTimed, setPathFailHandler, type PathFailHandler, type PathFailOutcome, setPathPrelude, type PathPrelude, travel, reachMovements, type ReachMoves, surfaceY, roofed, TravelUndergroundError, TravelUnderwaterError, swimUp, holdGoal, playerEntity, isHostile, FLYING, nearestHostile, itemName, fmtPos, needsSurvival, gameModeNote } from '../adapters/minecraft-java/helpers.ts'
 export { getAir, headInWater, oxygen, planAir, airCells, trackOwnAir, type AirResult } from '../adapters/minecraft-java/air.ts'
 export { isModdedBlock, MODDED_BLOCK } from '../adapters/minecraft-java/modded.ts'
 export {
