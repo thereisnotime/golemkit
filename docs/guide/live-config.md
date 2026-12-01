@@ -55,6 +55,7 @@ can't change their own.
 | `unstick.failures` | 0–100 | failed actions in that time needed, and more failures than successes (default 3) |
 | `unstick.stepSeconds` | 5–3600 | seconds between two steps of the ladder (default 30) |
 | `unstick.reportMinutes` | 1–1440 | tell an owner at most this often (default 60) |
+| `unstick.noopRepeats` | 0–1000 | the n-th success in a row of the same action with the same result in one spot, and every one after, counts as a failure: it changed nothing (default 3, 0 off) |
 | `woodcutting.treeTries` | 1–16 | trees tried per felling when the nearest ones are out of reach (default 4) |
 | `woodcutting.unreachableMinutes` | 0–1440 | skip a tree it couldn't reach for this long (default 20, 0 = never skip) |
 | `combat.adaptiveWeapon` | on/off | best weapon per target (damage × speed, enchantments, one-hit finishers, axe vs shields; default on) |
@@ -143,6 +144,10 @@ can't change their own.
 | `safety.maxExitWalk` | 0–128 | walk at most this far out of a protected area (spawn) to dig in, blocks (default 56) |
 | `safety.walkFactor` | 1–3 | path length over straight distance for walks home, to land and out of protection (default 1.4) |
 | `safety.frozenHoldMinutes` | 1–240 | with no dawn coming (the clock stopped at night, or dark where it stands), stay sealed in at most this long unless a mob is within 8 blocks, minutes (default 10); see [frozen time](../concepts/world#frozen-time-and-permanent-darkness) |
+| `safety.noProgressRepeats` | 2–50 | the same safety option finishing this many times in a row with nothing changed (same spot, mobs and health) counts as not working (default 3); see [threat reach](../concepts/world#threat-reach-and-options-that-do-nothing) |
+| `safety.noProgressWindowS` | 10–3600 | within this many seconds (default 120) |
+| `safety.noProgressCooldownS` | 10–3600 | an option that is not working is passed over this long, doubling each time in a row (default 180) |
+| `safety.noProgressMaxCooldownS` | 10–86400 | the longest it is passed over (default 1800) |
 | `clock.detectFrozen` | on/off | notice a stopped day/night cycle (doDaylightCycle off, or the clock standing still) so nothing waits for a morning that never comes (default on) |
 | `clock.frozenAfterS` | 10–3600 | seconds the time of day must stand still before the clock counts as stopped, when the game does not say (default 90) |
 | `mining.safe` | on/off | [safe mining](./progression#safe-mining): readiness before going deeper than `mining.safeDepth`, no caves, torches, climb out when losing underground (default on) |

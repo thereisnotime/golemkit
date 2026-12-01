@@ -357,6 +357,38 @@ and farm_setup's chores, the wood, lighting and storage behaviours, the needs la
 (`dawnComes`), trips' daylight rule (no daylight left to count) and
 [start-over](../guide/start-over), which packs, leaves and walks on as by day.
 
+#### Threat reach and options that do nothing
+
+Production Pax sat 27 hours 2 blocks down a pit it had dug by the world spawn and ran
+`flee {distance:20}` 4643 times, about every 20 s ("got away from pillager" 2299 times, "from
+skeleton" 2035): a pillager and a skeleton 15 to 25 blocks off on the surface, with no line into
+the pit. The planner counted them as threats and picked a run, `flee` took "20 blocks away" or "the
+walk ended" for success and returned at once without a step, and the planner picked it again. The
+stuck watchdog never fired because every action succeeded.
+
+One definition of reach now serves the planner and the actions that carry out its picks:
+`threatens` (`safetyPlan.ts`). A shooter threatens with a line of sight from its eyes to the bot
+(`mobSees`, `fight.ts`) within 16 blocks; a melee mob with a way to the bot (`reachable`) within 16;
+nothing threatens a bot sealed in. `threatOf` (`retreat.ts`) reads it off the world: sealed in
+(walls and a lid, at any time of day) nothing gets at it, in a 1-wide shaft (walls at the feet and
+head, open above) only a creeper and flyers do. Fighting, running and cover only count threatening
+mobs, and so do shelter by day, holding, going home and baiting. `flee` runs from the nearest
+threatening mob and succeeds only when that mob no longer threatens (or is `distance` off).
+
+An option whose goal already holds is never picked (`alreadyDone`): fight and flee with nothing
+that threatens, cover with no shooter that sees it, shelter when sealed in, go_home at home. Carrying
+on wins, and the work behaviours get the body back (by day they walk it out of the pit).
+
+Whatever the planner gets wrong, a no-progress guard stops a loop: every option stay_safe runs, and
+every safety action the reflexes start, is noted with where the bot stood, the mobs about (names)
+and its health (`noteSafetyRun`, pure; `noteSafetyOutcome` in `safety.ts`). The
+`safety.noProgressRepeats`-th (3) run in a row of one option within `noProgressWindowS` (120 s) that
+changed none of them makes the option "not working": refused for `noProgressCooldownS` (180 s),
+doubling each time in a row up to `noProgressMaxCooldownS` (30 min); it measurably did nothing,
+which is what carrying on does. Holding, sleeping and carrying on are meant to change nothing and
+are left out. The stuck watchdog (`unstickPlan.ts`) counts the same success over and over in one
+spot (same action, same result) as a failure from the `unstick.noopRepeats`-th (3) on.
+
 #### Before the planner
 
 **Live bench of the risk retreat that came before the planner** (guard-bench `--duel`, stone sword, no shield, no armour, 16 cobblestone,

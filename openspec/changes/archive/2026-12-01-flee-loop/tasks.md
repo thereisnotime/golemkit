@@ -1,0 +1,4 @@
+- [x] safetyPlan: threatens, alreadyDone, reachable threats, no-progress guard and its knobs; toggles; tests from the journal pattern
+- [x] glue: threatOf with the mob's line of sight and the bot's cover, threatensNow; flee runs from and is judged by the same test; stay_safe and reflexes note outcomes
+- [x] stuck watchdog: repeated identical successes count as failures (unstick.noopRepeats); tests
+- [x] scenarios: maxActions, acting goal, sealed_patrol and ranged_far; docs

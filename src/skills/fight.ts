@@ -119,6 +119,24 @@ function dropTo (bot: Bot, t: Entity): number {
   return bot.entity.position.y - t.position.y
 }
 
+/**
+ * Whether a mob can see the bot to shoot it: a clear ray from the mob's eyes to the bot's head or
+ * chest (blocks only). A bot 2 blocks down a 1-wide pit is out of sight of a shooter on the surface
+ * 15 blocks off, though the bot can see the sky.
+ */
+export function mobSees (bot: Bot, t: Entity): boolean {
+  try {
+    const from = t.position.offset(0, (t.height ?? 1.8) * 0.85, 0)
+    for (const h of [EYE, 1.0]) {
+      const to = bot.entity.position.offset(0, h, 0)
+      const d = to.minus(from)
+      const len = d.norm()
+      if (len < 1e-6 || !(bot.world as any).raycast(from, d.normalize(), len)) return true
+    }
+    return false
+  } catch { return true }
+}
+
 /** Clear line of sight from the bot's eyes to the target's centre (blocks only). */
 export function lineOfSight (bot: Bot, t: Entity): boolean {
   try {

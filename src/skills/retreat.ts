@@ -2,6 +2,7 @@
 // asks the safety planner (safety.ts) whether fighting on costs more than leaving. fight.ts and
 // ranged.ts call it during a fight; escape.ts runs the routes.
 import type { Bot } from 'mineflayer'
+import type { Entity } from 'prismarine-entity'
 import type { Agent } from '../core/index.ts'
 import { isHostile, FLYING } from '../core/index.ts'
 import { armourDefence, retreatSettings, type RetreatSettings, type Threat, type Difficulty } from './retreatPlan.ts'
@@ -9,27 +10,73 @@ import { shouldDisengageToHeal } from './tactics.ts'
 import { isRangedMob, meleeDamage } from './weapons.ts'
 import { attackCooldownMs } from './tactics.ts'
 import { agentFor, safetyNow, ESCAPES } from './safety.ts'
-import { lineOfSight } from './fight.ts'
-import { bestFood } from './survival.ts'
+import { mobSees } from './fight.ts'
+import { bestFood, shelteredHere } from './survival.ts'
+import { threatens } from './safetyPlan.ts'
 
 export function retreatOf (agent: Agent): RetreatSettings {
   return retreatSettings((agent.settings as { retreat?: unknown }).retreat)
 }
 
-/** Hostiles within 16 blocks as the planner sees them (ranged ones with their line of sight). */
-export function threatsAround (bot: Bot, r = 16): (Threat & { id: number, ranged: boolean, flying: boolean, pos: { x: number, y: number, z: number } })[] {
+type Around = Threat & { id: number, ranged: boolean, flying: boolean, reachable: boolean, pos: { x: number, y: number, z: number } }
+
+/** Where the bot stands, for reach: sealed in (walls and a lid), or in a 1-wide shaft (walls, open above). */
+export interface Cover { sealed: boolean, shaft: boolean }
+
+/**
+ * One hostile as the planner sees it: a shooter with whether it can see the bot, a melee mob with
+ * whether it has a way to it. Sealed in, nothing does. In a 1-wide shaft (walls at the feet and the
+ * head, open above) a walking mob cannot get beside it: only a creeper (its blast reaches over the
+ * rim) and flyers.
+ */
+export function threatOf (bot: Bot, e: Entity, cover: Cover = coverHere(bot)): Around {
+  const name = e.name ?? ''
+  const ranged = isRangedMob(name)
+  const flying = FLYING.has(name)
+  return {
+    id: e.id, name, dist: e.position.distanceTo(bot.entity.position), ranged, flying,
+    los: ranged ? !cover.sealed && mobSees(bot, e) : true,
+    reachable: !cover.sealed && (!cover.shaft || flying || name === 'creeper'),
+    pos: e.position
+  }
+}
+
+const SIDES = [[1, 0], [-1, 0], [0, 1], [0, -1]] as const
+
+/** Sealed in or down a 1-wide shaft, at any time of day. */
+export function coverHere (bot: Bot): Cover {
+  try {
+    const p = bot.entity.position.floored()
+    const shaft = [0, 1].every(dy => SIDES.every(([dx, dz]) => bot.blockAt(p.offset(dx, dy, dz))?.boundingBox === 'block'))
+    return { sealed: shaft && shelteredHere(bot, true), shaft }
+  } catch { return { sealed: false, shaft: false } }
+}
+
+/** Hostiles within `r` blocks as the planner sees them (threatOf). */
+export function threatsAround (bot: Bot, r = 16): Around[] {
   const me = bot.entity.position
-  const out: (Threat & { id: number, ranged: boolean, flying: boolean, pos: { x: number, y: number, z: number } })[] = []
+  const out: Around[] = []
+  let cover: Cover | null = null
   for (const e of Object.values(bot.entities)) {
     if (e === bot.entity || !e.position || !isHostile(e)) continue
     const hp = ((e as any).metadata as unknown[] | undefined)?.[9]
     if (typeof hp === 'number' && hp <= 0) continue
-    const dist = e.position.distanceTo(me)
-    if (dist > r) continue
-    const ranged = isRangedMob(e.name)
-    out.push({ id: e.id, name: e.name ?? '', dist, ranged, flying: FLYING.has(e.name ?? ''), los: ranged ? lineOfSight(bot, e) : true, pos: e.position })
+    if (e.position.distanceTo(me) > r) continue
+    cover ??= coverHere(bot)
+    out.push(threatOf(bot, e, cover))
   }
   return out
+}
+
+/**
+ * Can this mob hurt the bot now (safetyPlan.threatens, the planner's own test)? What flee runs
+ * until it turns false. A mob gone or dead cannot.
+ */
+export function threatensNow (bot: Bot, e: Entity | undefined | null): boolean {
+  if (!e || (e as any).isValid === false || !bot.entities[e.id]) return false
+  const hp = ((e as any).metadata as unknown[] | undefined)?.[9]
+  if (typeof hp === 'number' && hp <= 0) return false
+  return threatens(threatOf(bot, e))
 }
 
 const ARMOUR_SLOTS = [5, 6, 7, 8]

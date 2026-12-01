@@ -9,7 +9,7 @@ import {
 } from '../src/core/scenarios/index.ts'
 import { scenarioVerdict, gateCategory, AUTONOMY_DEFAULTS, buildBrief, STANDING_RULES, type Problem } from '../src/core/autonomy/index.ts'
 import { GENERATORS } from '../scripts/scenarios/generators/index.ts'
-import { planScenarios, scenarioById, fill, goalHolds, boxHas, commandError, cellOrigin, type GoalView, type McScenario } from '../scripts/scenarios/mc.ts'
+import { planScenarios, scenarioById, fill, goalHolds, boxHas, commandError, cellOrigin, actionLimitBroken, type GoalView, type McScenario } from '../scripts/scenarios/mc.ts'
 import { encodePacket, decodePackets } from '../scripts/scenarios/rcon.ts'
 
 // ------------------------------------------------------------------ rng
@@ -234,6 +234,17 @@ test('goals: reach, items, food, tagGone, bed, all/any', async () => {
   assert.equal(await goalHolds({ type: 'bed', near: { x: 0, y: 1, z: 0 }, radius: 8 }, v({ bedNear: () => true })), true)
   assert.equal(await goalHolds({ type: 'any', of: [{ type: 'never' }, { type: 'food', atLeast: 1 }] }, v()), true)
   assert.equal(await goalHolds({ type: 'all', of: [{ type: 'never' }, { type: 'food', atLeast: 1 }] }, v()), false)
+  const working = { type: 'acting' as const, except: ['flee', 'shelter'], minS: 5 }
+  assert.equal(await goalHolds(working, v()), false, 'nothing running')
+  assert.equal(await goalHolds(working, v({ action: () => ({ name: 'flee', forS: 60 }) })), false)
+  assert.equal(await goalHolds(working, v({ action: () => ({ name: 'chop_tree', forS: 2 }) })), false, 'not long enough')
+  assert.equal(await goalHolds(working, v({ action: () => ({ name: 'chop_tree', forS: 6 }) })), true)
+})
+
+test('action limits: a loop of one action fails the run', () => {
+  assert.equal(actionLimitBroken({ flee: 3, chop_tree: 40 }, { flee: 3 }), null)
+  assert.match(actionLimitBroken({ flee: 4 }, { flee: 3 }) ?? '', /flee started 4 times/)
+  assert.equal(actionLimitBroken({ flee: 9 }, undefined), null)
 })
 
 test('setup answers: errors are told from harmless ones', () => {

@@ -1128,12 +1128,12 @@ Walk to a place remembered with remember_place.
 
 ### `flee`
 
-Run away from the nearest hostile mob until it is a safe distance away (sprinting, steered around drops and water, from melee mobs).
+Run away from the nearest hostile mob that can hurt it (a shooter that sees it, a melee mob with a way to it) until that mob no longer can, or is `distance` away (sprinting, steered around drops and water, from melee mobs).
 
 | param | type | required | default | description |
 |---|---|---|---|---|
-| `distance` | number (4..48) |  | `16` | how far to get from the mob |
-| `entityId` | integer (-9007199254740991..9007199254740991) |  |  | run from this mob instead of the nearest hostile one |
+| `distance` | number (4..48) |  | `16` | how far to get from the mob, at most |
+| `entityId` | integer (-9007199254740991..9007199254740991) |  |  | run from this mob instead of the nearest one that can hurt it |
 
 ### `prepare_trip`
 

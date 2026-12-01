@@ -24,7 +24,8 @@ test('sheltered: a sealed pit at night is where it stays; by day, flooded or ope
 test('unstickSettings: defaults and bounds', () => {
   assert.deepEqual(unstickSettings(undefined), UNSTICK_DEFAULTS)
   const s = unstickSettings({ minutes: 5, radius: 2, failures: 1, stepSeconds: 10, reportMinutes: 30, enabled: false })
-  assert.deepEqual(s, { enabled: false, stuckMs: 300_000, radius: 2, failures: 1, stepMs: 10_000, reportMs: 1_800_000 })
+  assert.deepEqual(s, { enabled: false, stuckMs: 300_000, radius: 2, failures: 1, stepMs: 10_000, reportMs: 1_800_000, noopRepeats: 3 })
+  assert.equal(unstickSettings({ noopRepeats: 0 }).noopRepeats, 0)
   assert.equal(unstickSettings({ minutes: 0 }).stuckMs, UNSTICK_DEFAULTS.stuckMs)
 })
 
@@ -100,4 +101,26 @@ test('a refused trip says what it lacks (prepare_trip hands them to the requirem
   const plan = planTripPrep({ foodItems: 0, pantryItems: 0, weapon: false, health: 20, bar: 10 }, tripSettings({}), 'wool')
   assert.equal(plan.go, false)
   assert.deepEqual(plan.lacks, ['weapon', 'food'])
+})
+
+test('watchdog: the same success over and over in one spot is no progress (Pax "got away from pillager" 2299 times without a step)', () => {
+  let w = noteStuckSample(newStuckWatch(), here, 0, s)
+  for (let i = 0; i < 30; i++) w = noteStuckResult(w, true, 'flee|got away from pillager', s)
+  w = noteStuckSample(w, { ...here, z: here.z + 1 }, 10 * 60_000, s)
+  assert.equal(w.successes, s.noopRepeats - 1)
+  assert.equal(w.noops, 30 - (s.noopRepeats - 1))
+  assert.equal(unstickDue(w, 10 * 60_000, s, now), 'move')
+  // different results are progress; so is moving, and the setting can switch it off
+  let v = noteStuckSample(newStuckWatch(), here, 0, s)
+  for (let i = 0; i < 30; i++) v = noteStuckResult(v, true, `chop_tree|chopped ${i} logs`, s)
+  assert.equal(unstickDue(noteStuckSample(v, here, 10 * 60_000, s), 10 * 60_000, s, now), null)
+  let off = noteStuckSample(newStuckWatch(), here, 0, s)
+  for (let i = 0; i < 30; i++) off = noteStuckResult(off, true, 'flee|got away from pillager', { noopRepeats: 0 })
+  assert.equal(off.failures, 0)
+  // a failure in between starts the count again
+  let f = noteStuckSample(newStuckWatch(), here, 0, s)
+  f = noteStuckResult(f, true, 'flee|x', s)
+  f = noteStuckResult(f, false, 'flee|y', s)
+  f = noteStuckResult(f, true, 'flee|x', s)
+  assert.equal(f.noops, 0)
 })

@@ -8,7 +8,7 @@ import { Agent, PRIORITY, defineVariant, type ServerConfig } from '../../src/cor
 import { assertTestServer, type ScenarioDriver, type ScenarioSession } from '../../src/core/scenarios/index.ts'
 import { standardSkills, setHome } from '../../src/skills/index.ts'
 import { TESTSERVER, platformOf } from './config.ts'
-import { G, SCENARIO_GAMERULES, boxHas, commandError, forceloadArgs, goalHolds, inBox, type GoalView, type McGoal, type McScenario, type McSetup, type P3 } from './mc.ts'
+import { G, SCENARIO_GAMERULES, actionLimitBroken, boxHas, commandError, forceloadArgs, goalHolds, inBox, type GoalView, type McGoal, type McScenario, type McSetup, type P3 } from './mc.ts'
 import { shelteredHere } from '../../src/skills/survival.ts'
 import type { Rcon } from './rcon.ts'
 import type { ScenarioBot } from './bot.ts'
@@ -127,6 +127,14 @@ export class McScenarioDriver implements ScenarioDriver<McSetup, McGoal> {
         if (boxHas(zone.box, block.position)) violation = `dug ${block.name} at ${block.position.x} ${block.position.y} ${block.position.z} inside the protected zone`
       })
     })
+    // how often each action started (setup.maxActions: a loop fails the run), and since when the current one runs
+    const started: Record<string, number> = {}
+    let currentSince = 0
+    agent.on('actionStart', (info: { name: string }) => {
+      started[info.name] = (started[info.name] ?? 0) + 1
+      currentSince = Date.now()
+      violation ??= actionLimitBroken(started, s.maxActions)
+    })
     // mobs that spawned at the scenario's time while the bot was put in place are not the scenario's
     await this.cmd(`kill ${inBox(s.area, 'type=!player,type=!item')}`, false)
     await connect(agent)
@@ -172,7 +180,11 @@ export class McScenarioDriver implements ScenarioDriver<McSetup, McGoal> {
             const m = /count:? (\d+)/i.exec(a)
             return m ? Number(m[1]) : /failed/i.test(a) ? 0 : 1
           },
-          sheltered: () => { try { return shelteredHere(agent.bot, true) } catch { return false } }
+          sheltered: () => { try { return shelteredHere(agent.bot, true) } catch { return false } },
+          action: () => {
+            const cur = agent.currentAction
+            return cur ? { name: cur.name, forS: (Date.now() - currentSince) / 1000 } : null
+          }
         }
     }
     return {
@@ -186,7 +198,7 @@ export class McScenarioDriver implements ScenarioDriver<McSetup, McGoal> {
       endGoal: async () => view().then(v => v && spec.endGoal ? goalHolds(spec.endGoal, v) : false),
       violation: () => violation,
       onDeath: fn => { deathFns.push(fn) },
-      details: () => ({ start: s.bot.pos, end: lastPos, tasksGiven: issued, ...(agent.lastDeathReport ? { deathCause: agent.lastDeathReport.summary } : {}) }),
+      details: () => ({ start: s.bot.pos, end: lastPos, tasksGiven: issued, ...(s.maxActions ? { actionsStarted: started } : {}), ...(agent.lastDeathReport ? { deathCause: agent.lastDeathReport.summary } : {}) }),
       stop: async () => {
         stopped = true
         await agent.stop().catch(() => {})

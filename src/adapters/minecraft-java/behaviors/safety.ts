@@ -9,8 +9,8 @@ import { z } from '../../../core/index.ts'
 import { defineBehavior } from '../../../brains/behaviors/types.ts'
 import type { BehaviorContext } from '../../../brains/npc/index.ts'
 import { failureCooldown } from '../../../brains/npc/index.ts'
-import { safetyNow, type SituationOpts } from '../../../skills/safety.ts'
-import type { SafetyDecision } from '../../../skills/safetyPlan.ts'
+import { safetyNow, noteSafetyOutcome, type SituationOpts } from '../../../skills/safety.ts'
+import { FLEE_DISTANCE, type SafetyDecision } from '../../../skills/safetyPlan.ts'
 
 /** After a failed go_home, how long before stay_safe tries it again (doubles per failure, capped). */
 export const HOME_BACKOFF_MS = 60_000
@@ -65,7 +65,7 @@ export const staySafe = defineBehavior({
       ctx.log.debug(`stay_safe: ${d.option}: ${d.why}`)
       switch (d.option) {
         case 'fight': return ctx.act('defend', {})
-        case 'flee': return agent.getAction('flee') ? ctx.act('flee', { distance: (d.params.distance as number | undefined) ?? 20 }) : ctx.act('retreat', {})
+        case 'flee': return agent.getAction('flee') ? ctx.act('flee', { distance: (d.params.distance as number | undefined) ?? FLEE_DISTANCE }) : ctx.act('retreat', {})
         case 'cover': return ctx.act('ranged_defense', { cover: true })
         case 'eat': return ctx.act('eat', {})
         case 'sleep': return ctx.act('sleep', {})
@@ -103,7 +103,11 @@ export const staySafe = defineBehavior({
       async run (ctx) {
         const d = decide(ctx.bot)
         current = d.option
-        try { return await run(ctx, d) } finally { current = null }
+        try { return await run(ctx, d) } finally {
+          current = null
+          // the same option finishing over and over with nothing changed is passed over for a while (safetyPlan.noteSafetyRun)
+          if (d.option !== 'none' && noteSafetyOutcome(ctx.bot, agent, d.option)) ctx.log.info(`stay_safe: ${d.option} keeps finishing with nothing changed (same spot, mobs and health): trying something else for a while`)
+        }
       }
     }
   }

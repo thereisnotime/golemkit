@@ -51,11 +51,17 @@ export interface UnstickSettings {
   stepMs: number
   /** Tell the owner at most this often, ms. */
   reportMs: number
+  /**
+   * The n-th success in a row of the same action with the same result in one spot, and every one
+   * after it, counts as a failure: it did nothing (0 = off). Pax "fled" 4643 times from a sealed
+   * pit, every run a success without a step, and the watchdog never fired.
+   */
+  noopRepeats: number
 }
 
-export const UNSTICK_DEFAULTS: UnstickSettings = { enabled: true, stuckMs: 10 * 60_000, radius: 3, failures: 3, stepMs: 30_000, reportMs: 60 * 60_000 }
+export const UNSTICK_DEFAULTS: UnstickSettings = { enabled: true, stuckMs: 10 * 60_000, radius: 3, failures: 3, stepMs: 30_000, reportMs: 60 * 60_000, noopRepeats: 3 }
 
-/** settings.unstick (minutes, radius, failures, stepSeconds, reportMinutes, enabled). */
+/** settings.unstick (minutes, radius, failures, stepSeconds, reportMinutes, noopRepeats, enabled). */
 export function unstickSettings (raw: unknown): UnstickSettings {
   const r = (raw ?? {}) as Record<string, unknown>
   const num = (v: unknown, lo: number, hi: number, d: number) => typeof v === 'number' && Number.isFinite(v) && v >= lo && v <= hi ? v : d
@@ -66,7 +72,8 @@ export function unstickSettings (raw: unknown): UnstickSettings {
     radius: num(r.radius, 1, 32, d.radius),
     failures: Math.round(num(r.failures, 0, 100, d.failures)),
     stepMs: num(r.stepSeconds, 5, 3600, d.stepMs / 1000) * 1000,
-    reportMs: num(r.reportMinutes, 1, 1440, d.reportMs / 60_000) * 60_000
+    reportMs: num(r.reportMinutes, 1, 1440, d.reportMs / 60_000) * 60_000,
+    noopRepeats: Math.round(num(r.noopRepeats, 0, 1000, d.noopRepeats))
   }
 }
 
@@ -81,24 +88,37 @@ export interface StuckWatch {
   /** No step before this. */
   nextAt: number
   lastReportAt: number
+  /** The last success ("action|message") and how many times in a row it came back the same. */
+  lastOk?: string | null
+  sameOk?: number
+  /** Successes that changed nothing, counted with the failures. */
+  noops?: number
 }
 
 export function newStuckWatch (): StuckWatch {
-  return { anchor: null, since: 0, failures: 0, successes: 0, level: 0, nextAt: 0, lastReportAt: -Infinity }
+  return { anchor: null, since: 0, failures: 0, successes: 0, level: 0, nextAt: 0, lastReportAt: -Infinity, lastOk: null, sameOk: 0, noops: 0 }
 }
 
 /** A position sample: moving beyond the radius starts the watch over. Pure. */
 export function noteStuckSample (w: StuckWatch, pos: { x: number, y: number, z: number }, now: number, s: UnstickSettings): StuckWatch {
   const a = w.anchor
   if (!a || Math.hypot(pos.x - a.x, pos.y - a.y, pos.z - a.z) > s.radius) {
-    return { ...w, anchor: { x: pos.x, y: pos.y, z: pos.z }, since: now, failures: 0, successes: 0, level: 0, nextAt: 0 }
+    return { ...w, anchor: { x: pos.x, y: pos.y, z: pos.z }, since: now, failures: 0, successes: 0, level: 0, nextAt: 0, lastOk: null, sameOk: 0, noops: 0 }
   }
   return w
 }
 
-/** An action ended (not the unstick ones). Pure. */
-export function noteStuckResult (w: StuckWatch, ok: boolean): StuckWatch {
-  return ok ? { ...w, successes: w.successes + 1 } : { ...w, failures: w.failures + 1 }
+/**
+ * An action ended (not the unstick ones). `key` ("action|message") tells a success that repeats
+ * the one before it exactly: from the `noopRepeats`-th such success in a row (in this spot: moving
+ * starts the watch over) each counts as a failure, since it changed nothing. Pure.
+ */
+export function noteStuckResult (w: StuckWatch, ok: boolean, key?: string, s: Pick<UnstickSettings, 'noopRepeats'> = UNSTICK_DEFAULTS): StuckWatch {
+  if (!ok) return { ...w, failures: w.failures + 1, lastOk: null, sameOk: 0 }
+  const same = key !== undefined && key === w.lastOk ? (w.sameOk ?? 1) + 1 : 1
+  const next = { ...w, lastOk: key ?? null, sameOk: same }
+  if (s.noopRepeats > 0 && key !== undefined && same >= s.noopRepeats) return { ...next, failures: w.failures + 1, noops: (w.noops ?? 0) + 1 }
+  return { ...next, successes: w.successes + 1 }
 }
 
 /**

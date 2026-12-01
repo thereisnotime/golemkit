@@ -26,7 +26,7 @@ import { stillLeft } from '../../../skills/tactics.ts'
 import { creeperFuseLit, shieldDisabled } from '../../../skills/fight.ts'
 import { creeperWatch } from '../../../skills/creeperPlan.ts'
 import { creeperSettingsOf, litFor } from '../../../skills/creeper.ts'
-import { safetyNow, readSituation, safetyOf, registerAgent, ESCAPES } from '../../../skills/safety.ts'
+import { safetyNow, readSituation, safetyOf, registerAgent, ESCAPES, noteSafetyOutcome } from '../../../skills/safety.ts'
 import type { SafetyOption } from '../../../skills/safetyPlan.ts'
 import { creeperHow } from '../../../skills/creeperPlan.ts'
 import { stuckIn } from '../../../skills/hazard.ts'
@@ -64,6 +64,8 @@ export interface ReflexOptions {
 /** Actions the ranged reflex never interrupts. */
 /** The actions stay_safe runs for a safety planner option. */
 const SAFETY_OPTION_OF: Record<string, SafetyOption> = { shelter: 'shelter', go_home: 'go_home', flee: 'flee', sleep: 'sleep', eat: 'eat', defend: 'fight' }
+/** The reflexes' actions as the safety options they carry out (ranged_defense is its cover). */
+const REFLEX_OPTION_OF: Record<string, SafetyOption> = { ...SAFETY_OPTION_OF, ranged_defense: 'cover' }
 
 const RANGED_KEEP = new Set(['creeper', 'ranged_defense', 'retreat', 'bunker', 'pillar', 'climb_out', 'eat', 'water_bucket', 'air', 'defend_player', 'pvp_engage', 'hunt_player'])
 
@@ -465,9 +467,13 @@ export const reflexes = (defaults: ReflexOptions = {}) => {
       let lastFail = ''
       if (typeof agent.on === 'function') {
         scope.on(agent, 'actionEnd', (info: ActionInfo, result: ActionResult) => {
+          // the reflexes' own safety picks feed the planner's no-progress guard (stay_safe notes its own)
+          const opt = info.caller?.kind === 'reflex' ? REFLEX_OPTION_OF[info.name] : undefined
+          if (opt && noteSafetyOutcome(bot, agent, opt)) agent.log.info(`reflex: ${info.name} keeps finishing with nothing changed: the planner passes over ${opt} for a while`)
           if (UNSTICK_IGNORE.has(info.name)) return
-          stuck = noteStuckResult(stuck, !!result.ok)
+          stuck = noteStuckResult(stuck, !!result.ok, `${info.name}|${result.message}`, unstickSettings(agent.settings.unstick))
           if (!result.ok) lastFail = `${info.name}: ${result.message}`
+          else if ((stuck.sameOk ?? 0) >= Math.max(1, unstickSettings(agent.settings.unstick).noopRepeats) && unstickSettings(agent.settings.unstick).noopRepeats > 0) lastFail = `${info.name} done ${stuck.sameOk} times in a row with nothing changed: ${result.message}`
         })
       }
       const stuckCheck = () => {
@@ -489,7 +495,7 @@ export const reflexes = (defaults: ReflexOptions = {}) => {
         const mins = Math.round((now - stuck.since) / 60_000)
         const around = surroundingsText(bot)
         const where = sit ? `${sit.inWater ? ', in water' : ''}${sit.onTree ? ', up a tree' : ''}${sit.reach < 30 ? `, room for ${sit.reach} cells` : ''}${sit.sky ? '' : ', under a roof'}` : ''
-        agent.log.info(`stuck: within ${s.radius} blocks of ${fmtPos(stuck.anchor!)} for ${mins} min, ${stuck.failures} failed actions (${stuck.successes} ok)${where}; trying ${step}; around the feet ${around}`)
+        agent.log.info(`stuck: within ${s.radius} blocks of ${fmtPos(stuck.anchor!)} for ${mins} min, ${stuck.failures} failed actions (${stuck.noops ? `${stuck.noops} of them repeats that changed nothing, ` : ''}${stuck.successes} ok)${where}; trying ${step}; around the feet ${around}`)
         const why = `${mins} min in one spot${where}${lastFail ? `; last failure: ${lastFail.slice(0, 160)}` : ''}`
         unstickBusy = true
         stuck = afterUnstick(stuck, step, now, s, free)

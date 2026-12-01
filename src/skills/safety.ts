@@ -6,7 +6,7 @@ import type { Bot } from 'mineflayer'
 import { Vec3 } from 'vec3'
 import type { Agent, ActionContext } from '../core/index.ts'
 import { defineAction, ok, fail, z, fmtPos, goals, goto, sleep, checkAborted, timeFrozen } from '../core/index.ts'
-import { safetyPlan, safetySettings, exitPoint, toDawnS, runRoom, type SafetySituation, type SafetyDecision, type SafetyOption, type SafetySettings } from './safetyPlan.ts'
+import { safetyPlan, safetySettings, exitPoint, toDawnS, runRoom, newSafetyProgress, noteSafetyRun, ineffectiveOptions, threatNames, type SafetySituation, type SafetyDecision, type SafetyOption, type SafetySettings, type SafetyProgress } from './safetyPlan.ts'
 import { homeThroughThreats } from './retreatPlan.ts'
 import { threatsAround, defenceOf, difficultyOf, bestCarriedWeapon, retreatOf } from './retreat.ts'
 import { recoverStep } from './retreatPlan.ts'
@@ -129,7 +129,7 @@ export function readSituation (bot: Bot, agent: Agent, o: SituationOpts = {}): S
     const md = e?.metadata as unknown[] | undefined
     const lit = t.name === 'creeper' && e ? creeperFuseLit(e) : false
     return {
-      name: t.name, dist: t.dist, los: t.los, lit, litMs: lit ? litFor(bot, e) : 0,
+      name: t.name, dist: t.dist, los: t.los, reachable: t.reachable, lit, litMs: lit ? litFor(bot, e) : 0,
       baby: md?.[16] === true, inWater: bot.blockAt(t.pos as any)?.name === 'water', health: typeof md?.[9] === 'number' ? md[9] as number : null
     }
   })
@@ -187,6 +187,7 @@ export function readSituation (bot: Bot, agent: Agent, o: SituationOpts = {}): S
     shelterFails: o.shelterFails,
     homeBlocked: o.homeBlocked,
     current: o.current,
+    ineffective: ineffectiveOptions(progressOf(bot), Date.now()),
     allow: { go_home: !!agent.getAction?.('go_home'), shelter: !!agent.getAction?.('shelter'), cover: !!agent.getAction?.('ranged_defense'), ...o.allow }
   }
 }
@@ -216,6 +217,25 @@ export function safetyNow (bot: Bot, agent: Agent, o: SituationOpts = {}): Safet
   const d = safetyPlan(readSituation(bot, agent, o), safetyOf(agent))
   cache.set(bot, { at: Date.now(), key, d })
   return d
+}
+
+const progress = new WeakMap<Bot, SafetyProgress>()
+const progressOf = (bot: Bot): SafetyProgress => progress.get(bot) ?? newSafetyProgress()
+
+/**
+ * A safety option finished (stay_safe's pick, a reflex's): noted for the no-progress guard
+ * (safetyPlan.noteSafetyRun), which makes the planner pass over an option that keeps finishing
+ * with nothing changed. Returns true when this run made the option count as not working.
+ */
+export function noteSafetyOutcome (bot: Bot, agent: Agent, option: SafetyOption): boolean {
+  if (!bot.entity) return false
+  const before = progressOf(bot)
+  const p = bot.entity.position
+  const now = Date.now()
+  const next = noteSafetyRun(before, { option, at: now, pos: { x: p.x, y: p.y, z: p.z }, threats: threatNames(threatsAround(bot, 24)), health: bot.health }, safetyOf(agent))
+  progress.set(bot, next)
+  cache.delete(bot)
+  return (next.until[option] ?? 0) > now && next.until[option] !== before.until[option]
 }
 
 /** Options that mean getting away from the fight (escape.ts runs them). */

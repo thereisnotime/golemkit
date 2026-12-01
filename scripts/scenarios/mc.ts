@@ -51,6 +51,8 @@ export interface McSetup {
   protectedZone?: { box: Box, mode: 'told' | 'server' }
   /** Entities tagged with this belong to the scenario (summoned mobs). */
   tag: string
+  /** An action started more often than this fails the scenario at once (a loop): `{ flee: 3 }`. */
+  maxActions?: Record<string, number>
 }
 
 /** Gamerules a scenario may change, with the test server's value to put back afterwards. */
@@ -70,6 +72,8 @@ export type McGoal =
   /** The goal does not hold (say, no longer sheltered). */
   | { type: 'not', of: McGoal }
   | { type: 'any', of: McGoal[] }
+  /** Running an action other than these (its work, not a safety action) for at least `minS` seconds. */
+  | { type: 'acting', except: string[], minS: number }
 
 export type McScenario = ScenarioSpec<McSetup, McGoal>
 
@@ -214,6 +218,8 @@ export interface GoalView {
   tagCount (tag: string): Promise<number>
   /** Closed in where it stands: a roof within 3 and no open side at the feet or head. */
   sheltered? (): boolean
+  /** The action running now and for how long, seconds; null with none. */
+  action? (): { name: string, forS: number } | null
 }
 
 export async function goalHolds (g: McGoal, v: GoalView): Promise<boolean> {
@@ -231,7 +237,14 @@ export async function goalHolds (g: McGoal, v: GoalView): Promise<boolean> {
     case 'not': return !await goalHolds(g.of, v)
     case 'all': { for (const x of g.of) if (!await goalHolds(x, v)) return false; return true }
     case 'any': { for (const x of g.of) if (await goalHolds(x, v)) return true; return false }
+    case 'acting': { const a = v.action?.(); return !!a && !g.except.includes(a.name) && a.forS >= g.minS }
   }
+}
+
+/** The first action over its limit (setup.maxActions), as a violation, else null. Pure. */
+export function actionLimitBroken (counts: Record<string, number>, limits: Record<string, number> | undefined): string | null {
+  for (const [name, max] of Object.entries(limits ?? {})) if ((counts[name] ?? 0) > max) return `${name} started ${counts[name]} times (at most ${max}): a loop`
+  return null
 }
 
 /** Does a box hold this block position? */

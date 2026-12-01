@@ -1746,20 +1746,20 @@
       },
       {
         "name": "flee",
-        "description": "Run away from the nearest hostile mob until it is a safe distance away (sprinting, steered around drops and water, from melee mobs).",
+        "description": "Run away from the nearest hostile mob that can hurt it (a shooter that sees it, a melee mob with a way to it) until that mob no longer can, or is `distance` away (sprinting, steered around drops and water, from melee mobs).",
         "inputSchema": {
           "$schema": "https://json-schema.org/draft/2020-12/schema",
           "type": "object",
           "properties": {
             "distance": {
               "default": 16,
-              "description": "how far to get from the mob",
+              "description": "how far to get from the mob, at most",
               "type": "number",
               "minimum": 4,
               "maximum": 48
             },
             "entityId": {
-              "description": "run from this mob instead of the nearest hostile one",
+              "description": "run from this mob instead of the nearest one that can hurt it",
               "type": "integer",
               "minimum": -9007199254740991,
               "maximum": 9007199254740991
@@ -3868,20 +3868,20 @@
       },
       {
         "name": "flee",
-        "description": "Run away from the nearest hostile mob until it is a safe distance away (sprinting, steered around drops and water, from melee mobs).",
+        "description": "Run away from the nearest hostile mob that can hurt it (a shooter that sees it, a melee mob with a way to it) until that mob no longer can, or is `distance` away (sprinting, steered around drops and water, from melee mobs).",
         "inputSchema": {
           "$schema": "https://json-schema.org/draft/2020-12/schema",
           "type": "object",
           "properties": {
             "distance": {
               "default": 16,
-              "description": "how far to get from the mob",
+              "description": "how far to get from the mob, at most",
               "type": "number",
               "minimum": 4,
               "maximum": 48
             },
             "entityId": {
-              "description": "run from this mob instead of the nearest hostile one",
+              "description": "run from this mob instead of the nearest one that can hurt it",
               "type": "integer",
               "minimum": -9007199254740991,
               "maximum": 9007199254740991
@@ -7871,20 +7871,20 @@
       },
       {
         "name": "flee",
-        "description": "Run away from the nearest hostile mob until it is a safe distance away (sprinting, steered around drops and water, from melee mobs).",
+        "description": "Run away from the nearest hostile mob that can hurt it (a shooter that sees it, a melee mob with a way to it) until that mob no longer can, or is `distance` away (sprinting, steered around drops and water, from melee mobs).",
         "inputSchema": {
           "$schema": "https://json-schema.org/draft/2020-12/schema",
           "type": "object",
           "properties": {
             "distance": {
               "default": 16,
-              "description": "how far to get from the mob",
+              "description": "how far to get from the mob, at most",
               "type": "number",
               "minimum": 4,
               "maximum": 48
             },
             "entityId": {
-              "description": "run from this mob instead of the nearest hostile one",
+              "description": "run from this mob instead of the nearest one that can hurt it",
               "type": "integer",
               "minimum": -9007199254740991,
               "maximum": 9007199254740991
@@ -11719,20 +11719,20 @@
       },
       {
         "name": "flee",
-        "description": "Run away from the nearest hostile mob until it is a safe distance away (sprinting, steered around drops and water, from melee mobs).",
+        "description": "Run away from the nearest hostile mob that can hurt it (a shooter that sees it, a melee mob with a way to it) until that mob no longer can, or is `distance` away (sprinting, steered around drops and water, from melee mobs).",
         "inputSchema": {
           "$schema": "https://json-schema.org/draft/2020-12/schema",
           "type": "object",
           "properties": {
             "distance": {
               "default": 16,
-              "description": "how far to get from the mob",
+              "description": "how far to get from the mob, at most",
               "type": "number",
               "minimum": 4,
               "maximum": 48
             },
             "entityId": {
-              "description": "run from this mob instead of the nearest hostile one",
+              "description": "run from this mob instead of the nearest one that can hurt it",
               "type": "integer",
               "minimum": -9007199254740991,
               "maximum": 9007199254740991
@@ -13841,20 +13841,20 @@
       },
       {
         "name": "flee",
-        "description": "Run away from the nearest hostile mob until it is a safe distance away (sprinting, steered around drops and water, from melee mobs).",
+        "description": "Run away from the nearest hostile mob that can hurt it (a shooter that sees it, a melee mob with a way to it) until that mob no longer can, or is `distance` away (sprinting, steered around drops and water, from melee mobs).",
         "inputSchema": {
           "$schema": "https://json-schema.org/draft/2020-12/schema",
           "type": "object",
           "properties": {
             "distance": {
               "default": 16,
-              "description": "how far to get from the mob",
+              "description": "how far to get from the mob, at most",
               "type": "number",
               "minimum": 4,
               "maximum": 48
             },
             "entityId": {
-              "description": "run from this mob instead of the nearest hostile one",
+              "description": "run from this mob instead of the nearest one that can hurt it",
               "type": "integer",
               "minimum": -9007199254740991,
               "maximum": 9007199254740991

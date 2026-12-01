@@ -3,10 +3,11 @@
 import type { Bot } from 'mineflayer'
 import type { Agent } from '../core/index.ts'
 import {
-  defineSkill, defineAction, z, noParams, ok, fail, goals, fmtPos, nearestHostile,
+  defineSkill, defineAction, z, noParams, ok, fail, goals, fmtPos, isHostile,
   checkAborted, swimUp, travel, oxygen, dangerMemory, DEATH_ZONE_KIND, FLYING
 } from '../core/index.ts'
 import { sprintAway } from './escape.ts'
+import { threatensNow } from './retreat.ts'
 import { isRangedMob } from './weapons.ts'
 import { gotoWithin as walkWithin, GotoTimeoutError } from './world.ts'
 import { prepareTripAction } from './trip.ts'
@@ -396,23 +397,32 @@ const gotoPlace = defineAction({
 
 const flee = defineAction({
   name: 'flee',
-  description: 'Run away from the nearest hostile mob until it is a safe distance away (sprinting, steered around drops and water, from melee mobs).',
+  description: 'Run away from the nearest hostile mob that can hurt it (a shooter that sees it, a melee mob with a way to it) until that mob no longer can, or is `distance` away (sprinting, steered around drops and water, from melee mobs).',
   params: z.object({
-    distance: z.number().min(4).max(48).default(16).describe('how far to get from the mob'),
-    entityId: z.number().int().optional().describe('run from this mob instead of the nearest hostile one')
+    distance: z.number().min(4).max(48).default(16).describe('how far to get from the mob, at most'),
+    entityId: z.number().int().optional().describe('run from this mob instead of the nearest one that can hurt it')
   }),
   async run ({ bot, signal }, { distance, entityId }) {
     const picked = entityId !== undefined ? bot.entities[entityId] : undefined
-    const mob = picked && picked.type !== 'player' ? picked : nearestHostile(bot, bot.entity.position, distance)
-    if (!mob) return ok('nothing to flee from')
+    // the planner's own reach test (safetyPlan.threatens): a pillager out of sight of a pit is nothing to run from
+    const mob = picked && picked.type !== 'player'
+      ? picked
+      : bot.nearestEntity(e => isHostile(e) && e.position.distanceTo(bot.entity.position) <= distance && threatensNow(bot, e))
+    if (!mob) return ok('nothing here can hurt it')
+    // got away = the same test turned false (or it is `distance` off), never "the walk ended"
+    const away = () => !threatensNow(bot, mob) || mob.position.distanceTo(bot.entity.position) >= distance
+    if (entityId === undefined && away()) return ok(`the ${mob.name} can't hurt it here`)
     // melee mobs: the pathfinder's back-off re-plans under every hit and two zombies kept up with it, so sprint by hand
     if (!isRangedMob(mob.name) && !FLYING.has(mob.name ?? '')) {
       const d = await sprintAway(bot, signal, distance, 15_000)
-      return d >= Math.min(12, distance) ? ok(`got away from ${mob.name} (${d === Infinity ? 'none left near' : `${Math.round(d)} blocks`})`) : fail(`couldn't get away from ${mob.name} (${Math.round(d)} blocks)`)
+      const done = entityId === undefined ? away() : d >= Math.min(12, distance)
+      return done ? ok(`got away from ${mob.name} (${d === Infinity ? 'none left near' : `${Math.round(d)} blocks`})`) : fail(`couldn't get away from ${mob.name} (${Math.round(d)} blocks)`)
     }
-    const away = new goals.GoalInvert(new goals.GoalFollow(mob, distance))
-    const done = await gotoWithin(bot, away, signal, 15000).catch(() => false)
-    return done ? ok(`got away from ${mob.name}`) : fail(`couldn't get away from ${mob.name}`)
+    const start = bot.entity.position.clone()
+    await gotoWithin(bot, new goals.GoalInvert(new goals.GoalFollow(mob, distance)), signal, 15000).catch(() => false)
+    checkAborted(signal)
+    const moved = bot.entity.position.distanceTo(start)
+    return away() ? ok(`got away from ${mob.name} (moved ${Math.round(moved)} blocks)`) : fail(`couldn't get away from ${mob.name} (moved ${Math.round(moved)} blocks, it can still hit it)`)
   }
 })
 

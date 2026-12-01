@@ -29,6 +29,17 @@
 //   creeper  bait an unlit creeper so it blows up out of reach (never near the base)
 //   none     carry on: every threat hits undefended and the night does what it does
 //
+// Only threats that can get at the bot now count for fighting, running and taking cover
+// (`threatens`): a shooter with a line of sight within its range, a melee mob with a way to it, and
+// nothing at all for a bot sealed in. An option whose goal already holds (nothing left to run from,
+// no shooter that sees it, sealed in, home) is refused (`alreadyDone`), so carrying on wins and
+// the work behaviours get the body back. An option that ran `noProgressRepeats` times in
+// `noProgressWindowS` with nothing changing (same spot, same mobs, same health) is passed over for
+// `noProgressCooldownS`, doubling each time in a row up to `noProgressMaxCooldownS`
+// (`noteSafetyRun`, `ineffectiveOptions`): what it measurably does is nothing, which is what
+// carrying on does too. Pax "fled" from a pillager 2299 times from a sealed pit, each run a
+// success without a step.
+//
 // Being out at night costs `nightDps` a second, scaled by armour and weapon. The option with the
 // lowest loss wins when it beats carrying on by `minGain`; the running option counts `stick`
 // cheaper so it doesn't flap at the edge. Two hard rules come first: a lit creeper in blast range
@@ -59,7 +70,11 @@ export const SafetySchema = z.object({
   maxShelterTries: z.number().int().min(1).max(10).default(4).describe('failed shelter attempts in a row before it only holds its ground'),
   maxExitWalk: z.number().min(0).max(128).default(56).describe('walk at most this far out of a protected area (spawn) to dig in'),
   walkFactor: z.number().min(1).max(3).default(1.4).describe('path length over straight distance, for walks home, to land and out of protection'),
-  frozenHoldMinutes: z.number().min(1).max(240).default(10).describe('with no dawn coming (the clock stopped at night, or dark where it stands), stay sealed in at most this long unless a mob is within 8 blocks')
+  frozenHoldMinutes: z.number().min(1).max(240).default(10).describe('with no dawn coming (the clock stopped at night, or dark where it stands), stay sealed in at most this long unless a mob is within 8 blocks'),
+  noProgressRepeats: z.number().int().min(2).max(50).default(3).describe('the same option finishing this many times in a row with nothing changed (same spot, same mobs, same health) counts as not working'),
+  noProgressWindowS: z.number().min(10).max(3600).default(120).describe('within this many seconds'),
+  noProgressCooldownS: z.number().min(10).max(3600).default(180).describe('an option that is not working is passed over this long (it changed nothing, so it gains nothing over carrying on); doubles each time in a row'),
+  noProgressMaxCooldownS: z.number().min(10).max(86_400).default(1800).describe('the longest an option that is not working is passed over')
 })
 export type SafetySettings = z.infer<typeof SafetySchema>
 export const SAFETY_DEFAULTS: SafetySettings = SafetySchema.parse({})
@@ -92,6 +107,8 @@ export interface SafetyThreat {
   inWater?: boolean
   /** Health from its metadata, when known. */
   health?: number | null
+  /** A melee mob has a way to the bot (not walled out). Default true. */
+  reachable?: boolean
 }
 
 export interface SafetySituation {
@@ -164,6 +181,8 @@ export interface SafetySituation {
   current?: SafetyOption | null
   /** Options switched off (stay_safe options, the actions the agent has). */
   allow?: Partial<Record<SafetyOption, boolean>>
+  /** Options that ran lately without changing anything (ineffectiveOptions): passed over. */
+  ineffective?: readonly SafetyOption[]
 }
 
 export interface ScoredOption {
@@ -206,6 +225,8 @@ const SPRINT_FOOD = 6
 const BOW_MIN = 5
 /** Share of arrows a shield raised while closing in on a shooter stops. */
 const SHIELD_RAISED = 0.9
+/** How far a run goes: past the reach every threat is counted in (threatens). */
+export const FLEE_DISTANCE = RANGED_REACH + 4
 /** Open ground a run needs to shake melee mobs off, blocks. */
 export const FLEE_ROOM = 16
 const FLYERS = new Set(['phantom', 'ghast', 'vex', 'blaze', 'breeze', 'bee'])
@@ -259,6 +280,36 @@ const endingNight = (s: SafetySituation) => s.night && !s.frozen
 export const noDawn = (s: Pick<SafetySituation, 'night' | 'frozen' | 'dark'>): boolean => (s.night && !!s.frozen) || (!s.night && !!s.dark)
 const shooting = (t: SafetyThreat) => ranged(t) && t.los !== false && t.dist <= RANGED_REACH
 
+/**
+ * Can this mob hurt the bot now? The one definition the planner and the actions that carry out its
+ * picks share (flee's "got away" is this turning false). A shooter needs a line of sight and to be
+ * within its range; a melee mob a way to the bot (`reachable`) and to be within 16 blocks; nothing
+ * gets at a bot sealed in (a lit creeper is the hard rule's). Pure.
+ */
+export function threatens (t: SafetyThreat, s: { sealed?: boolean } = {}): boolean {
+  if (s.sealed) return false
+  if (ranged(t)) return shooting(t)
+  return t.reachable !== false && t.dist <= RANGED_REACH
+}
+
+/** The threats that can hurt it now, lit creepers left to the hard rule. */
+const live = (s: SafetySituation, threats = s.threats) => threats.filter(t => !t.lit && threatens(t, s))
+
+/**
+ * Why an option has nothing left to do (its goal already holds), else null: running or fighting
+ * with nothing that can reach it, cover with no shooter that sees it, shelter sealed in, going home
+ * at home. Such an option is never picked, so carrying on wins. Pure.
+ */
+export function alreadyDone (option: SafetyOption, s: SafetySituation): string | null {
+  switch (option) {
+    case 'fight': case 'flee': return live(s).length ? null : 'nothing that can reach it now'
+    case 'cover': return live(s).some(ranged) ? null : 'no shooter can see it'
+    case 'shelter': return s.sealed ? 'already sealed in' : null
+    case 'go_home': return s.atHome ? 'home already' : null
+    default: return null
+  }
+}
+
 interface Ctx { s: SafetySituation, o: SafetySettings, H: number }
 
 /** Damage per second from one mob hitting every cooldown, after armour, shield and difficulty. */
@@ -278,6 +329,7 @@ function arrival (t: SafetyThreat): number {
   const h = mobHit(t.name) ?? (t.name === 'creeper' ? { speed: 2.5, ranged: false } : null)
   if (!h) return Infinity
   if (h.ranged) return shooting(t) ? 0 : Infinity
+  if (t.reachable === false) return Infinity
   const speed = h.speed * (t.baby ? 1.5 : 1) * (t.name === 'drowned' && t.inWater ? 2 : 1)
   return Math.max(0, t.dist - MELEE_REACH) / speed
 }
@@ -310,7 +362,7 @@ function undefended (threats: readonly SafetyThreat[], c: Ctx, seconds: number):
 
 function fight (c: Ctx, threats = c.s.threats): Cost {
   const { s, o, H } = c
-  const close = threats.filter(t => t.dist <= RANGED_REACH && !t.lit && !(ranged(t) && t.los === false))
+  const close = live(s, threats)
   if (!close.length) return 'nothing to fight'
   const canShoot = (m: SafetyThreat) => !!s.bow && (ranged(m) || FLYERS.has(m.name)) && m.dist >= BOW_MIN
   const ghast = close.find(m => m.name === 'ghast' && !canShoot(m))
@@ -352,7 +404,7 @@ function fight (c: Ctx, threats = c.s.threats): Cost {
 
 function flee (c: Ctx, threats = c.s.threats): Cost {
   const { s, o, H } = c
-  const close = threats.filter(t => t.dist <= RANGED_REACH && !t.lit)
+  const close = live(s, threats)
   if (!close.length) return 'nothing to flee from'
   const catcher = close.find(t => t.dist <= 12 && (FLYERS.has(t.name) || OUTRUN_US.has(t.name) || (t.baby && !ranged(t)) || (t.name === 'drowned' && t.inWater)))
   if (catcher) return `a ${catcher.baby ? 'baby ' : ''}${catcher.name} would catch it`
@@ -371,12 +423,12 @@ function flee (c: Ctx, threats = c.s.threats): Cost {
     for (const t of close) if (!ranged(t)) damage += dps(t, c) * o.landed * Math.max(0, H - arrival(t) - runFor)
   }
   damage += exposure(c, 'open') * Math.max(0, H - 4)
-  return { damage, extra: s.escorting ? o.escortCost : 0, params: { distance: 20 }, why: `run${sprint ? '' : ' (too hungry to sprint)'}${cornered ? ` (only ${Math.round(s.runRoom!)} blocks of room)` : ''}` }
+  return { damage, extra: s.escorting ? o.escortCost : 0, params: { distance: FLEE_DISTANCE }, why: `run${sprint ? '' : ' (too hungry to sprint)'}${cornered ? ` (only ${Math.round(s.runRoom!)} blocks of room)` : ''}` }
 }
 
 function cover (c: Ctx): Cost {
   const { s, o, H } = c
-  const shooters = s.threats.filter(t => shooting(t) || (ranged(t) && t.los !== false && t.dist <= 24))
+  const shooters = live(s).filter(ranged)
   if (!shooters.length) return 'no shooter with a line to it'
   // the quickest way out of sight: a cover spot, a wall where it stands, digging in; else backing out of range
   const ways: [string, number | null, string][] = [
@@ -387,7 +439,7 @@ function cover (c: Ctx): Cost {
   const way = ways.filter((w): w is [string, number, string] => w[1] !== null).sort((a, b) => a[1] - b[1])[0] ?? ['away', 4, 'backing out of range']
   const [mode, hide, how] = way
   let damage = shooters.reduce((a, t) => a + dps(t, c) * hide, 0)
-  const melee = s.threats.filter(t => !ranged(t) && !t.lit && t.dist <= RANGED_REACH)
+  const melee = live(s).filter(t => !ranged(t))
   damage += melee.reduce((a, t) => a + dps(t, c) * o.landed * Math.max(0, H - arrival(t)), 0)
   // the shooters are still there afterwards, unless they burn
   const burn = !s.night && !s.dark && shooters.every(t => BURNS.has(t.name))
@@ -407,9 +459,9 @@ function shelter (c: Ctx): Cost {
   if (s.sealed) return 'already sealed in'
   if ((s.shelterFails ?? 0) >= o.maxShelterTries) return `${s.shelterFails} shelters failed`
   if (s.hazard) return s.hazard
-  if (!s.night && !s.dark && !s.threats.some(t => t.dist <= RANGED_REACH)) return 'nothing to hide from by day'
+  if (!s.night && !s.dark && !live(s).length) return 'nothing to hide from by day'
   // no morning to wait for: hiding only from mobs in reach, never from the dark itself
-  if (noDawn(s) && !s.threats.some(t => t.dist <= RANGED_REACH)) return s.night ? 'no dawn to wait for (the clock is stopped)' : 'nothing in reach, and the dark here stays'
+  if (noDawn(s) && !live(s).length) return s.night ? 'no dawn to wait for (the clock is stopped)' : 'nothing in reach, and the dark here stays'
   // first get somewhere it may dig and build: out of a protected area, onto land
   let walk = 0
   const notes: string[] = []
@@ -474,7 +526,7 @@ function goHome (c: Ctx): Cost {
   let damage = exposure(c, 'open') * Math.min(walkS, H)
   const r = flee(c)
   if (typeof r !== 'string') damage += r.damage - exposure(c, 'open') * Math.max(0, H - 4)
-  else if (s.threats.some(t => t.dist <= RANGED_REACH && !t.lit)) return r
+  else if (live(s).length) return r
   if (s.home.throughThreats) damage += s.threats.filter(t => !ranged(t) && t.dist <= 12).reduce((a, t) => a + dps(t, c) * 3, 0)
   // a bed beats home at night when both are there
   return { damage, extra: (s.escorting ? o.escortCost : 0) + (s.night && s.bed ? 0.5 : 0), params: {}, why: `walk home, ${Math.round(s.home.dist)} blocks (about ${Math.round(walkS)} s)` }
@@ -495,7 +547,7 @@ function hold (c: Ctx): Cost {
   const { s, H } = c
   const where = here(s)
   // sealed in, the mobs outside can't get at it (a creeper's blast aside, which the hard rule handles)
-  const near = where === 'sealed' ? undefined : s.threats.find(t => t.dist <= RANGED_REACH && !t.lit && (!ranged(t) || t.los !== false))
+  const near = where === 'sealed' ? undefined : live(s)[0]
   if (near) return `a ${near.name} close`
   // no dawn coming: sealed in, it waits a while for the mobs to go, then carries on unless one is close
   if (where === 'sealed' && noDawn(s) && (s.sealedS ?? 0) >= c.o.frozenHoldMinutes * 60 && !s.threats.some(t => !t.lit && t.dist <= HOLD_CLOSE)) {
@@ -508,7 +560,7 @@ function hold (c: Ctx): Cost {
 
 function bait (c: Ctx): Cost {
   const { s, o } = c
-  const cr = s.threats.find(t => t.name === 'creeper' && !t.lit && t.dist <= 8)
+  const cr = s.threats.find(t => t.name === 'creeper' && !t.lit && t.dist <= 8 && threatens(t, s))
   if (!cr) return 'no creeper walking up'
   if (s.nearBase) return 'no baiting by the base'
   const others = s.threats.filter(t => t !== cr)
@@ -526,7 +578,7 @@ function none (c: Ctx): Cost {
   // counts where it stands (production Pax held a shelter 18 hours at a frozen night).
   const where = endingNight(s) && !s.atHome ? 'open' : here(s)
   let damage = undefended(s.threats, c, H) + exposure(c, where) * H
-  for (const t of s.threats) if (t.name === 'creeper' && !t.lit && t.dist <= 8) damage += blast(1.5, s.defence, s.difficulty) * 0.8
+  for (const t of s.threats) if (t.name === 'creeper' && !t.lit && t.dist <= 8 && t.reachable !== false) damage += blast(1.5, s.defence, s.difficulty) * 0.8
   return { damage, params: {}, why: 'carry on' }
 }
 
@@ -548,6 +600,9 @@ function scoreAll (c: Ctx, withEat: boolean): { scores: ScoredOption[], refused:
   const base = score('none', none(c))!
   for (const [option, f] of SCORERS) {
     if (c.s.allow?.[option] === false) { refused.push({ option, why: 'switched off' }); continue }
+    const done = alreadyDone(option, c.s)
+    if (done) { refused.push({ option, why: `already done: ${done}` }); continue }
+    if (c.s.ineffective?.includes(option)) { refused.push({ option, why: 'not working lately: it ran again and again with nothing changed' }); continue }
     const x = score(option, f(c))
     if (x) scores.push(x)
   }
@@ -681,3 +736,69 @@ export function runRoom (start: { x: number, y: number, z: number }, away: { x: 
   }
   return best
 }
+
+// ---- options that do nothing: the no-progress guard ----
+
+/** One safety option that finished: where, against what, at what health. */
+export interface SafetyRun {
+  option: SafetyOption
+  /** ms */
+  at: number
+  pos: { x: number, y: number, z: number }
+  /** The kinds of mob about, sorted ("pillager,skeleton"). */
+  threats: string
+  health: number
+}
+
+export interface SafetyProgress {
+  runs: SafetyRun[]
+  /** Option -> until when (ms) it counts as not working. */
+  until: Partial<Record<SafetyOption, number>>
+  /** Option -> times in a row it was found not working (the cooldown doubles each). */
+  strikes: Partial<Record<SafetyOption, number>>
+  /** Option -> its last run (a run that changed something since clears the strikes). */
+  last: Partial<Record<SafetyOption, SafetyRun>>
+}
+
+export const newSafetyProgress = (): SafetyProgress => ({ runs: [], until: {}, strikes: {}, last: {} })
+
+/** Options that never count as not working: carrying on and holding still are meant to change nothing. */
+const STILL = new Set<SafetyOption>(['none', 'hold', 'sleep', 'air'])
+
+/** Two runs left things as they were: within a block, the same mobs, health within one point. Pure. */
+export function sameOutcome (a: SafetyRun, b: SafetyRun): boolean {
+  return Math.hypot(a.pos.x - b.pos.x, a.pos.y - b.pos.y, a.pos.z - b.pos.z) <= 1 && a.threats === b.threats && Math.abs(a.health - b.health) < 1
+}
+
+/**
+ * Notes an option that finished (ok or not). When it is the `noProgressRepeats`-th run in a row of
+ * that option within `noProgressWindowS` that left everything as it was, the option counts as not
+ * working for `noProgressCooldownS`, twice that the next time in a row, up to
+ * `noProgressMaxCooldownS`. A run that changed something clears its strikes. Pure.
+ */
+export function noteSafetyRun (p: SafetyProgress, run: SafetyRun, o: SafetySettings = SAFETY_DEFAULTS): SafetyProgress {
+  if (STILL.has(run.option)) return p
+  const prev = p.last[run.option]
+  const strikes = { ...p.strikes }
+  if (prev && !sameOutcome(prev, run)) delete strikes[run.option]
+  const last = { ...p.last, [run.option]: run }
+  const runs = [...p.runs.filter(r => run.at - r.at <= o.noProgressWindowS * 1000), run]
+  let same = 0
+  for (let i = runs.length - 1; i >= 0; i--) {
+    const r = runs[i]!
+    if (r.option !== run.option || !sameOutcome(r, run)) break
+    same++
+  }
+  if (same < o.noProgressRepeats) return { runs, until: p.until, strikes, last }
+  const n = (strikes[run.option] ?? 0) + 1
+  const cooldownS = Math.min(o.noProgressMaxCooldownS, o.noProgressCooldownS * 2 ** (n - 1))
+  return { runs: runs.filter(r => r.option !== run.option), until: { ...p.until, [run.option]: run.at + cooldownS * 1000 }, strikes: { ...strikes, [run.option]: n }, last }
+}
+
+/** The options not working at `now` (for SafetySituation.ineffective). Pure. */
+export function ineffectiveOptions (p: SafetyProgress, now: number): SafetyOption[] {
+  return (Object.entries(p.until) as [SafetyOption, number][]).filter(([, until]) => until > now).map(([o]) => o)
+}
+
+/** The kinds of mob about, sorted and once each, for SafetyRun.threats (a second pillager wandering in and out is no change). Pure. */
+export const threatNames = (threats: readonly { name: string }[]): string => [...new Set(threats.map(t => t.name))].sort().join(',')

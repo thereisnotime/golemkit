@@ -8,7 +8,8 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
   safetyPlan, safetySettings, deathChance, swellChance, exitPoint, toDawnS, runRoom, SAFETY_DEFAULTS, SafetySchema,
-  type SafetySituation, type SafetyThreat
+  threatens, alreadyDone, noteSafetyRun, ineffectiveOptions, newSafetyProgress, threatNames,
+  type SafetySituation, type SafetyThreat, type SafetyProgress
 } from '../src/skills/safetyPlan.ts'
 import { safetyScore } from '../src/adapters/minecraft-java/behaviors/safety.ts'
 import { TOGGLES } from '../src/core/toggles.ts'
@@ -42,7 +43,7 @@ const between = (r: () => number, a: number, b: number) => a + r() * (b - a)
 const MOBS = ['zombie', 'husk', 'zombie_villager', 'skeleton', 'stray', 'spider', 'creeper', 'pillager', 'witch', 'phantom', 'vindicator', 'drowned', 'enderman']
 
 function randomSituation (r: () => number): SafetySituation {
-  const threats: SafetyThreat[] = Array.from({ length: Math.floor(r() * 5) }, () => ({ name: pick(r, MOBS), dist: between(r, 1, 22), los: r() > 0.3, baby: r() > 0.9 }))
+  const threats: SafetyThreat[] = Array.from({ length: Math.floor(r() * 5) }, () => ({ name: pick(r, MOBS), dist: between(r, 1, 26), los: r() > 0.3, baby: r() > 0.9, reachable: r() > 0.15 }))
   return sit({
     health: Math.ceil(between(r, 1, 20)), food: Math.floor(between(r, 0, 20)), weapon: pick(r, WEAPONS), defence: r() > 0.6 ? ironSet : bare,
     hasFood: r() > 0.4, blocks: pick(r, [0, 0, 3, 16]), night: r() > 0.5, toDawnS: between(r, 30, 500), threats,
@@ -59,7 +60,7 @@ test('generated: the pick is always possible in the situation', () => {
     const d = safetyPlan(s)
     const ctx = JSON.stringify({ i, option: d.option, why: d.why, s })
     if (d.urgent) continue
-    const close = s.threats.filter(t => t.dist <= 12)
+    const close = s.threats.filter(t => t.dist <= 12 && t.reachable !== false)
     if (d.option === 'flee') assert.ok(!close.some(t => ['phantom', 'vindicator'].includes(t.name) || (t.baby && ['zombie', 'husk', 'zombie_villager', 'drowned', 'spider'].includes(t.name))), ctx)
     if (d.option === 'cover') assert.ok(s.threats.some(t => ['skeleton', 'stray', 'pillager', 'witch'].includes(t.name) && t.los !== false), ctx)
     if (d.option === 'go_home') assert.ok(s.home && !s.homeBlocked && !s.atHome, ctx)
@@ -73,6 +74,9 @@ test('generated: the pick is always possible in the situation', () => {
       if (d.params.method === 'enclose') assert.ok(s.canDig, 'never walls itself in without a way to dig out: ' + ctx)
     }
     if (d.option === 'none') assert.ok(d.gain < SAFETY_DEFAULTS.minGain, ctx)
+    // one definition of reach: fighting, running and cover only for a mob that can hurt it now
+    if (d.option === 'fight' || d.option === 'flee') assert.ok(s.threats.some(t => !t.lit && threatens(t, s)), ctx)
+    if (d.option === 'cover') assert.ok(s.threats.some(t => ['skeleton', 'stray', 'pillager', 'witch'].includes(t.name) && threatens(t, s)), ctx)
     assert.ok(Number.isFinite(d.gain), ctx)
   }
 })
@@ -402,4 +406,136 @@ test('a dark cave by day with nothing in reach: no shelter (the dark stays, ther
   // mobs in reach in the cave: sheltering is still on the table
   const d = safetyPlan(sit({ dark: true, weapon: fist, health: 6, threats: [{ name: 'zombie', dist: 8 }, { name: 'zombie', dist: 9 }] }))
   assert.ok(!d.refused.some(x => x.option === 'shelter' && /dark here stays/.test(x.why)), JSON.stringify(d.refused))
+})
+
+// ---- the flee loop (production Pax, 30 Nov to 1 Dec 2026): 27 hours in a 2-deep pit by world
+// spawn, `flee {distance:20}` 4643 times ("got away from pillager" 2299, "from skeleton" 2035),
+// every run a success without a step: a pillager and a skeleton 15 to 25 blocks off up on the
+// surface, with no line into the pit.
+
+const pit = { roofed: false, weapon: wood, food: 20, protectedHere: true, exitDist: 100 }
+const patrol: SafetyThreat[] = [{ name: 'pillager', dist: 15.5, los: false }, { name: 'skeleton', dist: 18, los: false }, { name: 'pillager', dist: 23, los: false }]
+
+test('reach: a shooter needs a line and its range, a melee mob a way in, nothing gets at a sealed bot', () => {
+  assert.equal(threatens({ name: 'pillager', dist: 15, los: false }), false)
+  assert.equal(threatens({ name: 'pillager', dist: 15, los: true }), true)
+  assert.equal(threatens({ name: 'skeleton', dist: 22, los: true }), false, 'out of its range')
+  assert.equal(threatens({ name: 'zombie', dist: 6 }), true)
+  assert.equal(threatens({ name: 'zombie', dist: 6, reachable: false }), false)
+  assert.equal(threatens({ name: 'zombie', dist: 20 }), false)
+  assert.equal(threatens({ name: 'zombie', dist: 2 }, { sealed: true }), false)
+  assert.equal(threatens({ name: 'skeleton', dist: 8, los: true }, { sealed: true }), false)
+})
+
+test('flee loop: shooters out of sight of the pit, by day and at night, never make it run, fight or take cover', () => {
+  const r = rng(7)
+  for (let i = 0; i < 400; i++) {
+    const threats = patrol.map(t => ({ ...t, dist: between(r, 15, 25) })).slice(0, 1 + Math.floor(r() * 3))
+    const isNight = r() > 0.5
+    const s = sit({ ...pit, threats, health: Math.ceil(between(r, 6, 20)), night: isNight, toDawnS: isNight ? between(r, 30, 500) : 0, sealed: r() > 0.7, shelterFails: Math.floor(r() * 5) })
+    const d = safetyPlan(s)
+    const ctx = JSON.stringify({ i, option: d.option, why: d.why, s })
+    assert.ok(!['flee', 'fight', 'cover'].includes(d.option), ctx)
+    for (const o of ['flee', 'fight', 'cover'] as const) assert.ok(d.refused.some(x => x.option === o && /already done/.test(x.why)), ctx)
+  }
+  // by day with nothing that can reach it, it carries on (the work behaviours walk it out of the pit)
+  const day = safetyPlan(sit({ ...pit, threats: patrol }))
+  assert.equal(day.option, 'none', day.why)
+  // a walking mob outside a 1-wide shaft has no way in either
+  const shaft = safetyPlan(sit({ ...pit, threats: [...patrol, { name: 'zombie', dist: 6, reachable: false }] }))
+  assert.equal(shaft.option, 'none', shaft.why)
+})
+
+test('already done: an option whose goal holds is never picked', () => {
+  assert.match(alreadyDone('flee', sit({ threats: patrol })) ?? '', /nothing/)
+  assert.equal(alreadyDone('flee', sit({ threats: [{ name: 'zombie', dist: 5 }] })), null)
+  assert.match(alreadyDone('cover', sit({ threats: [{ name: 'zombie', dist: 5 }, { name: 'skeleton', dist: 20, los: true }] })) ?? '', /shooter/)
+  assert.equal(alreadyDone('cover', sit({ threats: [{ name: 'skeleton', dist: 12, los: true }] })), null)
+  assert.match(alreadyDone('shelter', sit({ sealed: true })) ?? '', /sealed/)
+  assert.match(alreadyDone('go_home', sit({ atHome: true, home: { dist: 1 } })) ?? '', /home/)
+})
+
+test('ranged_far: a skeleton 22 blocks off with a line but out of range: carry on, no run', () => {
+  for (const w of WEAPONS) {
+    for (const health of [6, 12, 20]) {
+      const d = safetyPlan(sit({ weapon: w, health, threats: [{ name: 'skeleton', dist: 22, los: true }] }))
+      // badly hurt it may rest where it is; never a run, a fight or cover from a shot that can't come
+      assert.ok(health >= 12 ? d.option === 'none' : ['none', 'hold', 'eat'].includes(d.option), `${w.name} ${health}: ${d.why}`)
+    }
+  }
+})
+
+const run = (option: SafetyProgress['runs'][number]['option'], at: number, o: Partial<SafetyProgress['runs'][number]> = {}) =>
+  ({ option, at, pos: { x: 551.5, y: 89, z: 70.5 }, threats: 'pillager,skeleton', health: 20, ...o })
+
+test('no progress: the same option finishing 3 times in a row with nothing changed is passed over for the cooldown', () => {
+  const o = SAFETY_DEFAULTS
+  let p = newSafetyProgress()
+  p = noteSafetyRun(p, run('flee', 0), o)
+  p = noteSafetyRun(p, run('flee', 1000), o)
+  assert.deepEqual(ineffectiveOptions(p, 1000), [])
+  p = noteSafetyRun(p, run('flee', 2000), o)
+  assert.deepEqual(ineffectiveOptions(p, 2000), ['flee'])
+  assert.deepEqual(ineffectiveOptions(p, 2000 + o.noProgressCooldownS * 1000 - 1), ['flee'])
+  assert.deepEqual(ineffectiveOptions(p, 2000 + o.noProgressCooldownS * 1000), [], 'tried again after the cooldown')
+  // something changed in between: the spot, the mobs, the health, another option, or too long ago
+  const changes = [{ pos: { x: 556, y: 90, z: 70 } }, { threats: 'pillager' }, { health: 14 }]
+  for (const c of changes) {
+    let q = newSafetyProgress()
+    q = noteSafetyRun(q, run('flee', 0), o)
+    q = noteSafetyRun(q, run('flee', 1000, c), o)
+    q = noteSafetyRun(q, run('flee', 2000), o)
+    assert.deepEqual(ineffectiveOptions(q, 2000), [], JSON.stringify(c))
+  }
+  let q = newSafetyProgress()
+  q = noteSafetyRun(q, run('flee', 0), o)
+  q = noteSafetyRun(q, run('flee', (o.noProgressWindowS + 1) * 1000), o)
+  q = noteSafetyRun(q, run('flee', (o.noProgressWindowS + 2) * 1000), o)
+  assert.deepEqual(ineffectiveOptions(q, (o.noProgressWindowS + 2) * 1000), [], 'outside the window')
+  // holding still and carrying on are meant to change nothing
+  let h = newSafetyProgress()
+  for (let i = 0; i < 10; i++) h = noteSafetyRun(h, run('hold', i * 1000), o)
+  assert.deepEqual(ineffectiveOptions(h, 10_000), [])
+  assert.equal(threatNames([{ name: 'skeleton' }, { name: 'pillager' }, { name: 'pillager' }]), 'pillager,skeleton')
+})
+
+test('flee loop: even when the glue sees the shooters (a wrong line of sight), the loop ends within a few runs and it carries on', () => {
+  // the planner picks a run from a pillager it thinks can see it; every run changes nothing
+  const seen: SafetyThreat[] = [{ name: 'pillager', dist: 15.5, los: true }, { name: 'skeleton', dist: 15.8, los: true }]
+  for (const isNight of [false, true]) {
+    let p = newSafetyProgress()
+    const picks: string[] = []
+    let t = 0
+    for (let i = 0; i < 30; i++) {
+      const d = safetyPlan(sit({ ...pit, threats: seen, night: isNight, toDawnS: isNight ? 400 : 0, shelterFails: 4, ineffective: ineffectiveOptions(p, t) }))
+      picks.push(d.option)
+      if (d.option === 'none' || d.option === 'hold') break
+      p = noteSafetyRun(p, run(d.option, t, { threats: threatNames(seen) }))
+      t += 20_000
+    }
+    const last = picks[picks.length - 1]!
+    assert.ok(last === 'none' || last === 'hold', `${isNight ? 'night' : 'day'}: ${picks.join(' ')}`)
+    for (const o of new Set(picks)) assert.ok(picks.filter(x => x === o).length <= SAFETY_DEFAULTS.noProgressRepeats, picks.join(' '))
+  }
+})
+
+test('no progress: found not working again, it is passed over twice as long, up to the cap; a change clears that', () => {
+  const o = SAFETY_DEFAULTS
+  let p = newSafetyProgress()
+  let t = 0
+  const lengths: number[] = []
+  for (let k = 0; k < 6; k++) {
+    for (let i = 0; i < o.noProgressRepeats; i++) { p = noteSafetyRun(p, run('cover', t), o); t += 1000 }
+    lengths.push(Math.round(((p.until.cover ?? 0) - (t - 1000)) / 1000))
+    t = p.until.cover! + 1000
+  }
+  assert.deepEqual(lengths, [180, 360, 720, 1440, 1800, 1800])
+  // it worked once (the spot changed): back to the first cooldown
+  p = noteSafetyRun(p, run('cover', t, { pos: { x: 600, y: 70, z: 70 } }), o)
+  for (let i = 1; i < o.noProgressRepeats; i++) p = noteSafetyRun(p, run('cover', t + i * 1000, { pos: { x: 600, y: 70, z: 70 } }), o)
+  assert.equal(Math.round(((p.until.cover ?? 0) - (t + (o.noProgressRepeats - 1) * 1000)) / 1000), 180)
+  // refused while it lasts, with the reason
+  const d = safetyPlan(sit({ threats: [{ name: 'zombie', dist: 3 }], ineffective: ['fight', 'flee'] }))
+  assert.ok(!['fight', 'flee'].includes(d.option), d.why)
+  assert.ok(d.refused.some(x => x.option === 'fight' && /not working/.test(x.why)), JSON.stringify(d.refused))
 })

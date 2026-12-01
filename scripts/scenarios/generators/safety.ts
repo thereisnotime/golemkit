@@ -3,7 +3,7 @@
 // wants night. Pass = alive at the time limit (some end early when the threat is gone).
 // docs/guide/scenarios.md#safety
 import type { Rng } from '../../../src/core/scenarios/index.ts'
-import { G, around, fill, offset, resetGround, setblock, summon, type Generator, type McGoal, type P3 } from '../mc.ts'
+import { G, TREE_SPECIES, around, fill, offset, resetGround, setblock, summon, tree, type Generator, type McGoal, type P3 } from '../mc.ts'
 
 const tag = (seed: number) => `scn${seed}`
 const ground = (c: { x: number, z: number }): P3 => ({ x: c.x, y: G + 1, z: c.z })
@@ -272,4 +272,57 @@ const frozenNight: Generator = {
   }
 }
 
-export const SAFETY: Generator[] = [nightOpen, respawnFar, mobGroup, skeletonOpen, creeperBusy, lowHpMobs, drownedWater, nightShelterNeeds, dawnLeave, frozenNight]
+/** The actions that keep it safe; anything else running is its work. */
+const SAFETY_ACTIONS = ['flee', 'retreat', 'shelter', 'bunker', 'pillar', 'ranged_defense', 'defend', 'attack', 'creeper', 'go_home', 'sleep', 'eat', 'air', 'unstick']
+
+const sealedPatrol: Generator = {
+  kind: 'sealed_patrol',
+  category: 'safety',
+  description: 'by day, 2 deep in a 1-wide pit (a lid on it or open), a pillager and a helmeted skeleton 15 to 25 blocks off on the surface with no line into the pit, empty-handed with a tree 18 to 22 blocks off (it needs wood and tools): within 90 s out of the pit or on its work for 5 s, at most 3 flee actions, alive (live: Pax "fled" from a pillager and a skeleton 4643 times in 27 hours from such a pit, every run a success without a step)',
+  make (rng, c, seed) {
+    const area = around(c, 34, G - 6, G + 16)
+    const lid = rng.chance(0.6)
+    const pit: P3 = { x: c.x, y: G - 1, z: c.z }
+    const build = [...resetGround(area, 6, 16), ...fill({ x1: c.x, y1: G - 1, z1: c.z, x2: c.x, y2: G, z2: c.z }, 'air')]
+    if (lid) build.push(setblock({ x: c.x, y: G + 1, z: c.z }, 'dirt'))
+    const t = offset(rng, c, rng.int(18, 22))
+    const species = rng.pick(TREE_SPECIES.filter(x => x !== 'dark_oak'))
+    build.push(...tree({ x: t.x, y: G + 1, z: t.z }, species, rng.int(5, 7), 2).cmds)
+    const mobs = [
+      summon('pillager', ground(offset(rng, c, rng.int(15, 25))), tag(seed)),
+      summon('skeleton', ground(offset(rng, c, rng.int(15, 25))), tag(seed), { helmet: true })
+    ]
+    return {
+      title: `day, 2 deep in a pit${lid ? ' with a lid' : ', open above'}, a pillager and a skeleton on the surface, a ${species} tree 20 off`,
+      timeLimitS: 90,
+      pass: 'reach',
+      setup: { origin: c, area, build, bot: { pos: pit, inventory: [], home: ground(c) }, time: rng.int(1000, 5000), afterSpawn: mobs, tag: tag(seed), maxActions: { flee: 3 } },
+      goal: { type: 'any', of: [{ type: 'not', of: { type: 'reach', pos: pit, radius: 1, maxDy: 1 } }, { type: 'acting', except: SAFETY_ACTIONS, minS: 5 }] }
+    }
+  }
+}
+
+const rangedFar: Generator = {
+  kind: 'ranged_far',
+  category: 'safety',
+  description: 'by day on open ground, a helmeted skeleton 22 blocks off with a line to it but out of its range, 1 to 3 trees 8 to 14 off; survive 90 s with at most 1 flee and 1 cover (no flee loop: it carries on, or hides once)',
+  make (rng, c, seed) {
+    const area = around(c, 32, G - 4, G + 16)
+    const build = [...resetGround(area, 4, 16)]
+    const species = rng.pick(TREE_SPECIES.filter(x => x !== 'dark_oak'))
+    for (let i = rng.int(1, 3); i > 0; i--) { const t = offset(rng, c, rng.int(8, 14)); build.push(...tree({ x: t.x, y: G + 1, z: t.z }, species, rng.int(5, 7), 2).cmds) }
+    const sword = rng.chance(0.5) ? rng.pick(SWORDS) : null
+    return {
+      title: `a skeleton 22 off in the open, ${sword ?? 'no sword'}, ${species} trees about`,
+      timeLimitS: 90,
+      pass: 'survive',
+      setup: {
+        origin: c, area, build, bot: { pos: ground(c), inventory: sword ? [sword] : [], home: ground(c) }, time: rng.int(1000, 5000),
+        afterSpawn: [summon('skeleton', ground(offset(rng, c, 22)), tag(seed), { helmet: true })], tag: tag(seed), maxActions: { flee: 1, ranged_defense: 1 }
+      },
+      goal: { type: 'never' }
+    }
+  }
+}
+
+export const SAFETY: Generator[] = [nightOpen, respawnFar, mobGroup, skeletonOpen, creeperBusy, lowHpMobs, drownedWater, nightShelterNeeds, dawnLeave, frozenNight, sealedPatrol, rangedFar]
