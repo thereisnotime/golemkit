@@ -12,7 +12,7 @@ import type { ActionContext, ActionResult, Agent } from '../core/index.ts'
 import {
   defineSkill, defineAction, z, ok, fail, checkAborted, fmtPos, needsSurvival, sleep, goals,
   projectsSettings, normalizeState, projectQueue, nextStep, applyOp, noteSession, restingReason, stuckReason, fmtQueue, goalMentions,
-  PROJECT_OPS, type ProjectInfo, type ProjectState, type ProjectsSettings, type QueueEntry, type NextStep, type ProjectOp,
+  PROJECT_OPS, dawnComes, type ProjectInfo, type ProjectState, type ProjectsSettings, type QueueEntry, type NextStep, type ProjectOp,
   Scope
 } from '../core/index.ts'
 import { GoalStore, type Goal } from '../llm/goals.ts'
@@ -20,15 +20,14 @@ import { vec, gotoWithin, isPlaceFace } from './world.ts'
 import { inventoryCounts } from './toolkit.ts'
 import { rotate, placeCells, bounds, resolveRoles, solidCells, isReplaceableName, isNaturalBlock, FACINGS, type Blueprint, type Facing, type Pos, type WorldCell, type ResolvedRole } from './blueprint.ts'
 import {
-  blueprintStages, stageCells, surveyStage, fitAnchor, interiorOf, fitRow, fitSquare, growPlot, billOfMaterials, fmtBom, sessionWants,
+  blueprintStages, stageCells, surveyStage, fitAnchor, interiorOf, fitRow, fitSquare, growPlot, billOfMaterials, fmtBom, sessionWants, declaredPlot, blueprintOrder,
   projectWords, projectNamed, safeToWork, EXTRA_PROJECTS, type Stage, type Interior, type Column, type Fit, type AnchorCandidate, type ProjectDef
 } from './basePlan.ts'
 import { buildStructure, ownBlocks, getPlacements, planSite } from './construction.ts'
 import { wantsForRoles, countWant } from './materials.ts'
 import { gatherFromSources, previewSources, fmtSourcePlan, lastSourceRun, fmtSourceRun } from './materialSources.ts'
 import { chestView, chestTotals } from './containers.ts'
-import { loadLibrary } from './blueprint-library.ts'
-import { libraryDirs } from './blueprint-library.ts'
+import { agentLibrary } from './blueprint-library.ts'
 import { getHome, getPlaces, setPlace } from './navigation.ts'
 import { lightUp, ownTorches } from './lighting.ts'
 import { tellOwners } from './pvp-actions.ts'
@@ -38,6 +37,8 @@ import { hatchCells } from './stairMinePlan.ts'
 import { mineCells } from './baseSafetyPlan.ts'
 import { plotFarmSettings } from './plotFarmPlan.ts'
 import { baseAnchored } from '../core/baseAnchored.ts'
+// registers the generated fortress blueprint (`keep`) so the base can be one
+import './fortressDesign.ts'
 
 // base projects: the anchor, progress, the farm plot and the places that hint at the base
 baseAnchored({ keys: ['projects.spots', 'projects.state'], places: ['farm_plot', 'fortress', 'base'] })
@@ -68,7 +69,7 @@ const saveSpots = (agent: Pick<Agent, 'storage'>, s: Spots) => agent.storage.set
 const key = (p: { x: number, y: number, z: number }) => `${p.x},${p.y},${p.z}`
 
 function blueprintNamed (agent: Agent, name: string): Blueprint | null {
-  return loadLibrary(libraryDirs(agent)).blueprints.get(name) ?? null
+  return agentLibrary(agent).blueprints.get(name) ?? null
 }
 
 function blockName (bot: Bot, p: Pos): string | undefined {
@@ -225,7 +226,9 @@ export function surveyBase (agent: Agent, bot: Bot, s = settingsOf(agent)): Base
   const isOwn = (p: Pos) => own.has(p) || torches.has(key(p))
   const planned = new Set(base.cells.map(key))
   const at = (p: Pos) => blockName(bot, p)
-  const plot = spots.farm_plot
+  // a blueprint that draws its farm plot (meta.plotGlyphs) puts it there
+  const declared = declaredPlot(base.cells, base.bp.meta)
+  const plot = declared ?? spots.farm_plot
   const inPlot = (p: { x: number, z: number }) => !!plot && p.x >= plot.x0 && p.x < plot.x0 + plot.size && p.z >= plot.z0 && p.z < plot.z0 + plot.size
   const out: Surveyed[] = []
 
@@ -281,13 +284,18 @@ export function surveyBase (agent: Agent, bot: Bot, s = settingsOf(agent)): Base
   }
   const plotSettings = plotFarmSettings((agent.settings as { farming?: unknown }).farming)
   const indoors = stageDone('walls') && !!spots.light && spots.light.dark === 0
-  const lib = loadLibrary(libraryDirs(agent)).blueprints
+  const lib = agentLibrary(agent).blueprints
 
   for (const def of EXTRA_PROJECTS) {
     const after = (def.after ?? []).filter(a => out.some(p => p.info.name === a) || base.stages.some(st => st.name === a))
     const info = (left: number, total: number, extra: Partial<ProjectInfo> = {}): ProjectInfo => ({ name: def.name, title: def.title, left, total, after, ...(requested.includes(def.name) ? { requestedBy: by } : {}), ...extra })
     if (def.kind === 'plot') {
       if (!agent.getAction('start_farm')) continue
+      if (declared) {
+        const kept = spots.farm_plot && spots.farm_plot.x0 === declared.x0 && spots.farm_plot.z0 === declared.z0 && spots.farm_plot.size === declared.size && spots.farm_plot.y === declared.y
+        out.push({ info: info(kept ? 0 : 1, 1, { small: true }), def: { kind: 'plot', def }, fit: declared, note: `${declared.size}x${declared.size} at ${declared.x0} ${declared.z0}, drawn in the ${base.bp.name}` })
+        continue
+      }
       if (plot) {
         // smaller than farming.plotSize: a bigger square inside the walls, the base's own floor in it counts as free
         // (plot_farm swaps it for dirt), never on the chest row, the workshop, the mine's stairs and hatch or by the gate
@@ -372,12 +380,29 @@ export function surveyBase (agent: Agent, bot: Bot, s = settingsOf(agent)): Base
     r.note = `${why}; ${r.note}`
     out.push(r)
   }
-  // working order: settings.order and the owner's order on top of DEFAULT_ORDER
-  out.sort((a, b) => rankOf(a.info.name) - rankOf(b.info.name))
+  // working order: settings.order and the owner's order on top of the blueprint's meta.order, else DEFAULT_ORDER
+  const order = blueprintOrder(base.bp.meta) ?? DEFAULT_ORDER
+  out.sort((a, b) => rankOf(a.info.name, order) - rankOf(b.info.name, order))
   return { base, projects: out, goal }
 }
 
-const rankOf = (n: string) => { const i = DEFAULT_ORDER.indexOf(n); return i < 0 ? DEFAULT_ORDER.length : i }
+const rankOf = (n: string, order: readonly string[]) => { const i = order.indexOf(n); return i < 0 ? order.length : i }
+
+/**
+ * Approves base projects on an owner's behalf (a fortress run the owner set up in the settings):
+ * the same decision `pax approve walls` records. Names it doesn't know are skipped.
+ */
+export function approveProjects (agent: Pick<Agent, 'storage'>, names: readonly string[], by: string, now = Date.now()): string[] {
+  let state = loadState(agent)
+  const done: string[] = []
+  for (const n of names) {
+    if (state.decisions[n]) continue
+    const r = applyOp(state, 'approve', n, by, now, names)
+    if (r.ok) { state = r.state; done.push(n) }
+  }
+  if (done.length) saveState(agent, state)
+  return done
+}
 
 export interface BasePlan { survey: BaseSurvey, queue: QueueEntry[], step: NextStep, state: ProjectState, settings: ProjectsSettings, holds: boolean }
 
@@ -399,7 +424,8 @@ export function planBase (agent: Agent, bot: Bot, now = Date.now()): BasePlan | 
   const online = agent.inSession ? agent.adapter.players?.() ?? [] : []
   const ownerOnline = online.some(p => p !== agent.username && agent.isOwner(p) && agent.owners.length > 0)
   const t = agent.inSession ? agent.adapter.time?.() : null
-  const night = !!t && t.timeOfDay > 12_542 && t.timeOfDay < 23_460
+  // a night that never ends (the day/night cycle stopped) isn't waited out: work goes on, stay_safe keeps it alive
+  const night = !!t && t.timeOfDay > 12_542 && t.timeOfDay < 23_460 && dawnComes(agent)
   const step: NextStep = holds
     ? { kind: 'none', why: `an LLM goal is on the building: ${survey.goal!.text.slice(0, 80)}` }
     : nextStep(queue, state, settings, { now, ownerOnline, night })
@@ -523,11 +549,12 @@ async function supply (ctx: Ctx, sv: Surveyed, s: ProjectsSettings, notes: strin
 export function gateOf (base: Pick<Base, 'cells' | 'roles' | 'interior'>): { door: Pos, outside: Pos, inside: Pos } | null {
   if (!base.interior) return null
   const inside = new Set(base.interior.cols.map(c => `${c.x},${c.z}`))
-  const door = base.cells.filter(c => base.roles[c.role]?.kind === 'door' && !c.passive).sort((a, b) => a.y - b.y)[0]
-  if (!door) return null
-  for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
-    if (inside.has(`${door.x + dx},${door.z + dz}`) && !inside.has(`${door.x - dx},${door.z - dz}`)) {
-      return { door: { x: door.x, y: door.y, z: door.z }, outside: { x: door.x - dx, y: door.y, z: door.z - dz }, inside: { x: door.x + dx, y: door.y, z: door.z + dz } }
+  // the door with the yard on one side and the outside on the other (a house inside has doors too)
+  for (const door of base.cells.filter(c => base.roles[c.role]?.kind === 'door' && !c.passive).sort((a, b) => a.y - b.y)) {
+    for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
+      if (inside.has(`${door.x + dx},${door.z + dz}`) && !inside.has(`${door.x - dx},${door.z - dz}`)) {
+        return { door: { x: door.x, y: door.y, z: door.z }, outside: { x: door.x - dx, y: door.y, z: door.z - dz }, inside: { x: door.x + dx, y: door.y, z: door.z + dz } }
+      }
     }
   }
   return null
@@ -612,7 +639,7 @@ export async function workOn (ctx: Ctx, p: BasePlan, entry: QueueEntry, minutes:
     await supply(ctx, sv, s, notes)
     checkAborted(ctx.signal)
     // the floor and the rows are inside: in through the gate (the walls and towers are reached from either side)
-    const indoorWork = kind === 'row' || ('stage' in sv.def && sv.def.stage.name === 'floor')
+    const indoorWork = kind === 'row' || ('stage' in sv.def && (sv.def.stage.name === 'floor' || !!sv.def.stage.inside))
     if (indoorWork && !(await enterBase(ctx, base))) notes.push('could not get in through the gate')
     if (kind === 'row') {
       const fit = sv.fit as Fit
@@ -783,7 +810,7 @@ function baseBlockKeys (agent: Agent): Set<string> {
   const bp = blueprintNamed(agent, s.template)
   if (!bp) return out
   for (const c of solidCells(placeCells(rotate(bp, at.facing ?? bp.facing), at.origin))) out.add(key(c))
-  const lib = loadLibrary(libraryDirs(agent)).blueprints
+  const lib = agentLibrary(agent).blueprints
   for (const [fit, name] of [[spots.storage, 'storage_row'], [spots.workshop, 'workshop_row']] as const) {
     const rb = fit ? lib.get(name) : undefined
     if (!fit || !rb) continue

@@ -153,6 +153,35 @@ export function loadLibrary (dirs: LibraryDir[]): Library {
   return lib
 }
 
+/**
+ * Generated blueprints: a name whose blueprint code makes for this agent (the fortress made for
+ * its site and settings, fortressDesign.ts). They come after every library and win by name.
+ */
+type Generator = (agent: SettingsHolder & { storage?: unknown }) => Blueprint | null
+const generators = new Map<string, Generator>()
+
+export function registerGenerated (name: string, make: Generator): void {
+  generators.set(name, make)
+}
+
+/** Every blueprint this agent can build: the libraries (cached until a file changes) plus the generated ones. */
+export function agentLibrary (agent: SettingsHolder & { storage?: unknown }): Library {
+  const lib = loadLibrary(libraryDirs(agent))
+  if (!generators.size) return lib
+  const blueprints = new Map(lib.blueprints)
+  const entries = lib.entries.filter(e => !generators.has(e.name))
+  const errors = [...lib.errors]
+  for (const [name, make] of generators) {
+    try {
+      const bp = make(agent)
+      if (!bp) continue
+      blueprints.set(name, bp)
+      entries.push(indexEntry(bp, 'shipped', `generated:${name}`))
+    } catch (e) { errors.push(`generated ${name}: ${(e as Error).message}`) }
+  }
+  return { entries, blueprints, errors }
+}
+
 /** One compact line per blueprint for chat and the LLM. */
 export function fmtEntry (e: IndexEntry): string {
   const top = Object.entries(e.materials).slice(0, 3).map(([k, n]) => `${n} ${k}`).join(', ')

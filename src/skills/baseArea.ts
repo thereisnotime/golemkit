@@ -5,7 +5,7 @@
 // recent death spot (settings.deathSpots). See docs/guide/base-safety.md.
 import type { Agent } from '../core/index.ts'
 import { projectsSettings, baseSafetySettings, dangerMemory, DEATH_ZONE_KIND } from '../core/index.ts'
-import { loadLibrary, libraryDirs } from './blueprint-library.ts'
+import { agentLibrary } from './blueprint-library.ts'
 import { rotate, placeCells, bounds, type Facing, type Pos, type WorldCell } from './blueprint.ts'
 import { blueprintStages, interiorOf } from './basePlan.ts'
 import { inFootprint, type BaseArea } from './baseSafetyPlan.ts'
@@ -44,7 +44,7 @@ export function settledBase (agent: AgentLike, now = Date.now()): SettledBase | 
   let base: SettledBase | null = null
   if (a) {
     try {
-      const bp = loadLibrary(libraryDirs(agent as Agent)).blueprints.get(a.template)
+      const bp = agentLibrary(agent as Agent).blueprints.get(a.template)
       if (bp) {
         const facing = a.facing ?? bp.facing
         const turned = rotate(bp, facing)

@@ -15,6 +15,10 @@ Code: `src/skills/blueprint-library.ts` (libraries, index, search, checks, polic
 
 ## Libraries
 
+Besides the files below, code can register a generated blueprint (`registerGenerated` in
+blueprint-library.ts): the [fortress](./fortress) design `keep` is made for the bot's settings and
+site. Generated ones come after every library and win by name.
+
 | library | where | written by |
 |---|---|---|
 | shipped | `blueprints/*.yaml` | the code |

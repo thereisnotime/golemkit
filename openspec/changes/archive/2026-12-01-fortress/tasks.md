@@ -1,0 +1,4 @@
+- [x] fortressPlan: design, lights, validator, blueprint, bill, site rules, scouting, run states; tests
+- [x] generated blueprints in the library; base projects: meta.order, meta.plotGlyphs, inside stages, gate among doors, interior by floor layer, approveProjects, frozen-night gate
+- [x] fortress skill and behaviour; companion arms it; toggles and docs
+- [x] scenario shelter_bed_first; scenarios drop an instance's fortress run

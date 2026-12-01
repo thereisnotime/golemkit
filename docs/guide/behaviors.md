@@ -1558,6 +1558,14 @@ Carries out a start-over (the start_over action, or settings.startOver.go once o
 |---|---|---|---|
 | `announce` | boolean | `true` | tell the owner when it leaves, settles or gives up |
 
+### `fortress`
+
+*routine · priority behavior (35) · needs `fortress`, `start_over_leg`, `place_bed` · uses `set_spawn`, `place_block`, `craft` when present*
+
+Carries out a fortress run (settings.fortress.go once on start, or the fortress action): looks at places round world spawn (fortress.spawnMin to spawnMax blocks out) for a flat one with grass, trees, water and food that is not protected or built on, makes it home, puts the bed down first (the respawn point moves there) and a chest, then base projects build the fortress (walls with an overhang spiders cannot climb, a gate, lights, the farm, the house). Tells the owner the site and each milestone. Resumes after a restart or a death.
+
+No options.
+
 ### `stash_precious`
 
 *survival · priority npc (20) · needs `deposit` · uses `go_home`, `goto`, `place_chest` when present*

@@ -47,6 +47,7 @@ export { recovery, lastOwnDeath } from './recover.ts'
 export { recoverDecision, tripCheck, recoveryReport } from './recoverPlan.ts'
 export { baseProjects, planBase, surveyBase, findBase } from './projects.ts'
 export { startOver } from './startOver.ts'
+export { fortress } from './fortress.ts'
 
 import { crafting } from './crafting.ts'
 import { containers } from './containers.ts'
@@ -67,8 +68,9 @@ import { lighting } from './lighting.ts'
 import { recovery } from './recover.ts'
 import { baseProjects } from './projects.ts'
 import { startOver } from './startOver.ts'
+import { fortress } from './fortress.ts'
 
 /** Extra skills on top of standardSkills(): crafting, containers, farming, food, search, woodcutting, building, construction, roads, blueprint library, materials, progression, pickup, WorldEdit, spawn bed, lighting, recovering own drops, base projects, starting over. */
-export const extendedSkills = () => [crafting(), containers(), farming(), food(), search(), woodcutting(), building(), construction(), roads(), blueprintLibrary(), materialsSkill(), progressionSkill(), pickup(), worldedit(), spawnBed(), lighting(), recovery(), baseProjects(), startOver()]
+export const extendedSkills = () => [crafting(), containers(), farming(), food(), search(), woodcutting(), building(), construction(), roads(), blueprintLibrary(), materialsSkill(), progressionSkill(), pickup(), worldedit(), spawnBed(), lighting(), recovery(), baseProjects(), startOver(), fortress()]
 export { modsSkill, installedMods } from './mods.ts'
 export { config } from './config.ts'

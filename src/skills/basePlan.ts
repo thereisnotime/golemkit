@@ -21,6 +21,8 @@ export interface Stage {
   after: string[]
   /** Leave cells alone that have a block on top that isn't part of the plan (a hut on the old floor, a torch). */
   skipCovered: boolean
+  /** Worked from inside the walls: a session walks in through the gate first (the floor always is). */
+  inside?: boolean
 }
 
 const strs = (v: unknown): string[] => Array.isArray(v) ? v.filter((s): s is string => typeof s === 'string') : typeof v === 'string' ? [v] : []
@@ -40,7 +42,8 @@ export function blueprintStages (bp: Pick<Blueprint, 'meta' | 'roles' | 'name'>)
       roles: strs(o.roles),
       glyphs: strs(o.glyphs),
       after: strs(o.after),
-      skipCovered: o.skipCovered === true
+      skipCovered: o.skipCovered === true,
+      ...(o.inside === true ? { inside: true } : {})
     }]
   })
 }
@@ -163,16 +166,41 @@ export interface Column { x: number, z: number }
 export interface Interior { y: number, cols: Column[] }
 
 /**
- * The inside of the base: floor columns (cells of `floorRoles` on the lowest layer) with nothing
+ * The inside of the base: floor columns (cells of `floorRoles` on their lowest layer) with nothing
  * planned on the two blocks above, so a chest or a farm there doesn't block a wall or a ladder. Pure.
  */
 export function interiorOf (cells: readonly WorldCell[], floorRoles: readonly string[]): Interior | null {
   const solid = solidCells([...cells])
-  if (!solid.length) return null
-  const y = Math.min(...solid.map(c => c.y))
+  // the floor's own lowest layer: a generated fortress has foundation and fill below it
+  const floors = solid.filter(c => floorRoles.includes(c.role))
+  if (!floors.length) return null
+  const y = Math.min(...floors.map(c => c.y))
   const taken = new Set(solid.filter(c => c.y === y + 1 || c.y === y + 2).map(c => `${c.x},${c.z}`))
   const cols = solid.filter(c => c.y === y && floorRoles.includes(c.role) && !taken.has(`${c.x},${c.z}`)).map(c => ({ x: c.x, z: c.z }))
   return cols.length ? { y, cols } : null
+}
+
+/**
+ * The farm plot a blueprint draws (meta.plotGlyphs: the glyphs of its plot cells, the generated
+ * fortress uses p and w): the square they cover, at the floor level. Null when it draws none or
+ * the cells aren't a square. Pure.
+ */
+export function declaredPlot (cells: readonly WorldCell[], meta: Record<string, unknown> | undefined): { x0: number, z0: number, size: number, y: number } | null {
+  const glyphs = strs((meta as { plotGlyphs?: unknown } | undefined)?.plotGlyphs)
+  if (!glyphs.length) return null
+  const ps = cells.filter(c => !!c.local.glyph && glyphs.includes(c.local.glyph))
+  if (!ps.length) return null
+  const xs = ps.map(c => c.x); const zs = ps.map(c => c.z)
+  const x0 = Math.min(...xs); const z0 = Math.min(...zs)
+  const size = Math.max(...xs) - x0 + 1
+  if (Math.max(...zs) - z0 + 1 !== size || new Set(ps.map(c => `${c.x},${c.z}`)).size !== size * size) return null
+  return { x0, z0, size, y: Math.min(...ps.map(c => c.y)) }
+}
+
+/** The working order a blueprint asks for (meta.order), or null. Pure. */
+export function blueprintOrder (meta: Record<string, unknown> | undefined): string[] | null {
+  const o = strs((meta as { order?: unknown } | undefined)?.order)
+  return o.length ? o : null
 }
 
 export interface Fit { x: number, z: number, facing: Facing, cells: Column[] }

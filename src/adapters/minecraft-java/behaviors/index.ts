@@ -16,6 +16,7 @@ import { lightHome } from './light.ts'
 import { recoverDrops } from './recover.ts'
 import { checkStorage, stashPrecious } from './storage.ts'
 import { startOverBehavior } from './startOver.ts'
+import { fortressBehavior } from './fortress.ts'
 
 export { keepFed, isHungry } from './keepFed.ts'
 export { staySafe, avoidMobs, safetyScore } from './safety.ts'
@@ -33,10 +34,11 @@ export { lightHome } from './light.ts'
 export { recoverDrops, RECOVER_SCORE } from './recover.ts'
 export { checkStorage, lowReportDue, stashPrecious } from './storage.ts'
 export { startOverBehavior, START_OVER_SCORE } from './startOver.ts'
+export { fortressBehavior, FORTRESS_SCORE } from './fortress.ts'
 
 export function defaultBehaviors (): BehaviorDefinition<any>[] {
   return withStockHelp([
-    staySafe, avoidMobs, keepFed, recoverDrops, startOverBehavior, stashPrecious,
+    staySafe, avoidMobs, keepFed, recoverDrops, startOverBehavior, fortressBehavior, stashPrecious,
     bodyguard, guardOwner, guardArea, followOwner,
     sleepAtNightBehavior, returnHome, keepSpawnBed, depositWhenFull,
     farmSetup, farmLoop, chopWoodLoop, collectDrops, lightArea, lightHome, keepToolsUpgraded, meetNeeds, checkStorage,

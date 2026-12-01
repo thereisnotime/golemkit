@@ -38,11 +38,13 @@ const strip = (def: BotDefinition): BotDefinition => ({ ...def, brains: def.brai
 /**
  * The survival bench's test settings, minus what makes a fresh bot leave the scenario: a pending
  * start-over (settings.startOver.go fires once per data dir, so every scenario would pack up and
- * walk 500+ blocks away) and its behaviour.
+ * walk 500+ blocks away) and its behaviour, and a pending fortress run.
  */
 export function scenarioSettings (settings: Record<string, unknown>): Record<string, unknown> {
   const s = testSettings(settings)
   delete s.startOver
+  // a fortress run the instance set up would walk off to scout round world spawn too (a scenario sets its own)
+  delete s.fortress
   s.behaviors = { ...(s.behaviors as Record<string, unknown>), start_over: false }
   return s
 }

@@ -114,4 +114,31 @@ const bedNeeded: Generator = {
   }
 }
 
-export const NEEDS: Generator[] = [toolsFromScratch, woodBehindDrop, foodAnimals, bedNeeded]
+const shelterBedFirst: Generator = {
+  kind: 'shelter_bed_first',
+  category: 'needs',
+  description: 'a fortress run starts on flat grass with trees and sheep about (fortress.go, rings round the start, two looks): settle a site and put the bed down there first, before any wall; the bed placed near the start (not in hand) within 4 minutes',
+  make (rng, c, seed) {
+    const area = around(c, 48, G - 4, G + 16)
+    const build = [...resetGround(area, 4, 16)]
+    const species = rng.pick(TREE_SPECIES.filter(s => s !== 'dark_oak'))
+    // trees out past the footprints (rings of 14, 25x25 footprints), so the sites stay clear
+    for (let i = rng.int(3, 5); i > 0; i--) { const o = offset(rng, c, rng.int(32, 40)); build.push(...tree({ x: o.x, y: G + 1, z: o.z }, species, rng.int(5, 7), 2).cmds) }
+    const mobs: string[] = []
+    for (let i = rng.int(2, 4); i > 0; i--) mobs.push(summon('sheep', ground(offset(rng, c, rng.int(10, 30))), tag(seed)))
+    const home = ground(c)
+    const inv = ['white_bed', `oak_log ${rng.int(4, 8)}`, 'stone_sword', 'stone_pickaxe', `cobblestone ${rng.int(0, 32)}`]
+    return {
+      title: `fortress run from flat grass, ${inv.slice(1).join(', ')}`,
+      timeLimitS: 240,
+      pass: 'reach',
+      setup: {
+        origin: c, area, build, bot: { pos: home, inventory: inv, home }, time: 1000, afterSpawn: mobs, tag: tag(seed),
+        settings: { fortress: { go: true, run: String(seed), scoutFrom: 'here', rings: [14], bearings: 4, maxLooks: 2, spawnMin: 0, spawnMax: 100000, tell: false } }
+      },
+      goal: { type: 'all', of: [{ type: 'not', of: { type: 'items', all: [['_bed$']] } }, { type: 'bed', near: home, radius: 40 }] }
+    }
+  }
+}
+
+export const NEEDS: Generator[] = [toolsFromScratch, woodBehindDrop, foodAnimals, bedNeeded, shelterBedFirst]

@@ -53,8 +53,12 @@ split it into projects; the rest come after:
 
 `blueprints/outpost.yaml` is a small 9x9 base with the same stages (walls, floor, corner posts),
 for a bot with no fortress yet. Any blueprint can be a base: give it `meta.stages`
-(`{ name, title, roles, glyphs, after, skipCovered }`; a glyph puts a cell in the stage that names
-it, the rest go by role); without stages it is one project, `build`.
+(`{ name, title, roles, glyphs, after, skipCovered, inside }`; a glyph puts a cell in the stage that
+names it, the rest go by role; `inside` stages are worked from inside the walls, through the gate);
+without stages it is one project, `build`. A blueprint can also give its working order
+(`meta.order`, over the default one) and draw its farm plot (`meta.plotGlyphs`: the glyphs of the
+plot cells; `farm_plot` then keeps exactly that square). The generated [fortress](./fortress)
+(`template: keep`) uses all three.
 
 ## Finding the base, extending it
 

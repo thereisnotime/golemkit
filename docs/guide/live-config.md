@@ -403,6 +403,27 @@ can't change their own.
 | `startOver.oldBaseRadius` | 16–4096 | places, containers, pinned chests and beds within this many blocks of the old base belong to it (default 256) |
 | `startOver.dropPlaces` | names | more place names dropped on leaving wherever they are (prefix* and *suffix; modules add their own base places) |
 | `startOver.dropKeys` | names | more storage keys dropped on leaving (modules add their own base-anchored keys) |
+| `fortress.go` | on/off | choose a site and build a walled fortress there on its own, once per run id (docs/guide/fortress.md) |
+| `fortress.run` | text | with go: a run id; a new id starts one more fortress run even after one finished |
+| `fortress.width` | 9–41 | fortress: inside of the walls west-east, blocks (default 21) |
+| `fortress.depth` | 9–41 | fortress: inside of the walls north-south, blocks (default 21) |
+| `fortress.wallHeight` | 4–10 | fortress: the top course stands at least this high above the ground outside (default 4) |
+| `fortress.planks` | on/off | fortress: planks may stand in for stone in the walls when it has no stone at all (default on) |
+| `fortress.farmSize` | 0–9 | fortress: farm plot side inside the walls, odd, 3 to 9 (default 9; 0 = no farm) |
+| `fortress.houseWidth` | 0–9 | fortress: house inside, west-east (default 5; 0 = no house) |
+| `fortress.houseDepth` | 0–9 | fortress: house inside, north-south (default 4) |
+| `fortress.penSize` | 0–9 | fortress: animal pen side inside its fence (default 0 = none) |
+| `fortress.light` | torch \| lantern | fortress: torch or lantern for the computed lights (default torch) |
+| `fortress.maxStep` | 0–10 | fortress site: ground may differ by at most this from the floor level (default 3) |
+| `fortress.maxEarthwork` | 0–5 | fortress site: blocks dug or filled per footprint cell that still count as flat (default 0.6) |
+| `fortress.spawnMin` | 0–5000 | fortress site: at least this far from world spawn, blocks (default 60, outside spawn protection) |
+| `fortress.spawnMax` | 16–10000 | fortress site: ideally at most this far from world spawn, blocks (default 200; further scores less) |
+| `fortress.scoutFrom` | spawn \| here | fortress scouting: rings round world spawn (default) or round where the run starts (here) |
+| `fortress.rings` | numbers | fortress scouting: ring radii round spawn to look at (default [90, 130, 170]) |
+| `fortress.bearings` | 1–32 | fortress scouting: places per ring (default 8) |
+| `fortress.maxLooks` | 1–64 | fortress scouting: places looked at before it settles for the best (default 12) |
+| `fortress.tell` | on/off | fortress: whisper the owners the site and the milestones (default on) |
+| `fortress.tellMinutes` | 1–1440 | fortress: progress whispers at most this often, minutes (default 20) |
 | `spawnBed.urgent` | on/off | ([spawn first](./start-over#after-settling-spawn-first)) with a home and the respawn point not at it, getting a bed there and setting the point comes before gear, farm and wood work (default on) |
 | `spawnBed.score` | 0–79 | keep_spawn_bed score while the respawn point is not at home with urgent on (default 42: above gear 28, farm 30, wood 38, below starving 45 and food) |
 | `spawnBed.normalScore` | 0–79 | keep_spawn_bed score otherwise (default 24) |

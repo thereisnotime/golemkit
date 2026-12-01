@@ -100,6 +100,7 @@ export default withMermaid(defineConfig({
           { text: 'Base projects', link: '/guide/base-projects' },
           { text: 'Base safety', link: '/guide/base-safety' },
           { text: 'Start over', link: '/guide/start-over' },
+          { text: 'Fortress', link: '/guide/fortress' },
           { text: 'Self-improver', link: '/guide/self-improver' },
           { text: 'Scenes', link: '/guide/scenes' }
         ]

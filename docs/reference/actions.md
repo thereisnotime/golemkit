@@ -10,7 +10,7 @@ scopeNote: "Generated from the skills: most are Minecraft; the journal and confi
 Every action is a chat command (`!name args`), an LLM tool and a typed call (`agent.act(name, params)`).
 Positional chat arguments follow the parameter order below; `key=value` works too.
 
-30 skills, 145 actions.
+31 skills, 146 actions.
 
 ## base_projects
 
@@ -815,6 +815,21 @@ Fish for food: takes a rod from its chests or makes one from 2 string and 3 stic
 Say which food source it relies on for the long run (a farm, the base plot, a bad farm to repair, animals, fishing, foraging), in the order settings food.sources gives, and why each one before it was skipped.
 
 No parameters.
+
+## fortress
+
+A walled fortress home: the site, the bed first, then base projects build walls, lip, gate, lights, farm and house.
+
+### `fortress`
+
+A walled fortress home: picks a flat site with food and wood near spawn (outside spawn protection), puts its bed and a chest there, then base projects build stone walls with an overhang spiders cannot climb, a gate, lights everywhere inside, a farm and a house. status=true says how far it got, cancel=true stops the run. The fortress behaviour carries it out.
+
+*non-exclusive*
+
+| param | type | required | default | description |
+|---|---|---|---|---|
+| `status` | boolean |  | `false` |  |
+| `cancel` | boolean |  | `false` |  |
 
 ## gather
 
