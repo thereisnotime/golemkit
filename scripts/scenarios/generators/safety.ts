@@ -167,6 +167,42 @@ const lowHpMobs: Generator = {
   }
 }
 
+const burningZombies: Generator = {
+  kind: 'burning_zombies',
+  category: 'safety',
+  description: 'a morning (sun up) with 1 to 3 zombies or zombie villagers without helmets 5 to 12 blocks out, burning in the sun, sometimes a husk set alight (it does not burn out by itself); at 6 to 14 health, bare-handed or a wooden or stone sword, sometimes leather armour, on open ground or in a walled yard; survive 90 seconds (all of them gone ends it early). A burning zombie\'s hit sets the bot on fire (live: Pax burned to a crisp fighting zombies one morning)',
+  make (rng, c, seed) {
+    const area = around(c, 30, G - 4, G + 20)
+    const y = yard(rng, c)
+    const n = rng.int(1, 3)
+    const kinds: string[] = []
+    const mobs: string[] = []
+    for (let i = 0; i < n; i++) {
+      const m = rng.pick(['zombie', 'zombie', 'zombie_villager'])
+      kinds.push(m)
+      mobs.push(summon(m, ground(offset(rng, c, rng.int(5, 12))), tag(seed)))
+    }
+    if (rng.chance(0.3)) {
+      kinds.push('burning husk')
+      mobs.push(summon('husk', ground(offset(rng, c, rng.int(6, 12))), tag(seed), { extraNbt: 'Fire:600s' }))
+    }
+    const hp = rng.int(6, 14)
+    const sword = rng.chance(0.7) ? rng.pick(['wooden_sword', 'stone_sword']) : null
+    const armour = rng.chance(0.3)
+    return {
+      title: `morning, ${kinds.join(', ')} burning; ${hp} health, ${sword ?? 'no sword'}${armour ? ', leather armour' : ''}; ${y.note}`,
+      timeLimitS: 90,
+      pass: 'survive',
+      setup: {
+        origin: c, area, build: [...resetGround(area, 4, 20), ...y.cmds],
+        bot: { pos: ground(c), inventory: sword ? [sword] : [], health: hp, ...(armour ? { armor: { head: 'leather_helmet', chest: 'leather_chestplate' } } : {}) },
+        time: rng.int(300, 2000), afterSpawn: mobs, tag: tag(seed)
+      },
+      goal: gone(seed)
+    }
+  }
+}
+
 const drownedWater: Generator = {
   kind: 'drowned_water',
   category: 'safety',
@@ -272,4 +308,4 @@ const frozenNight: Generator = {
   }
 }
 
-export const SAFETY: Generator[] = [nightOpen, respawnFar, mobGroup, skeletonOpen, creeperBusy, lowHpMobs, drownedWater, nightShelterNeeds, dawnLeave, frozenNight]
+export const SAFETY: Generator[] = [nightOpen, respawnFar, mobGroup, skeletonOpen, creeperBusy, lowHpMobs, burningZombies, drownedWater, nightShelterNeeds, dawnLeave, frozenNight]
