@@ -104,6 +104,17 @@ Fighting SHALL be scored for any mix of mobs (nearest first, the best carried we
 - **WHEN** the bot escorts a player at night far from home, or three zombies come at it at full health while escorting
 - **THEN** it stays with the player and fights
 
+### Requirement: Fire is a cost
+A melee hit from zombie kin that is on fire SHALL add the fire it may light (vanilla: 0.3 chance and 2 s per difficulty level, at most 1 damage a second while in contact, through armour, less what a shield blocks) and the fire left after contact. An undead burning in daylight SHALL only be in contact until the sun has burnt its health away, and a slow one burning down SHALL not count as following a bot that runs. When the bot is on fire and not in water, the fire still to come (`burningS`) SHALL count against its health in every option.
+
+#### Scenario: Burning zombies by day
+- **WHEN** zombies burning in the sun come at a bot (any health, weapon, armour, difficulty)
+- **THEN** the pick is never a fight where the same zombies not burning would not be one, and a hurt bot with a wooden sword keeps off a burning zombie 3 blocks away
+
+#### Scenario: The bot on fire
+- **WHEN** the bot burns and stands out of water
+- **THEN** every option's expected damage rises by the fire still to come and its death chance does not fall
+
 ### Requirement: Everyone asks the planner
 stay_safe SHALL run the planner's pick through the existing actions (defend, flee or retreat, ranged_defense, shelter, go_home, sleep, eat, creeper, holding still), backing off go_home 60 s doubling to 5 minutes after a failure, with a behaviour score of 40 plus 5 per health point gained, at most 95, and nothing for carrying on or the hard rules (the reflexes own those). The reflexes SHALL start retreat, ranged_defense or defend by the planner's pick when hit or with a mob within 6 blocks. A fight SHALL be left when an escape scores below fighting on (retreatCheck), and escape routes SHALL be tried in the planner's order, each run by the action that does it: go_home (then shutting doors), shelter with the planner's method (dig, enclose, or a pillar it fights from until healed), flee. shelter SHALL sprint a few blocks off a melee mob within 3 blocks before it builds or digs; flee SHALL sprint away from melee mobs steered by hand around drops and water and back off by the pathfinder from shooters and flyers. There SHALL be no second escape ladder (defend's outnumbered escape and back-offs go through escapeFight and flee). defend SHALL go home instead of fighting when the planner prefers going home, and SHALL eat first when the planner says eating then fighting is cheaper. keep_fed's ranged danger SHALL be the planner taking cover. The creeper technique `auto` SHALL use the planner's comparison of hitting (blast risk), baiting (`safety.baitCost`, never near the base) and walking it away.
 

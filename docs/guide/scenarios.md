@@ -146,6 +146,7 @@ its head, feet and under it, then dig or climb its way out.
 | `skeleton_open` | 1 or 2 skeletons 12 to 20 out, no shield, sword or not, cobblestone or not |
 | `creeper_busy` | walking 30 to 40 blocks when a creeper comes from 10 to 14 behind |
 | `low_hp_mobs` | 4 to 8 health, 1 to 3 zombies, bread and/or a sword or not |
+| `burning_zombies` | sun up, 1 to 3 zombies or zombie villagers without helmets burning 5 to 12 out, sometimes a husk set alight; 6 to 14 health, no sword or a wooden or stone one, sometimes leather armour, open ground or a walled yard; survive 90 s (their hits set the bot on fire) |
 | `night_shelter_needs` | late at night, sealed 3 deep or on open ground with 8 dirt, no bed, food 10 to 14, sheep 36 to 44 out, sometimes a zombie; must still be sheltered near the start at dawn |
 | `dawn_leave` | sealed 3 deep in a hole (dark inside) just after dawn, food 8 to 12, 5 to 7 sheep 20 to 30 out: out of the hole within 120 s |
 | `drowned_water` | middle of a pool 13 to 19 wide, 4 to 6 deep, 1 or 2 drowned |
