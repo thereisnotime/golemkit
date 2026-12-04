@@ -140,6 +140,7 @@ export const TOGGLES: ToggleDef[] = [
   { key: 'safety.maxExitWalk', description: 'walk at most this far out of a protected area (spawn) to dig in, blocks (default 56)', schema: z.number().min(0).max(128) },
   { key: 'safety.walkFactor', description: 'path length over straight distance for walks home, to land and out of protection (default 1.4)', schema: z.number().min(1).max(3) },
   { key: 'safety.frozenHoldMinutes', description: 'with no dawn coming (the clock stopped at night, or dark where it stands), stay sealed in at most this long unless a mob is within 8 blocks, minutes (default 10)', schema: z.number().min(1).max(240) },
+  { key: 'safety.burnS', description: 'seconds of fire still to come when the bot is burning, counted against its health in every option (default 4)', schema: z.number().min(0).max(20) },
   { key: 'clock.detectFrozen', description: 'notice a stopped day/night cycle (doDaylightCycle off, or the clock standing still) so nothing waits for a morning that never comes (default on)', schema: bool },
   { key: 'clock.frozenAfterS', description: 'seconds the time of day must stand still before the clock counts as stopped, when the game does not say (default 90)', schema: z.number().min(10).max(3600) },
   { key: 'mining.safe', description: 'safe mining: needs weapon, food (and gear, see mining.gear) to dig or walk deeper than mining.safeDepth, avoids breaking into caves, lights tunnels, climbs out when losing underground', schema: bool },
