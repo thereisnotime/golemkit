@@ -105,3 +105,17 @@ test('escape plan: shut in a closed room, out through the fewest own blocks to o
   assert.ok(plan.breaks.every(wall), 'only own wall blocks, not the player roof')
   assert.equal(escapePlan({ x: 0.5, y: 64, z: 0.5 }, p => !solid(p), () => false, () => false), null)
 })
+
+test('maze flight: inside a closed hall, round a wall to the far side, legs only at the turns', async () => {
+  const { planFlight } = await import('../src/skills/creative.ts')
+  // a hall x 0..10, z 0..10, y 64..67 inside, roofed and walled; a wall at x=5 from z=0 to z=8 (gap at z=9)
+  const inside = (p: { x: number, y: number, z: number }) => {
+    const x = Math.floor(p.x), y = Math.floor(p.y), z = Math.floor(p.z)
+    if (x < 0 || x > 10 || z < 0 || z > 10 || y < 64 || y > 67) return false
+    return !(x === 5 && z <= 8)
+  }
+  const legs = planFlight({ x: 2.5, y: 64, z: 2.5 }, { x: 8.5, y: 64, z: 2.5 }, p => inside(p) && inside({ ...p, y: p.y + 1 }))
+  assert.ok(legs, 'a way round the wall')
+  assert.ok(legs.length >= 2 && legs.length <= 5, `few legs: ${legs.length}`)
+  assert.deepEqual(legs.at(-1), { x: 8.5, y: 64, z: 2.5 })
+})

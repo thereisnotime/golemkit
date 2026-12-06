@@ -119,7 +119,60 @@ export function planFlight (start: Pt, dest: Pt, free: (p: Pt) => boolean): Pt[]
     const over = { x: dest.x, y: top + climb, z: dest.z }
     if (legClear(start, up, free) && legClear(up, over, free) && legClear(over, dest, free)) return [up, over, dest]
   }
-  return null
+  return mazeFlight(start, dest, free)
+}
+
+/** Cells a maze flight searches at most. */
+const MAZE_MAX = 40_000
+
+/**
+ * Indoors (a roof over both ends, walls between): the shortest way through free cells, block by
+ * block (6 neighbours) in a box round both ends, then cut to the few straight legs it needs. The
+ * fallback when no straight or up-across-down flight is free: a creative builder inside its own
+ * hall or tower gets to the far side without walking. Null when there is none in the box.
+ */
+export function mazeFlight (start: Pt, dest: Pt, free: (p: Pt) => boolean, margin = 8): Pt[] | null {
+  const cell = (p: Pt) => ({ x: Math.floor(p.x), y: Math.floor(p.y), z: Math.floor(p.z) })
+  const s = cell(start)
+  const d = cell(dest)
+  const centre = (c: Pt) => ({ x: c.x + 0.5, y: c.y, z: c.z + 0.5 })
+  const lo = { x: Math.min(s.x, d.x) - margin, y: Math.min(s.y, d.y) - margin, z: Math.min(s.z, d.z) - margin }
+  const hi = { x: Math.max(s.x, d.x) + margin, y: Math.max(s.y, d.y) + margin, z: Math.max(s.z, d.z) + margin }
+  const k = (c: Pt) => `${c.x},${c.y},${c.z}`
+  const prev = new Map<string, Pt | null>([[k(s), null]])
+  let frontier: Pt[] = [s]
+  let found: Pt | null = null
+  while (frontier.length && !found && prev.size < MAZE_MAX) {
+    const next: Pt[] = []
+    for (const c of frontier) {
+      for (const [dx, dy, dz] of [[1, 0, 0], [-1, 0, 0], [0, 0, 1], [0, 0, -1], [0, 1, 0], [0, -1, 0]] as const) {
+        const q = { x: c.x + dx, y: c.y + dy, z: c.z + dz }
+        if (q.x < lo.x || q.y < lo.y || q.z < lo.z || q.x > hi.x || q.y > hi.y || q.z > hi.z) continue
+        if (prev.has(k(q)) || !free(centre(q))) continue
+        prev.set(k(q), c)
+        if (q.x === d.x && q.y === d.y && q.z === d.z) { found = q; break }
+        next.push(q)
+      }
+      if (found) break
+    }
+    frontier = next
+  }
+  if (!found) return null
+  const path: Pt[] = []
+  for (let c: Pt | null = found; c; c = prev.get(k(c)) ?? null) path.unshift(centre(c))
+  // keep only the turns a straight leg can't skip
+  const legs: Pt[] = []
+  let from: Pt = start
+  let i = 1
+  while (i < path.length) {
+    let j = i
+    while (j + 1 < path.length && legClear(from, path[j + 1]!, free)) j++
+    legs.push(path[j]!)
+    from = path[j]!
+    i = j + 1
+  }
+  if (legs.length) legs[legs.length - 1] = dest
+  return legs.length ? legs : [dest]
 }
 
 /**

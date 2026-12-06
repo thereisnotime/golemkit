@@ -120,6 +120,10 @@ async function standFor (bot: Bot, refPos: Vec3, target: Vec3, occupied: { x: nu
     } else if (memory?.breakOut && await breakOut(bot, signal, memory.breakOut, log) && await flyNear(bot, dest, signal)) {
       if (distToBlock(eyeOf(bot), P(refPos)) <= PLACE_REACH) return true
     }
+    // no flight gets there: walking won't either (the flight search covers every free cell
+    // round both ends), so don't spend a path budget on each stand spot
+    if (c) memory?.failed.add(standKey(c))
+    return reachableFromHere(bot, refPos, occupied)
   }
   for (const c of ranked.slice(0, STANDS_PER_REF)) {
     checkAborted(signal)
