@@ -32,6 +32,8 @@ export const GROUP_PRIORITY = PRIORITY.behavior - 1
 export const GROUP_CALLER = 'group-build'
 /** A unit that gets no closer this long is given back (with the reason in the log). */
 export const STALL_MS = 3 * 60_000
+/** A clear unit sooner: what it can't reach then it never will, and the build doesn't need it. */
+export const CLEAR_STALL_MS = 90_000
 const KEEP = /_(sword|pickaxe|axe|shovel)$|^(bread|cooked_)/
 const key = (p: Pos) => `${p.x},${p.y},${p.z}`
 const FACINGS = ['north', 'south', 'east', 'west'] as const
@@ -224,7 +226,7 @@ async function runUnit (ctx: Ctx, b: Exclude<ReturnType<typeof boardOf>, string>
     watch.interval(() => {
       const n = todoCount(cellsLeft(c, j))
       if (n < best) { best = n; bestAt = Date.now(); return }
-      if (Date.now() - bestAt < STALL_MS) return
+      if (Date.now() - bestAt < (clearing ? CLEAR_STALL_MS : STALL_MS)) return
       stalled = `no progress for ${Math.round((Date.now() - bestAt) / 60_000)} min with ${n} of ${before} left`
       stallCtl.abort(new Error(stalled))
     }, Math.min(settings.renewMs, 15_000))
@@ -245,6 +247,12 @@ async function runUnit (ctx: Ctx, b: Exclude<ReturnType<typeof boardOf>, string>
     // a few blocks the server won't take don't hold the group: the final check tries them again
     const left = todoCount(cellsLeft(ctx, unitJob(ctx, d, store.read().job ?? job, label, cells, clearing)))
     if (!/protected area|too close to spawn|won't build|may not dig|creative inventory/.test(err) && left <= Math.max(16, Math.ceil(before * 0.02))) err = null
+    // a clear unit that dug what it could reach is done: the cells left (a hillside face at the
+    // box's edge it can't get at) don't hold the build, and build units dig what is in their cells
+    if (err && clearing && !/protected area|too close to spawn|may not dig|creative inventory/.test(err)) {
+      log.info('group build: clear unit done, leaving cells it could not reach', { unit: unit.i, left, of: before, why: err.slice(0, 120) })
+      err = null
+    }
   }
   if (err) {
     log.info('group build: unit failed', { unit: unit.i, error: err.slice(0, 200) })
