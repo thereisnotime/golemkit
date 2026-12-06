@@ -145,7 +145,7 @@ export function withClearUnits (build: readonly BoardUnit[], clear: readonly Pla
       if (!n) return
       const i = units.length
       const up = above.get(s)
-      units.push({ i, level: b - bands.length, deps: up === undefined ? [] : [up], weight: Math.max(1, Math.ceil(n / 10)), state: 'todo', kind: 'clear', area: { y0, y1, x0, x1 } })
+      units.push({ i, level: b - bands.length, deps: up === undefined ? [] : [up], weight: Math.max(1, Math.ceil(n / 100)), state: 'todo', kind: 'clear', area: { y0, y1, x0, x1 } })
       above.set(s, i)
     })
   })

@@ -7,6 +7,9 @@
 //   node scripts/group-build-test.ts <instance-a> <instance-b> [scale=0.6] [x=400] [z=0]
 //   GROUP_KEEP=1 keeps the cathedral standing afterwards (default: the area is reset)
 //   GROUP_KILL_PCT=35 kills the second bot at that percent (0: no kill)
+//   GROUP_SLOPE=12 puts a hill over the site, rising west to east to that many blocks over the
+//     plaza (the cathedral is cut into it: the site has to be dug out); GROUP_MINUTES=20 stops after
+//     that long and reports the pace (units per minute) instead of waiting for the end
 import { join, resolve, basename } from 'node:path'
 import { mkdtempSync, cpSync, rmSync, readFileSync, writeFileSync, existsSync, openSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -30,6 +33,8 @@ const C = { x: Number(xs), z: Number(zs) }
 const OWNER = 'GroupOwner'
 const GROUP = 'testgroup'
 const KILL_PCT = Number(process.env.GROUP_KILL_PCT ?? 35)
+const SLOPE = Number(process.env.GROUP_SLOPE ?? 0)
+const MINUTES = Number(process.env.GROUP_MINUTES ?? 0)
 const t0 = Date.now()
 const log = (m: string) => console.log(`[${((Date.now() - t0) / 1000).toFixed(0)}s] ${m}`)
 const pause = (ms: number) => new Promise(r => setTimeout(r, ms))
@@ -52,6 +57,17 @@ await cmd(`forceload add ${forceloadArgs(area)}`)
 await pause(2000)
 for (const c of fill(area, 'air')) await cmd(c)
 for (const c of resetGround(area, 10, design.height + 4)) await cmd(c)
+if (SLOPE > 0) {
+  // a hillside over the footprint: flat at the west edge, SLOPE blocks over the plaza at the east
+  const w = Math.ceil(design.width / 2) + 4
+  for (let x = C.x - w; x <= area.x2; x++) {
+    const h = Math.min(SLOPE, Math.round((SLOPE * (x - (C.x - w))) / (2 * w)))
+    if (h <= 0) continue
+    for (const c of fill({ x1: x, y1: G, z1: area.z1, x2: x, y2: G + h - 1, z2: area.z2 }, 'dirt')) await cmd(c)
+    for (const c of fill({ x1: x, y1: G + h, z1: area.z1, x2: x, y2: G + h, z2: area.z2 }, 'grass_block')) await cmd(c)
+  }
+  log(`hill over the site: up to ${SLOPE} blocks over the plaza at the east side`)
+}
 
 // copies of the instances (not git repos, so no hot reload pulls), a private board, faster hands
 const work = mkdtempSync(join(tmpdir(), 'group-build-test-'))
@@ -86,7 +102,7 @@ const owner = new Agent(defineVariant({ name: 'group-owner', skills: standardSki
 const ready = new Promise<void>(res => owner.once('session', () => setTimeout(res, 1500)))
 void owner.start()
 await ready
-await cmd(`tp ${OWNER} ${C.x + 0.5} ${G + 1} ${C.z + 0.5}`)
+await cmd(`tp ${OWNER} ${C.x + 0.5} ${G + 1 + SLOPE} ${C.z + 0.5}`)
 
 let failures = 0
 const fail = (m: string) => { failures++; log(`FAIL: ${m}`) }
@@ -101,7 +117,8 @@ try {
   // from world spawn, whatever an earlier run left them in
   for (const n of names) { await cmd(`op ${n}`); await cmd(`gamemode creative ${n}`); await cmd(`tp ${n} ${TESTSERVER.worldSpawn.x} ${TESTSERVER.worldSpawn.y + 1} ${TESTSERVER.worldSpawn.z}`) }
   await pause(5000)
-  const order = `${names.map(n => n.toLowerCase()).join(' ')} build the cathedral here scale=${SCALE}`
+  // on a hill the owner names the plaza level (the ground under its feet is the hillside)
+  const order = `${names.map(n => n.toLowerCase()).join(' ')} build the cathedral ${SLOPE > 0 ? `at ${C.x} ${G + 1} ${C.z}` : 'here'} scale=${SCALE}`
   log(`owner: ${order}`)
   owner.say(order)
 
@@ -111,12 +128,26 @@ try {
   let takenOver = false
   const deadline = Date.now() + 3 * 3_600_000
   let lastLine = ''
+  let postedAt = 0
+  let firstBuild = 0
+  let pace = ''
   for (;;) {
     await pause(5000)
     if (Date.now() > deadline) { fail('timed out'); break }
     const b = board()
     const job = b?.job
     if (!b) continue
+    if (job && !postedAt) postedAt = job.postedAt
+    if (job) {
+      // the pace: clear and build units done, build units per minute since the order
+      const cu = job.units.filter(u => u.kind === 'clear')
+      const bu = job.units.filter(u => u.kind !== 'clear')
+      const bd = bu.filter(u => u.state === 'done')
+      if (bd.length && !firstBuild) firstBuild = Math.min(...bd.map(u => u.doneAt ?? Date.now()))
+      const min = (Date.now() - postedAt) / 60_000
+      pace = `after ${min.toFixed(1)} min: clear ${cu.filter(u => u.state === 'done').length}/${cu.length}, build ${bd.length}/${bu.length} (${(bd.length / Math.max(min, 0.01)).toFixed(2)} build units/min, ${(job.units.filter(u => u.state === 'done').length / Math.max(min, 0.01)).toFixed(2)} units/min all${firstBuild ? `, first build unit at ${((firstBuild - postedAt) / 60_000).toFixed(1)} min` : ''}), build blocks done ${bd.reduce((n, u) => n + u.weight, 0)}/${bu.reduce((n, u) => n + u.weight, 0)}`
+      if (MINUTES > 0 && min >= MINUTES) { log(`PACE ${pace}`); break }
+    }
     if (!job) {
       const h = b.history.at(-1)
       if (h?.status === 'done') { log(`job done: ${h.final?.result} (final check by ${h.final?.holder})`); break }
@@ -126,7 +157,7 @@ try {
     const p = groupProgress(job, Date.now())
     const holders = p.workers.map(w => w.bot)
     if (holders.length >= 2 && new Set(p.workers.map(w => w.unit)).size === holders.length) seenTogether.add(holders.sort().join('+'))
-    const line = `${p.done}/${p.total} units, ${p.pct}%, ${p.workers.map(w => `${w.bot}@${w.unit + 1}`).join(' ') || '-'}${p.etaMin !== null ? `, ETA ${p.etaMin} min` : ''}${job.final?.holder ? `, final check by ${job.final.holder}` : ''}`
+    const line = `${p.done}/${p.total} units, ${p.pct}%, ${p.workers.map(w => `${w.bot}@${w.unit + 1}${job.units[w.unit]?.kind === 'clear' ? 'c' : ''}`).join(' ') || '-'}${p.etaMin !== null ? `, ETA ${p.etaMin} min` : ''}${job.final?.holder ? `, final check by ${job.final.holder}` : ''}`
     if (line !== lastLine) { log(line); lastLine = line }
     doneBy.clear()
     for (const u of job.units) if (u.doneBy) doneBy.set(u.doneBy, (doneBy.get(u.doneBy) ?? 0) + 1)
@@ -146,6 +177,7 @@ try {
       else if (u.state === 'done' && u.doneBy !== killed.name) { takenOver = true; log(`unit ${killed.unit + 1} done by ${u.doneBy} after the kill`) }
     }
   }
+  if (pace) log(`PACE ${pace}`)
   log(`worked side by side: ${[...seenTogether].join(', ') || 'never'}; units done by: ${[...doneBy].map(([n, c]) => `${n} ${c}`).join(', ')}`)
   if (!seenTogether.size) fail('the two bots never held different units at the same time')
   if (KILL_PCT > 0 && !killed) fail('nobody was killed')
@@ -153,7 +185,7 @@ try {
 
   // read every planned block back (the owner flies over the middle)
   const last = board()?.history.at(-1)
-  if (last?.status === 'done') {
+  if (last?.status === 'done' && !MINUTES) {
     const spec = last.spec as { origin: { x: number, y: number, z: number }, facing: 'south' | 'north' | 'east' | 'west', knobs: Record<string, unknown> }
     await cmd(`gamemode spectator ${OWNER}`)
     await cmd(`tp ${OWNER} ${spec.origin.x} ${G + 20} ${spec.origin.z}`)
