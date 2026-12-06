@@ -54,6 +54,8 @@ import './colosseum.ts'
 // so does the Cathedral of Brasília (build template=brasilia_cathedral)
 import './brasiliaCathedral.ts'
 export { buildJobs, buildJobPaused, buildJobState, buildHeadline } from './buildJob.ts'
+export { groupBuilds, groupBuildBrain, groupStatusLine, GROUP_PRIORITY, GROUP_CALLER, type GroupBuildBrainOptions } from './groupBuild.ts'
+export { parseGroupOrder, splitUnits, originFor } from './groupBuildPlan.ts'
 export { loadJobs, activeJob, updateJob } from './buildJobStore.ts'
 export type { BuildJob, JobRegistry } from './buildJobPlan.ts'
 

@@ -82,3 +82,9 @@ resumes at the same section. `palace.build` is left in storage but no longer wri
 
 `build.upkeep`, `build.upkeepMinutes`, `build.watch`, `build.jobMinBlocks`, `build.sectionBlocks`
 (see [live config](./live-config)).
+
+## Several bots on one build
+
+Bots of one [group](./groups) (`group:` in golem.yaml) build one big design together from a
+shared work board: units instead of sections, claims with leases, the final check by one bot.
+`build_status` shows the group job first.

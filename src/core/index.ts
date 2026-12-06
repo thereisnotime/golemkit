@@ -91,3 +91,6 @@ export {
   buildBrief, cleanCommitMessage, scrubSecrets, STANDING_RULES,
   type AutonomySettings, type Problem, type ProblemKind, type StatusSample, type CrashRecord, type AutonomyCommit, type RunRecord, type RunOutcome, type PlanDecision
 } from './autonomy/index.ts'
+// group work board (docs/guide/groups.md): bots of one group share a job split into units
+export { groupBoard, groupSettings, groupBoardPath, fileBoardStore, defaultGroupsDir, type BoardStore, type GroupSettings } from './group/boardStore.ts'
+export { claimUnit, renewLease, completeUnit, releaseUnit, postJob, controlJob, groupProgress, fmtGroupStatus, type Board, type BoardUnit, type GroupJob } from './group/boardPlan.ts'

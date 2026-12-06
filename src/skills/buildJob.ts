@@ -22,6 +22,9 @@ import {
 } from './buildJobPlan.ts'
 import { palaceSettings } from './palaceSitePlan.ts'
 import { loadJobs, updateJob, jobById, resolveDesign, designKnobs, registerJobRunner, jobRunner } from './buildJobStore.ts'
+import { groupBoard } from '../core/group/boardStore.ts'
+import { updateBoardMarks } from '../core/group/boardPlan.ts'
+import { groupStatusLine } from './groupBuild.ts'
 
 type Ctx = Pick<ActionContext, 'bot' | 'agent' | 'signal' | 'log' | 'player' | 'caller'>
 type Box = { min: XYZ, max: XYZ }
@@ -90,10 +93,13 @@ const buildStatus = defineAction({
   run ({ agent }, p) {
     const reg = loadJobs(agent)
     const job = findJob(reg, p.job)
-    if (!job) return ok(p.job ? `no build job "${p.job}"` : 'no build jobs yet')
+    // a bot in a group (golem.yaml group:) shows its group's job first
+    const group = p.job ? null : groupStatusLine(agent)
+    if (!job) return ok(group ?? (p.job ? `no build job "${p.job}"` : 'no build jobs yet'))
+    if (group && !reg.active) return ok(group)
     const j = withPlan(agent, job)
     const others = reg.history.length + (reg.active ? 1 : 0) - 1
-    return ok(`${fmtJobStatus(j, Date.now())}${others > 0 && !p.job ? ` (${others} other job${others === 1 ? '' : 's'}: build_status <name>)` : ''}`, { job: { ...j, playerMade: j.playerMade?.length ?? 0 } })
+    return ok(`${group ? `${group}. Mine: ` : ''}${fmtJobStatus(j, Date.now())}${others > 0 && !p.job ? ` (${others} other job${others === 1 ? '' : 's'}: build_status <name>)` : ''}`, { job: { ...j, playerMade: j.playerMade?.length ?? 0 } })
   }
 })
 
@@ -254,7 +260,7 @@ registerJobRunner('library', async (ctx, job) => {
 
 // ------------------------------------------------------------------ watching and upkeep
 
-interface Watched { id: string, box: Box, rev: string, wants?: Map<string, (n: string) => boolean> }
+interface Watched { id: string, box: Box, rev: string, wants?: Map<string, (n: string) => boolean>, /** the group board's job (marks shared on the board) */ group?: boolean }
 interface Pending { ch: BlockChange, facts: Omit<ChangeFacts, 'own' | 'planned'>, jobId: string }
 
 /** What the plan wants per cell of a job (solid cells), to tell the bot's planned blocks from others. */
@@ -279,16 +285,31 @@ function setupJobs (agent: Agent, bot: Bot, scope: Scope): void {
   let watched: Watched[] = []
   let pending: Pending[] = []
   let upkeepBusy = false
+  // the bots of this bot's group are not players for the watcher (their blocks are the job's)
+  let mates = new Set<string>()
+
+  /** The group board's build job as a job the watcher understands (no group: null). */
+  const groupJob = (): BuildJob | null => {
+    const g = groupBoard(agent.settings)
+    const j = g?.store.read().job
+    if (!j || j.kind !== 'build' || (j.status !== 'running' && j.status !== 'paused')) return null
+    mates = new Set(Object.keys(j.members))
+    const spec = j.spec as { design: string, knobs: Record<string, string | number | boolean>, origin: XYZ, facing: string, box: Box }
+    return { id: `group:${j.id}`, name: spec.design, kind: 'group', origin: spec.origin, facing: spec.facing, sections: j.units.length, done: [], status: 'running', startedAt: j.postedAt, generator: spec.design, designs: [spec.knobs], playerMade: j.marks, meta: { box: spec.box } }
+  }
 
   const refresh = () => {
     const s = buildJobSettings(agent.settings.build)
     if (!s.watch) { watched = []; return }
     const reg = loadJobs(agent)
     const jobs = [reg.active, upkeepJob(reg)].filter((j): j is BuildJob => !!j && !!j.meta?.box && j.status !== 'stopped')
+    let gj: BuildJob | null = null
+    try { gj = groupJob() } catch { gj = null }
+    if (gj) jobs.push(gj)
     watched = jobs.map(j => {
       const rev = `${j.id}|${j.designs?.length ?? 0}`
       const old = watched.find(w => w.rev === rev)
-      return old ?? { id: j.id, box: j.meta!.box as Box, rev }
+      return old ?? { id: j.id, box: j.meta!.box as Box, rev, ...(j === gj ? { group: true } : {}) }
     })
   }
   refresh()
@@ -310,10 +331,13 @@ function setupJobs (agent: Agent, bot: Bot, scope: Scope): void {
     const me = bot.entity?.position
     const d = (q: { x: number, y: number, z: number }) => Math.hypot(q.x - (pos.x + 0.5), q.y + 1.6 - (pos.y + 0.5), q.z - (pos.z + 0.5))
     const players = Object.values(bot.players ?? {})
-      .filter(pl => pl.username !== bot.username && pl.entity)
+      .filter(pl => pl.username !== bot.username && pl.entity && !mates.has(pl.username))
       .map(pl => { const at = swings.get(pl.username); return { name: pl.username, dist: d(pl.entity!.position), ...(at !== undefined ? { swungAgoMs: now - at } : {}) } })
       .filter(pl => pl.dist <= 12)
-    pending.push({ ch: { pos, from, to, at: now }, facts: { botDist: me ? d(me) : Infinity, players }, jobId: w.id })
+    // the group's bots build together: the nearest of them counts as the bot (a mate placing next
+    // to the owner is the group building, not the owner)
+    const mateDist = mates.size ? Math.min(Infinity, ...Object.values(bot.players ?? {}).filter(pl => pl.username !== bot.username && pl.entity && mates.has(pl.username)).map(pl => d(pl.entity!.position))) : Infinity
+    pending.push({ ch: { pos, from, to, at: now }, facts: { botDist: Math.min(me ? d(me) : Infinity, mateDist), players }, jobId: w.id })
     if (pending.length > 2000) pending = pending.slice(-2000)
   })
 
@@ -329,6 +353,7 @@ function setupJobs (agent: Agent, bot: Bot, scope: Scope): void {
     for (const p of ready) { const l = byJob.get(p.jobId) ?? []; l.push(p); byJob.set(p.jobId, l) }
     for (const [id, list] of byJob) {
       const w = watched.find(x => x.id === id)
+      if (w?.group) { groupMarks(w, list, own); continue }
       const job = jobById(agent, id)
       if (!w || !job) continue
       if (!w.wants) { try { w.wants = plannedCells(agent, job) } catch { w.wants = new Map() } }
@@ -347,6 +372,31 @@ function setupJobs (agent: Agent, bot: Bot, scope: Scope): void {
       }
     }
   }, 1000)
+
+  // a group job's changes go to the shared board: every bot of the group leaves those cells alone
+  const groupMarks = (w: Watched, list: Pending[], own: ReturnType<typeof ownBlocks>) => {
+    const g = groupBoard(agent.settings)
+    let job: BuildJob | null = null
+    try { job = groupJob() } catch { job = null }
+    if (!g || !job || job.id !== w.id) return
+    if (!w.wants) { try { w.wants = plannedCells(agent, job) } catch { w.wants = new Map() } }
+    const add: string[] = []
+    const remove: string[] = []
+    for (const p of list) {
+      const k = `${p.ch.pos.x},${p.ch.pos.y},${p.ch.pos.z}`
+      const who = attributeChange(p.ch, { ...p.facts, own: own.has(p.ch.pos) || placedRecently(agent, p.ch.pos), planned: !!w.wants.get(k)?.(p.ch.to) })
+      const r = updateMarks([], p.ch, who)
+      if (r.changed) add.push(k)
+      else if (who === 'bot' || who === 'none') remove.push(k)
+    }
+    if (!add.length && !remove.length) return
+    const known = new Set(job.playerMade ?? [])
+    const gone = remove.filter(k => known.has(k))
+    if (!add.length && !gone.length) return
+    void g.store.update(b => { const r = updateBoardMarks(b, add, gone); return { board: r.board, value: null } })
+      .then(() => { if (add.length) agent.log.info('group build: player-made blocks noted', { added: add.length }) })
+      .catch(() => {})
+  }
 
   // upkeep: the last finished job, every build.upkeepMinutes, when idle, near and in creative
   scope.interval(() => {

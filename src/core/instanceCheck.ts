@@ -62,7 +62,8 @@ export async function checkInstanceProfile (dir: string, root: string): Promise<
   const def = await instanceLoader(variantFileFor(profile.profile.variant, root, paths.dir), paths.entry)(0)
   validateProfile(profile, def)
   const armed = Object.keys(profile.profile.behaviors ?? {}).length
-  return `${relative(dir, paths.profileFile) || paths.profileFile}: variant ${def.name}, ${def.brains.length} brain(s), ${armed} behaviour entr${armed === 1 ? 'y' : 'ies'}: valid`
+  const group = (profile.options.settings?.group as { name?: string } | undefined)?.name
+  return `${relative(dir, paths.profileFile) || paths.profileFile}: variant ${def.name}, ${def.brains.length} brain(s), ${armed} behaviour entr${armed === 1 ? 'y' : 'ies'}${group ? `, group ${group}` : ''}: valid`
 }
 
 /** The tsconfig that checks the instance against this golemkit checkout. */

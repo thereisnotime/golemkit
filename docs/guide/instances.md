@@ -49,6 +49,7 @@ usual keys:
 | `context` | `context/` if it holds a context file | the [context pack](./context-pack) |
 | `dataDir` | `data/` | where storage, journal, status and autonomy runs go (in-repo profiles: `data/bots/<username>`) |
 | `autonomy` | off | [autonomy mode](./autonomy) |
+| `group` | none | a [work group](./groups): bots with the same group share one board for big builds |
 
 The file names `golem.yml` and `profile.yaml` work too.
 

@@ -49,7 +49,7 @@ export function bigBuildPlan (bp: Blueprint, origin: Pos, facing: Facing, maxBlo
   return { turned, cells, sections: planSections(cells, { maxBlocks }) }
 }
 
-const blockAt = (ctx: Ctx, p: Pos) => ctx.bot.blockAt(vec(ctx.bot, p.x, p.y, p.z))?.name
+export const blockAt = (ctx: Ctx, p: Pos) => ctx.bot.blockAt(vec(ctx.bot, p.x, p.y, p.z))?.name
 const key = (p: Pos) => `${p.x},${p.y},${p.z}`
 
 /** Fills the inventory for what a section still needs (creative): clears other slots, takes the rest. */
@@ -66,6 +66,70 @@ async function restock (ctx: Ctx, todo: WorldCell[], roles: ReturnType<typeof re
     if (r.unknown.length) return `unknown items: ${r.unknown.join(', ')}`
   }
   return ''
+}
+
+/** Cells to build with everything the section builder needs (a big build's section, a group unit). */
+export interface CellsJob {
+  /** "section 3/20", "unit 5/60": for the messages. */
+  label: string
+  /** The blueprint as built (swaps applied) and its roles (rotated). */
+  bp: Blueprint
+  roles: ReturnType<typeof resolveRoles>
+  origin: Pos
+  facing: Facing
+  cells: WorldCell[]
+  /** Cells a player was seen building: never dug. */
+  marks: Set<string>
+  /** Blocks in these cells that belong to the job (may be replaced). */
+  owns: (p: Pos) => boolean
+  attempts: number
+  keep?: RegExp
+}
+
+/** What is left in a set of cells (only loaded ones with loadedOnly). */
+export function cellsLeft (ctx: Ctx, j: CellsJob, loadedOnly = false) {
+  const { bot, agent } = ctx
+  const own = ownBlocks(agent)
+  const cells = loadedOnly ? j.cells.filter(c => bot.blockAt(vec(bot, c.x, c.y, c.z)) !== null) : j.cells
+  return diffCells(cells, p => blockAt(ctx, p), j.roles, agent.canDig, p => own.has(p) || j.owns(p), p => j.marks.has(key(p)))
+}
+
+/** Blocks to place or dig, and cells to clear (a changed design wants air where the job built before). */
+export const todoCount = (d: ReturnType<typeof cellsLeft>) => solidCells([...d.place, ...d.dig]).length + d.clear.length
+
+/**
+ * Builds a set of cells with construction's build, from a fresh creative stock each try, while
+ * each try makes progress (at most j.attempts). Null when nothing is left, else why it stopped.
+ */
+export async function buildCells (ctx: Ctx, j: CellsJob): Promise<string | null> {
+  const { signal, log } = ctx
+  const keys = new Set(j.cells.map(key))
+  let before = Infinity
+  for (let a = 0; a < j.attempts; a++) {
+    checkAborted(signal)
+    const diff = cellsLeft(ctx, j)
+    const left = todoCount(diff)
+    if (!left && !diff.clear.length) return null
+    if (left >= before) return `${j.label} stopped at ${left} blocks to go`
+    before = left
+    const stockErr = await restock(ctx, [...diff.place, ...diff.dig], j.roles, j.keep)
+    if (stockErr) return `creative inventory: ${stockErr}`
+    const r = await buildStructure(ctx, { template: j.bp.name, blueprint: j.bp, x: j.origin.x, y: j.origin.y, z: j.origin.z, facing: j.facing, gather: false, path: false, only: c => keys.has(key(c)), foreign: p => j.marks.has(key(p)), owned: j.owns, skipBlocked: true })
+    log.info('big build: section', { name: j.bp.name, part: j.label, ok: r.ok, result: r.message.slice(0, 200) })
+    if (r.ok) return null
+    if (/protected area|too close to spawn|won't build|may not dig/.test(r.message)) return r.message
+  }
+  const left = solidCells([...cellsLeft(ctx, j).place]).length
+  return left ? `${j.label}: ${left} blocks still missing after ${j.attempts} tries` : null
+}
+
+/** Gets near a build first when it is far: a flight, the pathfinder if that fails. */
+export async function flyToBuild (ctx: Ctx, box: { min: Pos, max: Pos }, origin: Pos): Promise<void> {
+  const { bot, signal, log } = ctx
+  const centre = { x: Math.floor((box.min.x + box.max.x) / 2), y: box.max.y + 2, z: Math.floor((box.min.z + box.max.z) / 2) }
+  if (Math.hypot(bot.entity.position.x - centre.x, bot.entity.position.z - centre.z) <= 48) return
+  const flown = await cruiseTo(bot, vec(bot, centre.x + 0.5, Math.min(300, origin.y + 20), centre.z + 0.5), signal).catch(() => { checkAborted(signal); return false })
+  if (!flown) await travel(bot, { x: centre.x, z: centre.z }, signal, { range: 8 }).catch(e => { checkAborted(signal); log.debug('big build: travel', { error: (e as Error).message }) })
 }
 
 /** The job for this build: the active one for the same target, else a new one (an active job for another target is stopped). */
@@ -183,49 +247,17 @@ export async function buildBig (ctx: Ctx, bp: Blueprint, origin: Pos, facing: Fa
       return !!n && Object.values(roles).some(r => roleAccepts(r, n))
     }
   }
-  const remaining = (job: BuildJob, s: JobSection, loadedOnly = false) => {
-    const own = ownBlocks(agent)
-    const marks = marksOf(job)
-    const cells = loadedOnly ? sectionCells(job, s).filter(c => bot.blockAt(vec(bot, c.x, c.y, c.z)) !== null) : sectionCells(job, s)
-    const roles = variant(job, s).roles
-    const owns = jobOwns(job, s)
-    return diffCells(cells, p => blockAt(ctx, p), roles, agent.canDig, p => own.has(p) || owns(p), p => marks.has(key(p)))
+  const cellsJob = (job: BuildJob, s: JobSection): CellsJob => {
+    const v = variant(job, s)
+    return { label: `section ${s.index + 1}/${job.plan?.length ?? job.sections}`, bp: v.bp, roles: v.roles, origin, facing, cells: sectionCells(job, s), marks: marksOf(job), owns: jobOwns(job, s), attempts, ...(o.keep ? { keep: o.keep } : {}) }
   }
-  // blocks to place or dig, and cells to clear (a changed design wants air where the job built before)
-  const todoCount = (d: ReturnType<typeof remaining>) => solidCells([...d.place, ...d.dig]).length + d.clear.length
+  const remaining = (job: BuildJob, s: JobSection, loadedOnly = false) => cellsLeft(ctx, cellsJob(job, s), loadedOnly)
 
   // get there first (a flight; the pathfinder if that fails)
-  const box = bounds(rotate(bp, facing), origin)
-  const centre = { x: Math.floor((box.min.x + box.max.x) / 2), y: box.max.y + 2, z: Math.floor((box.min.z + box.max.z) / 2) }
-  if (Math.hypot(bot.entity.position.x - centre.x, bot.entity.position.z - centre.z) > 48) {
-    const flown = await cruiseTo(bot, vec(bot, centre.x + 0.5, Math.min(300, origin.y + 20), centre.z + 0.5), signal).catch(e => { checkAborted(signal); return false })
-    if (!flown) await travel(bot, { x: centre.x, z: centre.z }, signal, { range: 8 }).catch(e => { checkAborted(signal); log.debug('big build: travel', { error: (e as Error).message }) })
-  }
+  await flyToBuild(ctx, bounds(rotate(bp, facing), origin), origin)
 
   const attempts = Math.max(1, o.attempts ?? 4)
-  const runSection = async (job: BuildJob, s: JobSection): Promise<string | null> => {
-    const total = job.plan?.length ?? job.sections
-    const v = variant(job, s)
-    const keys = new Set(sectionCells(job, s).map(key))
-    const marks = marksOf(job)
-    let before = Infinity
-    for (let a = 0; a < attempts; a++) {
-      checkAborted(signal)
-      const diff = remaining(job, s)
-      const left = todoCount(diff)
-      if (!left && !diff.clear.length) return null
-      if (left >= before) return `section ${s.index + 1}/${total} stopped at ${left} blocks to go`
-      before = left
-      const stockErr = await restock(ctx, [...diff.place, ...diff.dig], v.roles, o.keep)
-      if (stockErr) return `creative inventory: ${stockErr}`
-      const r = await buildStructure(ctx, { template: v.bp.name, blueprint: v.bp, x: origin.x, y: origin.y, z: origin.z, facing, gather: false, path: false, only: c => keys.has(key(c)), foreign: p => marks.has(key(p)), owned: jobOwns(job, s), skipBlocked: true })
-      log.info('big build: section', { name: bp.name, section: s.index, of: total, ok: r.ok, result: r.message.slice(0, 200) })
-      if (r.ok) return null
-      if (/protected area|too close to spawn|won't build|may not dig/.test(r.message)) return r.message
-    }
-    const left = solidCells([...remaining(job, s).place]).length
-    return left ? `section ${s.index + 1}/${total}: ${left} blocks still missing after ${attempts} tries` : null
-  }
+  const runSection = (job: BuildJob, s: JobSection): Promise<string | null> => buildCells(ctx, cellsJob(job, s))
 
   if (!upkeep) {
     for (;;) {

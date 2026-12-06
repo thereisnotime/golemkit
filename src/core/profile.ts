@@ -100,6 +100,18 @@ export const ProfileSchema = z.object({
   dataDir: z.string().optional(),
   /** Autonomy mode (docs/guide/autonomy.md): find problems in the journal and status, start a coding agent on the instance repo. Lands in settings.autonomy. */
   autonomy: AutonomySettingsSchema.strict().optional().describe('autonomy: detect problems and let a coding agent fix the instance (off by default)'),
+  /** Work group (docs/guide/groups.md): bots with the same group share one work board for big builds. A name, or { name, dir, leaseS, renewS }. Lands in settings.group. */
+  group: z.union([
+    z.string().regex(/^[a-z0-9][a-z0-9_-]{0,31}$/, 'group: lowercase letters, digits, _ and -, at most 32'),
+    z.object({
+      name: z.string().regex(/^[a-z0-9][a-z0-9_-]{0,31}$/, 'group name: lowercase letters, digits, _ and -, at most 32'),
+      dir: z.string().optional().describe('directory holding <group>/board.json (default ~/.local/share/golemkit/groups, or $GOLEMKIT_GROUPS_DIR)'),
+      leaseS: z.number().min(10).max(600).optional().describe('unit lease in seconds (default 60)'),
+      renewS: z.number().min(2).max(200).optional().describe('lease renewal interval in seconds (default 15)'),
+      strips: z.number().int().min(1).max(8).optional().describe('big builds: most strips per band of layers (default 4)'),
+      minWidth: z.number().int().min(4).max(64).optional().describe('big builds: fewest columns in a strip (default 10)')
+    }).strict()
+  ]).optional().describe('work group: bots with the same group share one board for big builds'),
   username: z.string().optional(),
   owners: z.array(z.string()).optional(),
   canDig: z.boolean().optional(),
@@ -318,6 +330,7 @@ export function parseProfile (text: string, name = 'profile', file = '(inline)',
   const settings: Record<string, unknown> = { ...profile.settings }
   if (profile.respectBuilds !== undefined) settings.respectBuilds = profile.respectBuilds
   if (profile.selfAware !== undefined) settings.selfAware = profile.selfAware
+  if (profile.group !== undefined) settings.group = typeof profile.group === 'string' ? { name: profile.group } : { ...profile.group, ...(profile.group.dir && !profile.group.dir.startsWith('~') && !isAbsolute(profile.group.dir) && file !== '(inline)' ? { dir: resolve(dirname(file), profile.group.dir) } : {}) }
   if (profile.npcMode !== undefined) settings.npcMode = profile.npcMode
   if (profile.status !== undefined) settings.status = { ...(settings.status as object | undefined), ...(profile.status === true ? {} : profile.status === false ? { file: false, alert: false } : profile.status) }
   if (profile.reload !== undefined) settings.reload = { ...(settings.reload as object | undefined), ...profile.reload }

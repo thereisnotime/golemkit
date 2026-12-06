@@ -102,6 +102,7 @@ export default withMermaid(defineConfig({
           { text: 'Start over', link: '/guide/start-over' },
           { text: 'Ice palace and big builds', link: '/guide/ice-palace' },
           { text: 'Build jobs', link: '/guide/build-jobs' },
+          { text: 'Group builds', link: '/guide/groups' },
           { text: 'Self-improver', link: '/guide/self-improver' },
           { text: 'Scenes', link: '/guide/scenes' }
         ]
