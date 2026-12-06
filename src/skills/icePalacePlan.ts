@@ -319,9 +319,14 @@ export function designIcePalace (raw: Partial<PalaceOptions> & { scale?: number 
 
   // 2. curtain wall: two shells, glass between ice pilasters, snow trim, wall walk, merlons
   const wh = o.wallHeight
+  // on a diagonal stretch the inner ring is a staircase of cells touching only at corners: a walk
+  // you can't walk along. The cell inside each step (inner ring on both axes) joins it up.
+  const joins = (x: number, z: number) => edge(x, z) === 2 &&
+    (edge(x + 1, z) === 1 || edge(x - 1, z) === 1) && (edge(x, z + 1) === 1 || edge(x, z - 1) === 1)
   for (let z = 0; z <= zs; z++) {
     for (let x = 0; x < W; x++) {
-      const e = edge(x, z)
+      const e0 = edge(x, z)
+      const e = joins(x, z) ? 1 : e0
       if (e !== 0 && e !== 1) continue
       const s = along(x, z)
       const pil = s % 4 === 0
@@ -458,9 +463,11 @@ export function designIcePalace (raw: Partial<PalaceOptions> & { scale?: number 
     for (let i = 1; i <= top; i++) {
       const c = ring[(start + i) % L]!
       const n = ring[(start + i + 1) % L]!
+      const b = ring[(start + i - 1 + L) % L]!
       if (y0 + i - 2 >= y0) g.set(tx + c.dx, y0 + i - 2, tz + c.dz, 'packed_ice')
-      // a stair you walk up, facing the next step; the top one is a full block to land on
-      g.set(tx + c.dx, y0 + i - 1, tz + c.dz, i === top ? 'packed_ice' : stairTo(n.dx - c.dx, n.dz - c.dz))
+      // a stair facing the way you walk onto it (from the step before), so you always step onto its
+      // low half, round the corners too; the first faces the next step, the top one is a full block
+      g.set(tx + c.dx, y0 + i - 1, tz + c.dz, i === top ? 'packed_ice' : i === 1 ? stairTo(n.dx - c.dx, n.dz - c.dz) : stairTo(c.dx - b.dx, c.dz - b.dz))
     }
     // a floor at the wall walk, so every doorway onto the walk leads in: everywhere but over the
     // steps that climb through it (a step's feet, head and the cell over the head stay open)
@@ -802,12 +809,13 @@ export function designIcePalace (raw: Partial<PalaceOptions> & { scale?: number 
     cells.forEach((c, k) => {
       const i = k + 1
       const n = cells[k + 1]
+      const b = cells[k - 1]
       for (const sx of [1, -1]) {
         const x = Math.round(cx + sx * c.dx)
         const z = Math.round(czk + c.dz)
         if (y0 + i - 2 >= y0) g.set(x, y0 + i - 2, z, 'quartz_block')
-        // a stair you walk up, facing the next step; the top one is a full block to land on
-        g.set(x, y0 + i - 1, z, n ? stairTo(sx * (n.dx - c.dx), n.dz - c.dz) : 'quartz_block')
+        // a stair facing the way you walk onto it (from the step before; the first faces the next), the top one a full block
+        g.set(x, y0 + i - 1, z, !n ? 'quartz_block' : b ? stairTo(sx * (c.dx - b.dx), c.dz - b.dz) : stairTo(sx * (n.dx - c.dx), n.dz - c.dz))
         wallSteps.push({ x, y: y0 + i, z, last: i === cells.length })
       }
     })
