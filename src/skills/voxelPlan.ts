@@ -244,16 +244,18 @@ export interface UnreachableArea {
  * Groups of standing cells on the design that are not in `walk` (from `walkable`): feet and head
  * open, a design block under the feet that you can stand on (not the natural ground, not walls and
  * fences) and that is a floor (not `notFloor`, by default stairs, slabs and glass: a sloped roof,
- * a rib or a skylight is not a place to be; a flight you walk up is in `walk` anyway). A group is the cells joined by 4-neighbour moves up or down at most one layer. Groups
+ * a rib or a skylight is not a place to be; a flight you walk up is in `walk` anyway) and not
+ * one the design calls `ornament` (the cone of a spire: its steps are not a place to be either). A group is the cells joined by 4-neighbour moves up or down at most one layer. Groups
  * smaller than `minSize` (default 6) don't count: the top of a merlon, a finial or a ledge a couple
  * of cells long is decoration, not a place to be. Largest first. Pure.
  */
-export function unreachableAreas (v: View, walk: Set<number>, opts: { minSize?: number, notFloor?: RegExp } = {}): UnreachableArea[] {
+export function unreachableAreas (v: View, walk: Set<number>, opts: { minSize?: number, notFloor?: RegExp, ornament?: (i: number) => boolean } = {}): UnreachableArea[] {
   const minSize = opts.minSize ?? 6
   const notFloor = opts.notFloor ?? NOT_FLOOR
+  const ornament = opts.ornament ?? (() => false)
   const idx = (x: number, y: number, z: number) => (y * v.d + z) * v.w + x
   const stand = (x: number, y: number, z: number) => x >= 0 && z >= 0 && x < v.w && z < v.d && y > 0 && y < v.h &&
-    open(v, x, y, z) && open(v, x, y + 1, z) && v.at(x, y - 1, z) !== '' && solidUnder(v, x, y - 1, z) && !notFloor.test(nameOf(v.at(x, y - 1, z))) && !walk.has(idx(x, y, z))
+    open(v, x, y, z) && open(v, x, y + 1, z) && v.at(x, y - 1, z) !== '' && solidUnder(v, x, y - 1, z) && !notFloor.test(nameOf(v.at(x, y - 1, z))) && !ornament(idx(x, y - 1, z)) && !walk.has(idx(x, y, z))
   const seen = new Uint8Array(v.w * v.h * v.d)
   const out: UnreachableArea[] = []
   for (let y = 1; y < v.h; y++) {

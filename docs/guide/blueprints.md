@@ -454,6 +454,23 @@ pool's water cells are `water`: the command method (`/fill`) places them; by han
 water buckets. The bottom-up check (`hangingBlocks`) and the stair head-room check
 (`stairsWithoutHeadRoom`) live in `src/skills/voxelPlan.ts` for every design.
 
+So does the reachability check: `unreachableAreas(view, walkable(view, start))` lists the groups
+of floor cells you could stand on but can't walk to from the start (cells joined by moves up or
+down one layer). A floor is a design block you can stand on that isn't a stair, a slab or glass
+(sloped roofs, ribs, domes and skylights are no place to be) or what the design calls ornament
+(the palace's spire cones); groups under 6 cells (a merlon top, a ledge) don't count. The ice
+palace, the colosseum and the cathedral all run it in their validators, and the palace also
+names the places a visitor must reach (`d.places`: the wall walk on every side, each corner
+tower's foot, wall-walk floor and lookout, the passages through the gate towers, the hall, the
+podium and both roof terraces all round, the second and third tiers, the balcony); its tests
+check them at every scale. In the palace the corner towers' spirals pass a floor at the wall walk
+with doorways onto it on both sides, the walk goes through the gate towers, the hall and the
+second tier have doors out onto the podium and the first roof terrace on every side, two flights
+climb from the hall into the second tier and wall stairs climb that to the second roof terrace;
+the crown's roof is a slope round the spire. In a palace too small for any of these (scale 0.5
+and under) the tower rooms are reached by flights against the wall and the roof round the third
+tier slopes, with a railing.
+
 ## Viewing the library
 
 `just blueprint-viewer` (or `node src/cli.ts blueprints serve`) starts a small read-only web

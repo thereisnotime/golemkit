@@ -6,11 +6,19 @@ TBD - created by archiving change ice-palace. Update Purpose after archive.
 ## Requirements
 
 ### Requirement: Ice palace design
-The palace design SHALL be deterministic and symmetric, use no blocks that fall, keep every block held to the ground through other blocks, light every surface a mob could spawn on and every cell reachable on foot, keep plain ice out of block light 12 or more, and let the keep hall be walked to from the foot of the staircase.
+The palace design SHALL be deterministic and symmetric, use no blocks that fall, keep every block held to the ground through other blocks, light every surface a mob could spawn on and every cell reachable on foot, keep plain ice out of block light 12 or more, let every block be placed bottom-up (a block under it or beside it in its own layer), and let every place a player can stand be walked to from the foot of the staircase: the wall walk all round (through the corner towers and passages in the gate towers), each corner tower's floors up to its lookout, the keep hall, the podium, both roof terraces on every side, the second and third tiers and the balcony. Where a tier is too small for stairs its roof is no terrace (a slope with a railing) rather than one nobody can reach; the crown's roof slopes up to the spire.
 
 #### Scenario: Default palace
 - **WHEN** the palace is designed with the default options
 - **THEN** it is 61 by 61 with spires about 70 blocks above the ground and the validator reports no problems
+
+#### Scenario: No place to stand that cannot be walked to
+- **WHEN** the palace is designed at any scale from 0.35 to 1.25
+- **THEN** no group of 6 or more floor cells (not stairs, slabs, glass or spire cones) is left out of the cells walkable from the staircase, and every named place (wall walk, tower floors, keep floors, terraces, balcony) is among them
+
+#### Scenario: Cut-off terrace
+- **WHEN** the flights up the hall are taken out of a design
+- **THEN** the validator reports the areas you can stand on that cannot be walked to, and the second tier and the balcony among the places that cannot be walked to
 
 #### Scenario: Scaled palace
 - **WHEN** the palace is designed at scale 0.35 to 1.25

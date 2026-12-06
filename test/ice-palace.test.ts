@@ -26,6 +26,45 @@ test('the checks pass at every scale: held, lit, reachable, no melting ice, fits
   }
 })
 
+test('every place you can stand on is walked to from the staircase, at every scale (live: the terraces were cut off)', () => {
+  for (const scale of [0.35, 0.5, 0.75, 1, 1.25]) {
+    const d = scale === 1 ? full : designIcePalace({ scale })
+    const v = validatePalace(d)
+    assert.equal(v.unreachable, 0, `scale ${scale}: ${v.problems.join('; ')}`)
+    assert.deepEqual(v.placesUnreachable, [], `scale ${scale}`)
+    assert.equal(v.hanging, 0, `scale ${scale}: builds bottom-up`)
+    const names = d.places.map(p => p.name)
+    for (const n of ['wall walk north', 'wall walk west', 'wall walk east', 'wall walk over the gate', 'wall walk south west', 'wall walk south east', 'gate tower west passage', 'gate tower east passage', 'keep hall', 'second tier', 'balcony',
+      'podium north', 'podium west', 'podium east', 'podium south', 'first roof terrace north', 'first roof terrace west', 'first roof terrace east', 'first roof terrace south']) assert.ok(names.includes(n), `scale ${scale}: ${n}`)
+    assert.equal(names.filter(n => / at the wall walk$/.test(n)).length, 4, `scale ${scale}: every corner tower at the wall walk`)
+    if (d.options.towerRadius >= 3) assert.equal(names.filter(n => / (foot|lookout)$/.test(n)).length, 8, `scale ${scale}: every corner tower's foot and lookout`)
+    // the third tier and its terrace where the second tier has room for stairs up
+    if (scale >= 0.75) for (const n of ['third tier', 'second roof terrace north', 'second roof terrace west', 'second roof terrace east', 'second roof terrace south']) assert.ok(names.includes(n), `scale ${scale}: ${n}`)
+  }
+})
+
+test('validation catches a terrace nobody can get to and a platform in the air', () => {
+  // the hall flights gone: the second tier and the terraces round it are cut off
+  const cells = Uint16Array.from(full.cells)
+  const air = full.palette.indexOf('air')
+  const layer = full.width * full.depth
+  for (let i = 0; i < cells.length; i++) {
+    if (!/^quartz_stairs\[facing=north/.test(full.palette[full.cells[i]!]!) || Math.floor(i / layer) < full.hall.y) continue
+    for (let j = i; Math.floor(j / layer) >= full.hall.y; j -= layer) cells[j] = air // the step and the blocks under it
+  }
+  const v = validatePalace({ ...full, cells })
+  assert.ok(v.unreachable > 0)
+  assert.match(v.problems.join(), /areas you can stand on cannot be walked to/)
+  assert.ok(v.placesUnreachable.includes('second tier') && v.placesUnreachable.includes('balcony'))
+  // a 4 x 4 platform high in the sky over a corner
+  const sky = Uint16Array.from(full.cells)
+  const ice = full.palette.indexOf('packed_ice')
+  for (let x = 0; x < 4; x++) for (let z = 0; z < 4; z++) sky[((full.height - 3) * full.depth + z) * full.width + x] = ice
+  const w = validatePalace({ ...full, cells: sky })
+  assert.equal(w.unreachable, 1)
+  assert.ok(w.problems.join().includes(`16 cells at (0, ${full.height - 2}, 0)`), w.problems.join())
+})
+
 test('validation catches stairs you cannot walk up (live: the keep flights ended under the turrets)', () => {
   const cells = Uint16Array.from(full.cells)
   const step = full.palette.findIndex(k => /^quartz_stairs\[.*half=bottom/.test(k))
@@ -105,7 +144,7 @@ test('blueprint: south entrance, site here, roles by block, footing takes natura
   assert.ok(new RegExp(footing.accept!).test('grass_block') && new RegExp(footing.accept!).test('stone'))
   assert.ok(!new RegExp(footing.accept!).test('oak_planks'))
   const stairs = bp.cells.filter(c => c.role === 'quartz_stairs')
-  assert.ok(stairs.length && stairs.every(c => c.state?.facing === 'north' && c.state?.half === 'bottom'))
+  assert.ok(stairs.length && stairs.every(c => small.palette[small.cells[(c.y * small.depth + c.z) * small.width + c.x]!] === `quartz_stairs[facing=${c.state?.facing},half=${c.state?.half}]`))
   const counted = small.cells.filter(v => v > AIR).length
   assert.equal(solidCells(bp.cells).length, counted)
 })

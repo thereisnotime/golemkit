@@ -5,16 +5,22 @@
 // podium with a wide staircase up to an arched entrance, three tapering octagonal tiers with
 // arched windows, cornices and parapets, slender solid turrets, a balcony over the entrance, a
 // pointed crown and a tall central spire. Light blocks hidden in floors, roofs and spires light
-// every surface a mob could spawn on.
+// every surface a mob could spawn on. Every place to stand can be walked to from the outer
+// staircase: spiral steps in the corner towers (or flights against the wall in small palaces) up to
+// the wall walk, which runs all round through the towers and passages in the gate towers; doors
+// from the hall and the second tier out onto the podium and the first roof terrace, two flights up
+// the hall into the second tier and wall stairs up it to the second roof terrace and the third
+// tier; the crown's roof slopes up to the spire.
 //
 // Nothing here touches the game. `designIcePalace` paints a voxel grid, `validatePalace` checks
-// it (supported, lit, reachable, melt-safe, fits the site), `palaceBlueprint` turns it into a
-// Blueprint the normal builder executes, and `palaceTopView` / `palaceFrontView` print it. The
+// it (supported, buildable bottom-up, lit, every place to stand reachable, melt-safe, fits the
+// site), `palaceBlueprint` turns it into a Blueprint the normal builder executes, and
+// `palaceTopView` / `palaceFrontView` print it. The
 // grid, light, spawn, walking and support checks are shared with the colosseum (voxelPlan.ts).
 // Unit tests: test/ice-palace.test.ts.
 import type { Blueprint } from './blueprint.ts'
 import {
-  Grid, UNSET, AIR, nameOf, viewOf, gridView, transparent, lightLevels, lightUp, floatingBlocks, lightAndWalk, stairsWithoutHeadRoom, blockCounts, voxelBlueprint, topView, frontView,
+  Grid, UNSET, AIR, nameOf, viewOf, gridView, transparent, lightLevels, lightUp, walkable, floatingBlocks, hangingBlocks, lightAndWalk, stairsWithoutHeadRoom, unreachableAreas, unreachableProblem, blockCounts, voxelBlueprint, topView, frontView,
   type VoxelDesign, type Materials, type View
 } from './voxelPlan.ts'
 
@@ -152,6 +158,10 @@ export interface PalaceDesign extends VoxelDesign {
   extraLights: number
   /** Plain ice turned into glass because a light would melt it. */
   iceToGlass: number
+  /** The cells of the spires' cones: their steps are ornament, no place to stand. */
+  spires: number[]
+  /** One standing cell (local, feet) in each place a visitor must be able to walk to: the wall walk, the towers' floors, the keep's floors and terraces, the balcony. */
+  places: { name: string, x: number, y: number, z: number }[]
 }
 
 // ------------------------------------------------------------------ shapes
@@ -163,6 +173,31 @@ const disk = (r: number) => (dx: number, dz: number) => dx * dx + dz * dz <= (r 
 type Shape = (dx: number, dz: number) => boolean
 /** In the shape with a 4-neighbour outside it. */
 const onShell = (s: Shape, dx: number, dz: number) => s(dx, dz) && (!s(dx + 1, dz) || !s(dx - 1, dz) || !s(dx, dz + 1) || !s(dx, dz - 1))
+/**
+ * The cells just inside a shape's shell as a loop of 4-neighbours, by angle (a diagonal gap gets
+ * the inner cell between); `m` -1 mirrors the order west to east. Null when there is no such loop.
+ */
+function ringOf (shape: Shape, r: number, m = 1): { dx: number, dz: number }[] | null {
+  const inside = (dx: number, dz: number) => shape(dx, dz) && !onShell(shape, dx, dz)
+  const N4 = [[m, 0], [-m, 0], [0, 1], [0, -1]] as const
+  const rim: { dx: number, dz: number }[] = []
+  for (let dz = -r; dz <= r; dz++) for (let dx = -r; dx <= r; dx++) if (inside(dx, dz) && N4.some(([a, b]) => onShell(shape, dx + a, dz + b))) rim.push({ dx, dz })
+  if (rim.length < 8) return null
+  rim.sort((a, b) => Math.atan2(a.dz, a.dx * m) - Math.atan2(b.dz, b.dx * m))
+  const ring: { dx: number, dz: number }[] = []
+  for (let i = 0; i < rim.length; i++) {
+    const a = rim[i]!
+    const b = rim[(i + 1) % rim.length]!
+    ring.push(a)
+    const d = Math.abs(a.dx - b.dx) + Math.abs(a.dz - b.dz)
+    if (d === 1) continue
+    if (d !== 2 || a.dx === b.dx || a.dz === b.dz) return null
+    const mid = [{ dx: a.dx, dz: b.dz }, { dx: b.dx, dz: a.dz }].find(q => inside(q.dx, q.dz) && !rim.some(c => c.dx === q.dx && c.dz === q.dz))
+    if (!mid) return null
+    ring.push(mid)
+  }
+  return ring
+}
 
 const STAIRS_N = 'quartz_stairs[facing=north,half=bottom]'
 const PILLAR = 'quartz_pillar[axis=y]'
@@ -317,6 +352,8 @@ export function designIcePalace (raw: Partial<PalaceOptions> & { scale?: number 
   }
 
   // 3. towers: cylinders with bands and slit windows, a frill, a solid cone with lights, a finial
+  /** The cells of the spires' cones (ornament: their steps are no place to stand). */
+  const spires = new Set<number>()
   const cone = (tx: number, tz: number, y0: number, r0: number, height: number, lights: boolean) => {
     for (let i = 0; i < height; i++) {
       const rc = r0 * (1 - i / height)
@@ -327,11 +364,14 @@ export function designIcePalace (raw: Partial<PalaceOptions> & { scale?: number 
           const shell = (dx + 1) * (dx + 1) + dz * dz > (rc + 0.3) ** 2 || (dx - 1) ** 2 + dz * dz > (rc + 0.3) ** 2 || dx * dx + (dz + 1) ** 2 > (rc + 0.3) ** 2 || dx * dx + (dz - 1) ** 2 > (rc + 0.3) ** 2
           const card = (dx === 0 || dz === 0) && Math.abs(dx) + Math.abs(dz) === r
           g.set(Math.round(tx + dx), y0 + i, Math.round(tz + dz), lights && card && r > 0 && i % 4 === 2 ? 'sea_lantern' : shell ? 'blue_ice' : 'packed_ice')
+          if (g.in(Math.round(tx + dx), y0 + i, Math.round(tz + dz))) spires.add(g.idx(Math.round(tx + dx), y0 + i, Math.round(tz + dz)))
         }
       }
     }
     g.set(Math.round(tx), y0 + height, Math.round(tz), PILLAR)
     g.set(Math.round(tx), y0 + height + 1, Math.round(tz), PILLAR)
+    spires.add(g.idx(Math.round(tx), y0 + height, Math.round(tz)))
+    spires.add(g.idx(Math.round(tx), y0 + height + 1, Math.round(tz)))
   }
   /** Solid cylinder (gate towers, turrets) or hollow with a floor (corner towers). */
   const tower = (tx: number, tz: number, y0: number, r: number, height: number, spire: number, hollowFrom: number | null, slits: string) => {
@@ -362,48 +402,72 @@ export function designIcePalace (raw: Partial<PalaceOptions> & { scale?: number 
     const frill = disk(r + 1)
     for (let dz = -r - 1; dz <= r + 1; dz++) {
       for (let dx = -r - 1; dx <= r + 1; dx++) {
-        if (onShell(frill, dx, dz) && !shape(dx, dz)) g.set(Math.round(tx + dx), y0 + height - 1, Math.round(tz + dz), 'snow_block')
+        if (frill(dx, dz) && !shape(dx, dz)) g.set(Math.round(tx + dx), y0 + height - 1, Math.round(tz + dz), 'snow_block')
       }
     }
     cone(tx, tz, y0 + height, r + 1, spire, true)
   }
   /**
    * Spiral steps round the inside wall of a hollow tower: 2-high blocks (each touches the one before,
-   * so it builds bottom-up), timed so the step at `walkY` is beside a wall-walk doorway, a door at
-   * the foot onto open standing ground outside, up to a lookout under the top floor. Returns where
-   * the top step is (local, feet), or null when the tower is too small for it.
+   * so it builds bottom-up), timed so the step at `walkY` is beside a doorway on the inner wall
+   * line (`lineDoors`), or the nearest timing that leaves every doorway onto the walk (`walkDoors`)
+   * a cell to stand in at walk level, a door at the foot onto open standing ground outside, up to a
+   * lookout under the top floor. Returns where the top step is (local, feet), or null when the
+   * tower is too small for it.
    */
   const towerTops: { x: number, y: number, z: number }[] = []
-  const towerStairs = (tx: number, tz: number, y0: number, r: number, height: number, walkY: number, walkDoors: { x: number, z: number }[], mirror: boolean): { x: number, y: number, z: number } | null => {
+  const places: { name: string, x: number, y: number, z: number }[] = []
+  const towerStairs = (tx: number, tz: number, y0: number, r: number, height: number, walkY: number, lineDoors: { x: number, z: number }[], walkDoors: { x: number, z: number }[], mirror: boolean): { x: number, y: number, z: number } | null => {
     const shape = disk(r)
-    const inside = (dx: number, dz: number) => shape(dx, dz) && !onShell(shape, dx, dz)
     const m = mirror ? -1 : 1 // the west towers wind the other way (the palace is symmetric west to east)
     const N4 = [[m, 0], [-m, 0], [0, 1], [0, -1]] as const
-    const rim: { dx: number, dz: number }[] = []
-    for (let dz = -r; dz <= r; dz++) for (let dx = -r; dx <= r; dx++) if (inside(dx, dz) && N4.some(([a, b]) => onShell(shape, dx + a, dz + b))) rim.push({ dx, dz })
-    if (rim.length < 8) return null
-    rim.sort((a, b) => Math.atan2(a.dz, a.dx * m) - Math.atan2(b.dz, b.dx * m))
-    // a loop of 4-neighbours: a diagonal gap gets the inner cell between
-    const ring: { dx: number, dz: number }[] = []
-    for (let i = 0; i < rim.length; i++) {
-      const a = rim[i]!
-      const b = rim[(i + 1) % rim.length]!
-      ring.push(a)
-      const d = Math.abs(a.dx - b.dx) + Math.abs(a.dz - b.dz)
-      if (d === 1) continue
-      if (d !== 2 || a.dx === b.dx || a.dz === b.dz) return null
-      const mid = [{ dx: a.dx, dz: b.dz }, { dx: b.dx, dz: a.dz }].find(m => inside(m.dx, m.dz) && !rim.some(q => q.dx === m.dx && q.dz === m.dz))
-      if (!mid) return null
-      ring.push(mid)
-    }
+    const ring = ringOf(shape, r, m)
+    if (!ring) return null
     const L = ring.length
     const top = height - 3 // the last step's feet over y0 (head room under the top floor)
     const iw = walkY - y0
-    const jw = ring.findIndex(c => walkDoors.some(w => Math.abs(w.x - (tx + c.dx)) + Math.abs(w.z - (tz + c.dz)) === 1))
-    const start = jw < 0 ? 0 : (((jw - iw) % L) + L) % L
+    const jw = ring.findIndex(c => lineDoors.some(w => Math.abs(w.x - (tx + c.dx)) + Math.abs(w.z - (tz + c.dz)) === 1))
+    const timed = jw < 0 ? 0 : (((jw - iw) % L) + L) % L
+    // a ring cell next to a doorway is somewhere to go from the walk if a player can stand in it at
+    // walk level or drop onto a step up to three below, with nothing in the way (the steps' blocks,
+    // and the floor at the walk, left out where a step climbs through it)
+    const usable = (st: number, j: number) => {
+      const blocks = new Set<number>()
+      for (let i = 1; i <= top; i++) if ((st + i) % L === j) { blocks.add(i - 1); blocks.add(i - 2) }
+      let floor = true
+      for (let i = 1; i <= top; i++) if ((st + i) % L === j && iw - 1 >= i && iw - 1 <= i + 2) floor = false
+      if (floor) blocks.add(iw - 1)
+      for (let f = iw; f >= iw - 3 && f >= 1; f--) {
+        if (!blocks.has(f - 1)) continue
+        let clear = true
+        for (let y = f; y <= iw + 1; y++) if (blocks.has(y)) clear = false
+        if (clear) return true
+      }
+      return false
+    }
+    // every side the walk comes in from (north, south, west, east) keeps a doorway with somewhere to stand behind it
+    const side = (w: { x: number, z: number }) => (Math.abs(w.x - tx) >= Math.abs(w.z - tz) ? (w.x > tx ? 'E' : 'W') : (w.z > tz ? 'S' : 'N'))
+    const served = (st: number) => [...new Set(walkDoors.map(side))].every(sd => walkDoors.some(w => side(w) === sd && ring.some((c, j) => Math.abs(w.x - (tx + c.dx)) + Math.abs(w.z - (tz + c.dz)) === 1 && usable(st, j))))
+    let start = timed
+    for (let k = 0; k < L; k++) {
+      const st = (((timed + (k % 2 ? (k + 1) / 2 : -k / 2)) % L) + L) % L
+      if (served(st)) { start = st; break }
+    }
     for (let i = 1; i <= top; i++) {
       const c = ring[(start + i) % L]!
       for (const y of [y0 + i - 1, y0 + i - 2]) if (y >= y0) g.set(tx + c.dx, y, tz + c.dz, 'packed_ice')
+    }
+    // a floor at the wall walk, so every doorway onto the walk leads in: everywhere but over the
+    // steps that climb through it (a step's feet, head and the cell over the head stay open)
+    const rel = walkY - 1 - y0
+    for (let dz = -r; dz <= r; dz++) {
+      for (let dx = -r; dx <= r; dx++) {
+        if (!shape(dx, dz) || onShell(shape, dx, dz)) continue
+        const j = ring.findIndex(c => c.dx === dx && c.dz === dz)
+        let clash = false
+        for (let i = 1; i <= top && j >= 0; i++) if ((start + i) % L === j && rel >= i && rel <= i + 2) clash = true
+        if (!clash && g.get(tx + dx, walkY - 1, tz + dz) === 'air') g.set(tx + dx, walkY - 1, tz + dz, 'packed_ice')
+      }
     }
     // the door at the foot: through the wall beside a rim cell clear at the foot (no step, or one above head height)
     const clearAtFoot = (j: number) => { const i = (((j - start) % L) + L) % L; return i === 0 || i >= 4 }
@@ -422,9 +486,23 @@ export function designIcePalace (raw: Partial<PalaceOptions> & { scale?: number 
       }
     }
     const last = ring[(start + top) % L]!
+    const foot = ring[start]!
+    places.push({ name: `tower ${tx},${tz} foot`, x: tx + foot.dx, y: y0, z: tz + foot.dz })
     return { x: tx + last.dx, y: y0 + top, z: tz + last.dz }
   }
   const slit = o.useIce ? 'ice' : 'light_blue_stained_glass'
+  /** A passage for the wall walk through a solid tower standing on the wall, along the inner wall line. */
+  const passage = (tx: number, tz: number, r: number) => {
+    for (let dz = -r; dz <= r; dz++) {
+      for (let dx = -r; dx <= r; dx++) {
+        const x = Math.round(tx + dx)
+        const z = Math.round(tz + dz)
+        if (!disk(r)(dx, dz) || edge(x, z) !== 1) continue
+        g.set(x, walkY, z, 'air')
+        g.set(x, walkY + 1, z, 'air')
+      }
+    }
+  }
   // corner towers at the middle of the cut corners, on the wall: hollow from the courtyard up, a
   // door from the courtyard, a spiral of steps round the inside wall past a doorway onto the wall
   // walk (the way up to it) to a lookout under the spire
@@ -437,25 +515,90 @@ export function designIcePalace (raw: Partial<PalaceOptions> & { scale?: number 
     const tz = czp + sz * tdz
     const roomy = tr >= 3 // a spiral needs a ring of steps round an open middle
     tower(tx, tz, W0, tr, o.towerHeight, o.towerSpire, roomy ? W0 : walkY, slit)
-    // doorways onto the wall walk (the inner shell only)
+    // a footing where the tower stands out past the terrace (so it builds from the ground up)
+    for (let dz = -tr - 1; dz <= tr + 1; dz++) {
+      for (let dx = -tr - 1; dx <= tr + 1; dx++) {
+        const x = Math.round(tx + dx)
+        const z = Math.round(tz + dz)
+        if (!disk(tr)(dx, dz) || platform(x, z)) continue
+        for (let y = 0; y < W0; y++) g.set(x, y, z, y < F ? FOOTING : y === FL ? 'quartz_block' : 'snow_block')
+      }
+    }
+    // doorways onto the wall walk; the spiral is timed by the ones on the inner wall line
     const walkDoors: { x: number, z: number }[] = []
+    const lineDoors: { x: number, z: number }[] = []
     for (let dz = -tr; dz <= tr; dz++) {
       for (let dx = -tr; dx <= tr; dx++) {
         const x = Math.round(tx + dx)
         const z = Math.round(tz + dz)
-        if (!onShell(disk(tr), dx, dz) || edge(x, z) !== 1) continue
+        if (!onShell(disk(tr), dx, dz)) continue
+        if (edge(x, z) === 1) lineDoors.push({ x, z })
+        // on the inner wall line, or where the wall walk runs against the shell from outside (a
+        // merlon in front of such a doorway becomes a gap, so the doorway opens onto the walk)
+        const N4 = [[1, 0], [-1, 0], [0, 1], [0, -1]] as const
+        const intoRoom = N4.some(([a, b]) => disk(tr)(dx + a, dz + b) && !onShell(disk(tr), dx + a, dz + b))
+        const onto = N4.filter(([a, b]) => !disk(tr)(dx + a, dz + b) && (edge(x + a, z + b) === 0 || edge(x + a, z + b) === 1))
+        // not a lone corner of the shell (touching the rest only diagonally): the wall over it would hang
+        const lone = !N4.some(([a, b]) => onShell(disk(tr), dx + a, dz + b))
+        if (lone || (edge(x, z) !== 1 && !(intoRoom && onto.length))) continue
+        for (const [a, b] of onto) if (g.get(x + a, walkY, z + b) === 'calcite') g.set(x + a, walkY, z + b, 'air')
         g.set(x, walkY, z, 'air')
         g.set(x, walkY + 1, z, 'air')
         walkDoors.push({ x, z })
       }
     }
-    const top = roomy ? towerStairs(Math.round(tx), Math.round(tz), W0, tr, o.towerHeight, walkY, walkDoors, sx < 0) : null
-    if (top) towerTops.push(top)
+    const top = roomy ? towerStairs(Math.round(tx), Math.round(tz), W0, tr, o.towerHeight, walkY, lineDoors, walkDoors, sx < 0) : null
+    if (top) { towerTops.push(top); places.push({ name: `tower ${Math.round(tx)},${Math.round(tz)} lookout`, ...top }) }
+    places.push({ name: `tower ${Math.round(tx)},${Math.round(tz)} at the wall walk`, x: Math.round(tx), y: walkY, z: Math.round(tz) })
   }
   // gate towers either side of the gate, solid
   const gr = Math.max(2, tr - 1)
   const gateTowerH = wh + Math.max(4, Math.round(wh * 0.75))
-  for (const sx of [-1, 1]) tower(cx + sx * (gateHalf + gr + 2), zs - gr, W0, gr, gateTowerH, Math.max(5, Math.round(o.towerSpire * 0.65)), null, slit)
+  for (const sx of [-1, 1]) {
+    const gx = cx + sx * (gateHalf + gr + 2)
+    const gz = zs - gr
+    tower(gx, gz, W0, gr, gateTowerH, Math.max(5, Math.round(o.towerSpire * 0.65)), null, slit)
+    passage(gx, gz, gr)
+  }
+
+  // towers too small for a spiral: two flights against the wall climb from the courtyard onto the
+  // wall walk, mirrored west and east: along the north wall outward from the middle, else up the
+  // west and east walls northward (the first place with room for them)
+  if (tr < 3) {
+    const room = (x: number, z: number, wx: number, wz: number) => edge(x, z) === 2 && edge(x + wx, z + wz) === 1 && !inKeepArea(x, z) && g.get(x, W0, z) === 'air' && g.get(x, walkY - 1, z) === 'air'
+    const open = (x: number, z: number) => edge(x, z) >= 2 && !inKeepArea(x, z) && g.get(x, W0, z) === 'air'
+    /** Steps k = 0..wh-1 at cell(k) (sx -1 west, 1 east), the wall on the (wx, wz) side, the way on at foot(sx). */
+    const fit = (cell: (k: number, sx: number) => [number, number], wall: (sx: number) => [number, number], foot: (sx: number) => [number, number], facing: (sx: number) => string): boolean => {
+      for (const sx of [-1, 1]) {
+        if (!Array.from({ length: wh }, (_, k) => cell(k, sx)).every(([x, z]) => room(x, z, ...wall(sx)))) return false
+        if (!open(...foot(sx))) return false
+      }
+      for (const sx of [-1, 1]) {
+        for (let k = 0; k < wh; k++) {
+          const [x, z] = cell(k, sx)
+          for (let y = W0; y < W0 + k; y++) g.set(x, y, z, 'quartz_block')
+          g.set(x, W0 + k, z, `quartz_stairs[facing=${facing(sx)},half=bottom]`)
+        }
+      }
+      return true
+    }
+    let z0 = 0
+    while (z0 < D && edge(cx, z0) !== 2) z0++
+    let done = false
+    for (let a = 1; a + wh <= Rx && !done; a++) done = fit((k, sx) => [cx + sx * (a + k), z0], () => [0, -1], sx => [cx + sx * (a - 1), z0], sx => (sx < 0 ? 'west' : 'east'))
+    let x0 = 0
+    while (x0 < W && edge(x0, Math.round(czp)) !== 2) x0++
+    for (let zb = zs - 2; zb - wh >= 0 && !done; zb--) done = fit((k, sx) => [sx < 0 ? x0 : W - 1 - x0, zb - k], sx => [sx, 0], sx => [sx < 0 ? x0 : W - 1 - x0, zb + 1], () => 'north')
+  }
+  // the wall walk all round, and the passages through the gate towers
+  const walkAt = (x: number, zFrom: number, dz: number) => { let z = zFrom; while (z >= 0 && z < D && edge(x, z) !== 1) z += dz; return z }
+  places.push({ name: 'wall walk north', x: cx, y: walkY, z: walkAt(cx, 0, 1) })
+  places.push({ name: 'wall walk over the gate', x: cx, y: walkY, z: zs - 1 })
+  for (const sx of [-1, 1]) {
+    places.push({ name: `wall walk ${sx < 0 ? 'west' : 'east'}`, x: sx < 0 ? 1 : W - 2, y: walkY, z: Math.round(czp) })
+    places.push({ name: `gate tower ${sx < 0 ? 'west' : 'east'} passage`, x: cx + sx * (gateHalf + gr + 2), y: walkY, z: zs - 1 })
+    places.push({ name: `wall walk south ${sx < 0 ? 'west' : 'east'}`, x: Math.round(cx + sx * (gateHalf + 2 * gr + 2 + (tdx - gateHalf - 2 * gr - 2 - tr) / 2)), y: walkY, z: zs - 1 })
+  }
 
   // 4. courtyard ice spikes either side of the path
   const spikeZ0 = keepStairSouth + 3
@@ -506,7 +649,7 @@ export function designIcePalace (raw: Partial<PalaceOptions> & { scale?: number 
   }
 
   /** One tier: walls with plinth, ice body, blue-ice chamfers, arched windows, cornice, roof with lights, parapet. */
-  const tier = (shape: Shape, r: number, y0: number, h: number, door: 'entrance' | 'door' | null, windowRows: number[][]) => {
+  const tier = (shape: Shape, r: number, y0: number, h: number, door: 'entrance' | 'door' | null, windowRows: number[][], sides = false) => {
     const ch = chK(r)
     const straight = r - ch // straight faces span |s| <= straight
     for (let z = 0; z < D; z++) {
@@ -557,18 +700,23 @@ export function designIcePalace (raw: Partial<PalaceOptions> & { scale?: number 
         g.set(x, y0 + h, z, s % 2 === 0 ? 'calcite' : 'air')
       }
     }
-    // the way in on the south face
-    if (door) {
-      const half = door === 'entrance' ? 2 : 1
-      const high = door === 'entrance' ? 7 : 5
+    // the way in on the south face, and with `sides` a door out onto the terrace on each other face
+    const ways: ['S' | 'N' | 'W' | 'E', 'entrance' | 'door'][] = []
+    if (door) ways.push(['S', door])
+    if (sides) for (const f of ['N', 'W', 'E'] as const) ways.push([f, 'door'])
+    for (const [face, kind] of ways) {
+      const wide = kind === 'entrance' && straight >= 3 // the grand arch needs a face wide enough to frame it
+      const half = wide ? 2 : 1
+      const high = wide ? 7 : 5
       const rows = archRows(half, high)
-      const z = Math.round(czk + r)
-      for (let x = Math.round(cx - half - 1); x <= Math.round(cx + half + 1); x++) {
-        const dx = Math.abs(x - cx)
+      for (let u = -half - 1; u <= half + 1; u++) {
+        const du = Math.abs(u)
+        const x = face === 'S' || face === 'N' ? Math.round(cx + u) : Math.round(cx + (face === 'W' ? -r : r))
+        const z = face === 'S' || face === 'N' ? Math.round(czk + (face === 'N' ? -r : r)) : Math.round(czk + u)
         for (let row = 0; row <= high; row++) {
           const hw = rows(row)
-          if (dx <= hw) g.set(x, y0 + row, z, 'air')
-          else if (dx === hw + 1 || (hw < 0 && dx === 0)) g.set(x, y0 + row, z, row < high - 2 ? PILLAR : 'calcite')
+          if (du <= hw) g.set(x, y0 + row, z, 'air')
+          else if (du === hw + 1 || (hw < 0 && du === 0)) g.set(x, y0 + row, z, row < high - 2 ? PILLAR : 'calcite')
         }
       }
     }
@@ -579,9 +727,41 @@ export function designIcePalace (raw: Partial<PalaceOptions> & { scale?: number 
     if (h >= 14) rows.push([tall + 5, tall + 6])
     return rows
   }
-  tier(t1, r1, PW, h1, 'entrance', rowsFor(h1))
-  tier(t2, r2, B2, h2, 'door', rowsFor(h2))
-  tier(t3, r3, B3, h3, 'door', rowsFor(h3))
+  // the ways up inside the keep, planned before painting (a tier without one gets no door and no
+  // floor to stand on). Two straight flights up the hall come out inside the second tier: the
+  // first fit, beside the entrance (not in it) where there is room
+  const roomAt = (r: number, dx: number) => Math.min(r - 1, 2 * r - chK(r) - 1 - Math.abs(dx)) // |dz| inside a tier at dx
+  let flightX = 0
+  let flightTop = 0
+  for (const fx of [3, 4, 2, 5]) {
+    const top = -roomAt(r2, fx)
+    if (top < 0 && top + h1 - 1 <= roomAt(r1, fx)) { flightX = fx; flightTop = top; break }
+  }
+  // the second tier's corner turrets stand on its shell or outside, never inside it
+  const t2Off = Math.max(Math.round(r2 - chK(r2) / 2), Math.ceil((2 * r2 - chK(r2) + 1) / 2))
+  const t2Turret = (dx: number, dz: number) => [[1, 1], [1, -1], [-1, 1], [-1, -1]].some(([a, b]) => Math.abs(dx - a! * t2Off) + Math.abs(dz - b! * t2Off) <= 1)
+  /**
+   * Mirrored flights of 2-high blocks round the inside wall of a tier, from beside its south door
+   * west and east, `steps` up (the last one level with the roof). The last four steps and the head
+   * room over them stay clear of `above` (what stands on the roof); null when the half loop is too
+   * short or something is in the way.
+   */
+  const planWallStairs = (shape: Shape, r: number, steps: number, above: Shape, avoid: Shape): { dx: number, dz: number }[] | null => {
+    const ring = ringOf(shape, r)
+    if (!ring) return null
+    const j0 = ring.findIndex(c => c.dx === 0 && c.dz > 0)
+    if (j0 < 0) return null
+    const cells = Array.from({ length: steps }, (_, k) => ring[(j0 + k + 1) % ring.length]!)
+    if (cells.some(c => c.dx >= 0 || avoid(c.dx, c.dz) || avoid(-c.dx, c.dz))) return null
+    if (cells.slice(-4).some(c => above(c.dx, c.dz))) return null
+    return cells
+  }
+  const flightCells = (dx: number, dz: number) => flightX > 0 && Math.abs(dx) >= flightX - 1 && Math.abs(dx) <= flightX && dz >= flightTop && dz <= flightTop + (Math.abs(dx) === flightX ? 3 : 0)
+  const t2Stairs = flightX ? planWallStairs(t2, r2, h2, t3, (dx, dz) => flightCells(dx, dz) || t2Turret(dx, dz)) : null
+
+  tier(t1, r1, PW, h1, 'entrance', rowsFor(h1), true)
+  tier(t2, r2, B2, h2, 'door', rowsFor(h2), true)
+  tier(t3, r3, B3, h3, t2Stairs ? 'door' : null, rowsFor(h3))
   // the space on each roof terrace stays clear
   for (const [inner, outer, y] of [[t2, t1, B2], [t3, t2, B3]] as const) {
     for (let z = 0; z < D; z++) {
@@ -593,27 +773,61 @@ export function designIcePalace (raw: Partial<PalaceOptions> & { scale?: number 
     }
   }
 
-  // interior stairs: two flights up the hall to the first roof (into the second tier); their head
-  // room is carved at the very end, after the turrets and the rest that could land on a step
+  // interior stairs: the two flights up the hall into the second tier, then wall stairs up the
+  // second tier to its roof (the terrace round the third); head room (feet, head and the cell over the head, so a
+  // player can climb on) is carved at the very end, after the turrets and the rest that could land
+  // on a step. A roof nobody can climb to is no terrace: a sloped skirt and a railing, the tier
+  // under it solid (the crown's roof is always such a skirt round the spire)
   const flightSteps: { x: number, y: number, z: number }[] = []
-  const flightX = Math.max(2, Math.round(r2 * 0.6))
-  const zTop = czk - Math.round(h1 / 2) + 1
-  for (const sx of [-1, 1]) {
-    const x = Math.round(cx + sx * flightX)
-    for (let k = 0; k < h1; k++) {
-      const z = zTop + (h1 - 1 - k)
-      for (let y = PW; y < PW + k; y++) g.set(x, y, z, (k - (y - PW)) === 1 && k % 4 === 0 ? 'sea_lantern' : 'quartz_block')
-      g.set(x, PW + k, z, STAIRS_N)
-      flightSteps.push({ x, y: PW + k, z })
+  const wallSteps: { x: number, y: number, z: number, last: boolean }[] = []
+  if (flightX) {
+    for (const sx of [-1, 1]) {
+      const x = Math.round(cx + sx * flightX)
+      for (let k = 0; k < h1; k++) {
+        const z = czk + flightTop + (h1 - 1 - k)
+        for (let y = PW; y < PW + k; y++) g.set(x, y, z, (k - (y - PW)) === 1 && k % 4 === 0 ? 'sea_lantern' : 'quartz_block')
+        g.set(x, PW + k, z, STAIRS_N)
+        flightSteps.push({ x, y: PW + k, z })
+      }
+    }
+  }
+  if (t2Stairs) {
+    const cells = t2Stairs
+    const y0 = B2
+    cells.forEach((c, k) => {
+      const i = k + 1
+      for (const sx of [1, -1]) {
+        const x = Math.round(cx + sx * c.dx)
+        const z = Math.round(czk + c.dz)
+        for (const y of [y0 + i - 1, y0 + i - 2]) if (y >= y0) g.set(x, y, z, 'quartz_block')
+        wallSteps.push({ x, y: y0 + i, z, last: i === cells.length })
+      }
+    })
+  }
+  const facingIn = (dx: number, dz: number) => (Math.abs(dx) >= Math.abs(dz) ? (dx > 0 ? 'west' : 'east') : (dz > 0 ? 'north' : 'south'))
+  if (!t2Stairs) {
+    const cornice = octagon(r2 + 1, chK(r2) + 1)
+    for (let z = 0; z < D; z++) {
+      for (let x = 0; x < W; x++) {
+        const dx = x - cx
+        const dz = z - czk
+        if (t2(dx, dz) && !t3(dx, dz)) g.set(x, B3, z, `quartz_stairs[facing=${facingIn(dx, dz)},half=bottom]`)
+        else if (cornice(dx, dz) && !t2(dx, dz)) g.set(x, B3, z, 'diorite_wall')
+        if (t3(dx, dz) && !onShell(t3, dx, dz)) for (let y = B3; y < B3 + h3 - 1; y++) g.set(x, y, z, 'snow_block')
+      }
     }
   }
 
   // slender solid turrets: four round the podium rising past the second tier, four on the second tier's corners
   const turretOff = Math.round(r1 - chK(r1) / 2 + 1.5)
+  // (not where the keep crowds the walls: in a small palace they would stand on the wall walk and in the corner towers)
+  const turretRoom = [[-1, -1], [1, -1], [-1, 1], [1, 1]].every(([sx, sz]) => {
+    for (let dz = -3; dz <= 3; dz++) for (let dx = -3; dx <= 3; dx++) if (edge(Math.round(cx + sx! * turretOff + dx), Math.round(czk + sz! * turretOff + dz)) <= 1) return false
+    return true
+  })
   for (const [sx, sz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]] as const) {
-    tower(cx + sx * turretOff, czk + sz * turretOff, PW, 2, B3 - PW, Math.max(6, Math.round(o.spireHeight * 0.6)), null, slit)
+    if (turretRoom) tower(cx + sx * turretOff, czk + sz * turretOff, PW, 2, B3 - PW, Math.max(6, Math.round(o.spireHeight * 0.6)), null, slit)
   }
-  const t2Off = Math.round(r2 - chK(r2) / 2)
   for (const [sx, sz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]] as const) {
     const tx = cx + sx * t2Off
     const tz = czk + sz * t2Off
@@ -651,12 +865,34 @@ export function designIcePalace (raw: Partial<PalaceOptions> & { scale?: number 
     }
   }
   cone(cx, czk, crownY, Math.max(2, r3 - 1), o.spireHeight, true)
+  // the roof round the spire slopes up to it (nobody climbs up here)
+  for (let z = 0; z < D; z++) {
+    for (let x = 0; x < W; x++) {
+      const dx = x - cx
+      const dz = z - czk
+      if (t3(dx, dz) && g.get(x, crownY, z) === '') g.set(x, crownY, z, `quartz_stairs[facing=${facingIn(dx, dz)},half=bottom]`)
+    }
+  }
 
-  // head room over every step of the interior flights (2 cells: a player walks up them)
-  for (const p of flightSteps) { g.set(p.x, p.y + 1, p.z, 'air'); g.set(p.x, p.y + 2, p.z, 'air') }
+  // head room over every step of the interior flights and the wall stairs
+  for (const p of flightSteps) for (let y = p.y + 1; y <= p.y + 3; y++) g.set(p.x, y, p.z, 'air')
+  for (const p of wallSteps) for (let y = p.y; y <= p.y + (p.last ? 1 : 2); y++) g.set(p.x, y, p.z, 'air')
 
   // 6. light every surface a mob could spawn on; then keep plain ice away from light
-  const extraLights = lightUp(g, groundLayer, PALACE_MATERIALS, LIGHT_HOSTS, (x, _y, z) => ((x + z) % 2 ? 'pearlescent_froglight' : 'sea_lantern'))
+  // the keep's floors, terraces and the balcony
+  places.push({ name: 'keep hall', x: cx, y: PW, z: czk })
+  places.push({ name: 'second tier', x: cx, y: B2, z: czk })
+  places.push({ name: 'balcony', x: cx, y: B2, z: balZ0 + 1 })
+  if (t2Stairs) places.push({ name: 'third tier', x: cx, y: B3, z: czk })
+  for (const [name, ux, uz] of [['north', 0, -1], ['south', 0, 1], ['west', -1, 0], ['east', 1, 0]] as const) {
+    places.push({ name: `podium ${name}`, x: cx + ux * (r1 + 2), y: PW, z: czk + uz * (r1 + 2) })
+    places.push({ name: `first roof terrace ${name}`, x: cx + ux * Math.round((r1 + r2) / 2), y: B2, z: czk + uz * Math.round((r1 + r2) / 2) })
+    if (t2Stairs) places.push({ name: `second roof terrace ${name}`, x: cx + ux * r2, y: B3, z: czk + uz * r2 })
+  }
+
+  const walk = walkable(gridView(g, groundLayer, PALACE_MATERIALS), { x: Math.round(cx), y: F, z: D - 1 })
+  const reachable = [...walk].map(i => { const x = i % W; const rest = (i - x) / W; const z = rest % D; return { x, y: (rest - z) / D, z } })
+  const extraLights = lightUp(g, groundLayer, PALACE_MATERIALS, LIGHT_HOSTS, (x, _y, z) => ((x + z) % 2 ? 'pearlescent_froglight' : 'sea_lantern'), reachable)
   const iceToGlass = meltSafe(g, groundLayer)
 
   return {
@@ -670,6 +906,8 @@ export function designIcePalace (raw: Partial<PalaceOptions> & { scale?: number 
     start: { x: Math.round(cx), y: F, z: D - 1 },
     hall: { x: Math.round(cx), y: PW, z: czk },
     towerTops,
+    spires: [...spires],
+    places,
     extraLights,
     iceToGlass
   }
@@ -728,6 +966,11 @@ export interface PalaceCheck {
   blockedStairs: number
   /** Corner tower tops (and so their doors, steps and the wall walk) that can't be walked to. */
   towersUnreachable: number
+  /** Groups of floor cells you can stand on but not walk to (see `unreachableAreas`), and the named places (`d.places`) you can't walk to. */
+  unreachable: number
+  placesUnreachable: string[]
+  /** Blocks with nothing under or beside them to build on bottom-up. */
+  hanging: number
 }
 
 /**
@@ -753,10 +996,17 @@ export function validatePalace (d: PalaceDesign, site?: { width: number, depth: 
   if (towersUnreachable) problems.push(`${towersUnreachable} corner tower tops cannot be walked to (door, steps, wall walk)`)
   const blockedStairs = stairsWithoutHeadRoom(d, v)
   if (blockedStairs) problems.push(`${blockedStairs} stairs have no head room to walk up`)
+  const spireSet = new Set(d.spires ?? [])
+  const areas = unreachableAreas(v, walk, { ornament: i => spireSet.has(i) })
+  if (areas.length) problems.push(unreachableProblem(areas))
+  const placesUnreachable = (d.places ?? []).filter(p => !walk.has((p.y * d.depth + p.z) * d.width + p.x)).map(p => p.name)
+  if (placesUnreachable.length) problems.push(`cannot be walked to: ${placesUnreachable.join(', ')}`)
+  const hanging = hangingBlocks(d, v)
+  if (hanging) problems.push(`${hanging} blocks have nothing under or beside them to build on`)
   let meltingIce = 0
   for (let y = 0; y < d.height; y++) for (let z = 0; z < d.depth; z++) for (let x = 0; x < d.width; x++) if (v.at(x, y, z) === 'ice' && meltLight(v, light, x, y, z) >= 12) meltingIce++
   if (meltingIce) problems.push(`${meltingIce} ice blocks would melt`)
-  return { ok: !problems.length, problems, floating, darkSurfaces, walkable: walk.size, darkWalkable, entranceReachable, meltingIce, gravityBlocks, blockedStairs, towersUnreachable }
+  return { ok: !problems.length, problems, floating, darkSurfaces, walkable: walk.size, darkWalkable, entranceReachable, meltingIce, gravityBlocks, blockedStairs, towersUnreachable, unreachable: areas.length, placesUnreachable, hanging }
 }
 
 // ------------------------------------------------------------------ counts and blueprint
