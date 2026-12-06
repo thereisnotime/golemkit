@@ -425,6 +425,35 @@ In creative `build template=colosseum` (at a spot, main gate facing the way give
 scale=0.8 ruined=true`. The palace and the colosseum share `src/skills/voxelPlan.ts` (the
 grid, light, spawn and reachability checks, blueprint conversion and previews).
 
+### The Cathedral of Brasília
+
+`brasilia_cathedral` is a generated design every bot has (`src/skills/brasiliaCathedral.ts`,
+design in `src/skills/brasiliaCathedralPlan.ts`): Oscar Niemeyer's Catedral Metropolitana, 96x87
+and 44 high by default, about 24k blocks plus footing where the ground dips. A hyperboloid crown
+of 16 curved white ribs rising from a ring 60 across, pinched to a waist where a ring roof with
+a glass oculus closes the nave, then flaring out into the open crown; stained glass in broad
+blue, white and green bands between the ribs (after Marianne Peretti's glass); the nave floor
+four below the plaza, entered from the south down a dark ramp and through a tunnel under the
+reflecting pool; four bronze evangelists by the ramp; the bell tower (a slender slab with four
+bells in an opening at the top) and the low white dome of the baptistery to the east; calcite
+paving. Rib and dome steps carry quartz stairs, so the curves read smooth and nothing spawns on
+them; light blocks hidden in the paving and the nave floor light the rest. Every block can go in
+bottom-up (a block under it or beside it in its own layer), walked stairs have head room, and the
+pool water is enclosed. Knobs (also `settings.brasiliaCathedral`):
+
+| knob | default | |
+|---|---|---|
+| `scale` | 1 (0.6 to 1.5) | every size and height |
+| `pool` | true | the reflecting pool round the crown (else paving and a low rail) |
+| `bell_tower` | true | the bell tower with its four bells |
+| `statues` | true | the four evangelists by the ramp |
+| `glass` | peretti | `peretti` (blue, light blue, white, cyan and lime bands) or `clear` |
+
+`build template=brasilia_cathedral` runs as a [build job](./build-jobs) like the colosseum. The
+pool's water cells are `water`: the command method (`/fill`) places them; by hand a builder needs
+water buckets. The bottom-up check (`hangingBlocks`) and the stair head-room check
+(`stairsWithoutHeadRoom`) live in `src/skills/voxelPlan.ts` for every design.
+
 ## Viewing the library
 
 `just blueprint-viewer` (or `node src/cli.ts blueprints serve`) starts a small read-only web

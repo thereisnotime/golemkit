@@ -14,7 +14,7 @@
 // Unit tests: test/ice-palace.test.ts.
 import type { Blueprint } from './blueprint.ts'
 import {
-  Grid, UNSET, AIR, nameOf, viewOf, gridView, transparent, lightLevels, lightUp, floatingBlocks, lightAndWalk, blockCounts, voxelBlueprint, topView, frontView,
+  Grid, UNSET, AIR, nameOf, viewOf, gridView, transparent, lightLevels, lightUp, floatingBlocks, lightAndWalk, stairsWithoutHeadRoom, blockCounts, voxelBlueprint, topView, frontView,
   type VoxelDesign, type Materials, type View
 } from './voxelPlan.ts'
 
@@ -124,9 +124,6 @@ const FOOTING_ACCEPT = '^(snow_block|packed_ice|blue_ice|ice|dirt|coarse_dirt|gr
 
 const LIGHTS = new Set(['sea_lantern', 'pearlescent_froglight'])
 /** Light passes (glass, ice, stairs, walls) and mobs don't spawn on top. */
-/** Blocks a player walks through or over the top of (not head-high obstacles). */
-const SEE_THROUGH_WALK = /_stairs$|_slab$|_carpet$|^snow$/
-
 const SEE_THROUGH = new Set(['light_blue_stained_glass', 'white_stained_glass', 'ice', 'quartz_stairs', 'diorite_wall'])
 /** Blocks a light may replace when a surface needs light (full, opaque, part of the look). */
 const LIGHT_HOSTS = new Set(['packed_ice', 'blue_ice', 'snow_block', 'quartz_block', 'calcite', 'polished_diorite'])
@@ -669,22 +666,6 @@ export interface PalaceCheck {
  * hall can be walked to from the foot of the staircase, no plain ice sits where it would melt,
  * no blocks that fall. Pure.
  */
-/** Bottom-half stairs (the ones you walk up) with something solid in the 2 cells over them. Pure. */
-export function stairsWithoutHeadRoom (d: PalaceDesign, v: View): number {
-  let n = 0
-  const solid = (x: number, y: number, z: number) => { const k = v.at(x, y, z); return k !== '' && k !== 'air' && !SEE_THROUGH_WALK.test(nameOf(k)) }
-  for (let y = 0; y < d.height - 2; y++) {
-    for (let z = 0; z < d.depth; z++) {
-      for (let x = 0; x < d.width; x++) {
-        const k = v.at(x, y, z)
-        if (!/_stairs\[.*half=bottom/.test(k)) continue
-        if (solid(x, y + 1, z) || solid(x, y + 2, z)) n++
-      }
-    }
-  }
-  return n
-}
-
 export function validatePalace (d: PalaceDesign, site?: { width: number, depth: number }): PalaceCheck {
   const v = viewOf(d, PALACE_MATERIALS)
   const problems: string[] = []

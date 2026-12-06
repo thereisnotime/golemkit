@@ -1,0 +1,3 @@
+- [x] voxelPlan: stair head-room check moved from the palace, bottom-up (hanging) check
+- [x] brasiliaCathedralPlan: design, knobs, caps, lights, validation, blueprint, previews; tests
+- [x] brasilia_cathedral generated design registered for bots and the viewer; docs

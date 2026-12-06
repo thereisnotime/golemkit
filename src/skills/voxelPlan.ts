@@ -1,10 +1,12 @@
-// Shared pieces of the generated voxel designs (icePalacePlan.ts, colosseumPlan.ts): the grid a
-// design paints, a read-only view of it, and the checks every big design runs: block light from
-// the light blocks, the surfaces a mob could spawn on, the cells reachable on foot, blocks held to
-// the ground, lights added where a surface is dark, block counts, the Blueprint the builder
-// executes and the top and front text previews. A design says what its blocks do through
+// Shared pieces of the generated voxel designs (icePalacePlan.ts, colosseumPlan.ts,
+// brasiliaCathedralPlan.ts): the grid a design paints, a read-only view of it, and the checks
+// every big design runs: block light from the light blocks, the surfaces a mob could spawn on, the
+// cells reachable on foot, blocks held to the ground, blocks that can't go in bottom-up, stairs
+// without head room, lights added where a surface is dark, block counts, the Blueprint the
+// builder executes and the top and front text previews. A design says what its blocks do through
 // `Materials` (which give light, which let light through, which nothing spawns on).
-// Pure: nothing here touches the game. Unit tests: test/ice-palace.test.ts, test/colosseum.test.ts.
+// Pure: nothing here touches the game. Unit tests: test/ice-palace.test.ts, test/colosseum.test.ts,
+// test/brasilia-cathedral.test.ts.
 import type { Blueprint, Cell, Role } from './blueprint.ts'
 
 /** Cell values: 0 = don't care (the world as it is), 1 = air (must be clear), 2+ = palette index. */
@@ -266,6 +268,71 @@ export function heldCells (d: VoxelDesign, v: View): Uint8Array {
     }
   }
   return held
+}
+
+/** Blocks a player walks through or over the top of (not head-high obstacles). */
+export const SEE_THROUGH_WALK = /_stairs$|_slab$|_carpet$|^snow$/
+
+/** Bottom-half stairs (the ones you walk up) with something solid in the 2 cells over them. Pure. */
+export function stairsWithoutHeadRoom (d: VoxelDesign, v: View, seeThrough: RegExp = SEE_THROUGH_WALK): number {
+  let n = 0
+  const solid = (x: number, y: number, z: number) => { const k = v.at(x, y, z); return k !== '' && k !== 'air' && !seeThrough.test(nameOf(k)) }
+  for (let y = 0; y < d.height - 2; y++) {
+    for (let z = 0; z < d.depth; z++) {
+      for (let x = 0; x < d.width; x++) {
+        const k = v.at(x, y, z)
+        if (!/_stairs\[.*half=bottom/.test(k)) continue
+        if (solid(x, y + 1, z) || solid(x, y + 2, z)) n++
+      }
+    }
+  }
+  return n
+}
+
+/**
+ * 1 for every design block that can't be placed bottom-up: going up layer by layer, a block goes
+ * in when the cell under it is a block already in (or the ground, or the bottom layer), or when a
+ * block beside it in the same layer is in. Blocks that only hang from above or touch only
+ * diagonally stay 1. Pure.
+ */
+export function hangingCells (d: VoxelDesign, v: View): Uint8Array {
+  const { width: w, depth: dd, height: h } = d
+  const placed = new Uint8Array(w * h * dd)
+  const out = new Uint8Array(w * h * dd)
+  const isBlock = (i: number) => d.cells[i]! >= 2
+  for (let y = 0; y < h; y++) {
+    const q: number[] = []
+    for (let z = 0; z < dd; z++) {
+      for (let x = 0; x < w; x++) {
+        const i = (y * dd + z) * w + x
+        if (!isBlock(i)) continue
+        if (y === 0 || isGround(v, y - 1, v.at(x, y - 1, z)) || placed[i - w * dd]) { placed[i] = 1; q.push(i) }
+      }
+    }
+    for (let k = 0; k < q.length; k++) {
+      const i = q[k]!
+      const x = i % w
+      const z = ((i - x) / w) % dd
+      for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
+        const nx = x + dx
+        const nz = z + dz
+        if (nx < 0 || nz < 0 || nx >= w || nz >= dd) continue
+        const j = (y * dd + nz) * w + nx
+        if (placed[j] || !isBlock(j)) continue
+        placed[j] = 1
+        q.push(j)
+      }
+    }
+    for (let z = 0; z < dd; z++) for (let x = 0; x < w; x++) { const i = (y * dd + z) * w + x; if (isBlock(i) && !placed[i]) out[i] = 1 }
+  }
+  return out
+}
+
+/** How many design blocks can't be placed bottom-up (see `hangingCells`). Pure. */
+export function hangingBlocks (d: VoxelDesign, v: View): number {
+  let n = 0
+  for (const c of hangingCells(d, v)) n += c
+  return n
 }
 
 /** Light and walking facts shared by the validators: dark spawn surfaces, reachable cells and the dark ones among them. */

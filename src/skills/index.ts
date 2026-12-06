@@ -51,6 +51,8 @@ export { icePalace, palaceState, palaceDesign, palaceJob } from './palace.ts'
 export { buildBig } from './bigBuild.ts'
 // the colosseum registers itself as a generated design (build template=colosseum, build jobs, the library)
 import './colosseum.ts'
+// so does the Cathedral of Brasília (build template=brasilia_cathedral)
+import './brasiliaCathedral.ts'
 export { buildJobs, buildJobPaused, buildJobState, buildHeadline } from './buildJob.ts'
 export { loadJobs, activeJob, updateJob } from './buildJobStore.ts'
 export type { BuildJob, JobRegistry } from './buildJobPlan.ts'

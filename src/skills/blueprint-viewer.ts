@@ -229,7 +229,7 @@ const icePalace: Generator = (_agent, knobs) => {
 export async function registerViewerDesigns (): Promise<void> {
   if (!generatedDesigns().some(g => g.name === 'ice_palace')) registerGenerated('ice_palace', icePalace, ICE_PALACE_INFO)
   // generators that live in their own module register at load; a missing one is fine
-  for (const mod of ['./fortressDesign.ts', './colosseum.ts']) {
+  for (const mod of ['./fortressDesign.ts', './colosseum.ts', './brasiliaCathedral.ts']) {
     try { await import(mod) } catch {}
   }
 }
