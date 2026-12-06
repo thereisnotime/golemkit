@@ -14,8 +14,11 @@ test('props: a diagonal wall block over a 2-high opening gets a chain down to th
   // live: the ice palace tower at 88 75 -110: packed ice whose face neighbours are all empty
   // (the wall runs diagonally), over a 2-high opening, the wall going on at y 72
   const solid = world([{ x: 0, y: 0, z: 0 }, { x: 1, y: 3, z: -1 }, { x: -1, y: 3, z: 1 }])
-  const chain = propPath({ x: 0, y: 3, z: 0 }, solid, p => !solid(p) && p.y >= 1)
-  assert.deepEqual(chain, [{ x: 0, y: 1, z: 0 }, { x: 0, y: 2, z: 0 }], 'straight down, the supported end first')
+  // with room beside it, one prop next to the wall does
+  assert.equal(propPath({ x: 0, y: 3, z: 0 }, solid, p => !solid(p) && p.y >= 1)?.length, 1)
+  // only the opening below free: a chain down to the wall below, the supported end first
+  const chain = propPath({ x: 0, y: 3, z: 0 }, solid, p => p.x === 0 && p.z === 0 && p.y >= 1 && p.y <= 2)
+  assert.deepEqual(chain, [{ x: 0, y: 1, z: 0 }, { x: 0, y: 2, z: 0 }])
 })
 
 test('props: only through free cells, and none past the limit', () => {

@@ -690,7 +690,7 @@ export async function buildStructure (ctx: BuildCtx, params: BuildParams): Promi
    * empty, not part of this build and not a player's; only when the bot may dig and has the
    * blocks (creative always has them); never with blocks that fall.
    */
-  const propped = async (c: WorldCell): Promise<'done' | 'later'> => {
+  const propped = async (c: WorldCell): Promise<'done' | 'skip' | 'later' | 'failed'> => {
     const r = roles[c.role]
     const pick = r ? pickItem(bot, r, c.state) : null
     if (!pick || !agent.canDig || fallsDown(pick.item)) return 'later'
