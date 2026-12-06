@@ -88,7 +88,7 @@ skipped after five failures; the final check tries them again. When every unit i
 takes the final-check lease, rebuilds what is missing and finishes the job; it whispers the owner
 the result. The bot whose unit crosses each quarter whispers the progress.
 
-Group work runs just under the armed behaviours (keep_fed, stay_safe) and reflexes: above idle
+Group work runs just under the [armed behaviours](/guide/behaviors) (keep_fed, stay_safe) and [reflexes](/concepts/world#reflexes): above idle
 chores, NPC routines and the LLM. Each bot's timer joins the group job by itself whenever a unit
 is ready and it does nothing more important. Creative only: a bot in survival tells the owner once.
 

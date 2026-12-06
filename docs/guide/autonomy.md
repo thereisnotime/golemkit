@@ -4,7 +4,7 @@ scope: core
 
 # Autonomy
 
-Autonomy lets a bot improve its own code. It watches its journal and status for problems worth
+Autonomy lets a bot improve its own code. It watches its [journal](/guide/journal) and status for problems worth
 fixing, starts a coding agent (Claude Code by default) on its [instance repo](./instances) with a
 brief, checks the result, commits and pushes it, and the running bot picks it up through
 [hot reload](./hot-reload). Fixes that belong in golemkit become a pull request there, never a
@@ -76,7 +76,7 @@ flowchart LR
 4. **Gate.** The change must pass `autonomy.check` (default `node <golemkit>/src/cli.ts check
    {worktree}`: golem.yaml loaded and validated as `run` does, the instance's tests, a typecheck
    against golemkit and golemkit's reload and adapter rules on instance code, see
-   [the check](./instances#the-check)). A custom `check` runs after the profile step
+   [the check](./instances#the-check)). A custom `check` runs after the [profile](/guide/profiles) step
    (`autonomy.checkProfile`), so a change that would stop the bot from starting never passes. A
    failure keeps the worktree and commits nothing.
    With `autonomy.scenarios.enabled` the run then plays the problem category's randomized
@@ -113,7 +113,7 @@ result and time, commit, PR, agent minutes, cost), with `brief.md`, `agent.log`,
 !autonomy run stop walking into the ravine at home   a run on what you name
 ```
 
-Owners only, never offered to an LLM brain (like `reload`). The owner who starts a run hears how it
+Owners only, never offered to an [LLM brain](/guide/llm-brain) (like `reload`). The owner who starts a run hears how it
 ended.
 
 ## Asking in chat

@@ -344,7 +344,7 @@ Where it is used:
   (`combat.eatBeforeFight`).
 - **Creepers**: the creeper watch and `defend` pick hit, bait or walk it away with `creeperChoice`
   (`combat.creeper.technique: auto`).
-- **keep_fed** treats "the planner would take cover from shooters" as danger.
+- **[keep_fed](/guide/behaviors)** treats "the planner would take cover from shooters" as danger.
 
 After an escape it eats and waits until health is `returnAbove` (16), at most `healSeconds` (60);
 with `comeBack` it then fights the mobs still around (anchored at home after going home).
@@ -541,7 +541,7 @@ and `air`.
 The pathfinder and the local planner were the only movers that looked at hazards. Production Pax
 (06 Dec 2026, by a lava stream at 557 66 3) fought a zombie during `defend`, right after a flee
 and a shelter attempt, walked through the stream, caught fire and died to the zombie burning. The
-fight, pvp, dodge, creeper, escape sprint, air, project, woodcutting, idle-antics and scene code
+fight, pvp, dodge, creeper, escape sprint, air, project, woodcutting, idle-antics and [scene](/guide/scenes) code
 steered with `bot.setControlState` and looked at most at the cell straight ahead.
 
 Now every movement key outside the pathfinder goes through one helper, `drive(bot, keys)` /

@@ -7,7 +7,7 @@ scopeNote: "The reload machinery (generations, scopes, quiet moments, triggers) 
 
 A running bot can load new code for its skills, brains and behaviours without leaving the
 server. It doesn't reconnect, it keeps its position, inventory and in-memory state in core (the
-action lock, chat queue, storage, journal, danger memory, settings), and whatever it was
+[action lock](/concepts/architecture#the-action-lock-and-priorities), chat queue, storage, [journal](/guide/journal), danger memory, settings), and whatever it was
 following or guarding carries on with the new code. A normal restart, by comparison, drops the
 connection for about 15 s and forgets what it was doing.
 
@@ -20,13 +20,13 @@ kill -HUP <pid>                  the same, by hand
 ```
 
 Whispers work without the `!`. Only owners can reload, and the action is never offered to an
-LLM brain as a tool.
+[LLM brain](/guide/llm-brain) as a tool.
 
 To run other actions from a shell, use the [control socket](./control): `just ctl <bot> act <action>`.
 
 ## How it works
 
-Node can't unload an ES module, but it caches modules by URL. A reload imports the variant again
+Node can't unload an ES module, but it caches modules by URL. A reload imports the [variant](/concepts/variants-profiles) again
 as `variants/buddy.ts?gen=3`; a module resolve hook (`src/core/reload/hooks.ts`, registered with
 `module.registerHooks`) passes `?gen=3` on to every file of the reloadable layer it imports, so
 the whole reloadable graph comes in fresh, never a mix of old and new files. Stable files never
@@ -66,7 +66,7 @@ scope.
 | layer | what | files |
 |---|---|---|
 | stable (loaded once) | process entry and CLI, the agent lifecycle, action lock, chat queue, storage, journal, toggles, fleets and blackboard, status tracker, the reload machinery itself, the Minecraft adapter's session plumbing: the Mineflayer bot and its socket, pathfinder setup, server platforms (NeoForge handshake), journal capture, death causes, dig refusals, own-air tracking, respawn | `src/cli.ts`, `src/core/**`, `src/adapters/minecraft-java/*.ts` (not `index.ts`), `src/adapters/minecraft-java/platforms/**`, and the planners the adapter imports: `src/skills/{airPlan,enchants,hazard,hazardPlan,sprintPlan}.ts`, and the guarded movement keys (`src/skills/{steer,stepGuard}.ts`, own air steers through them) |
-| reloadable | skills and their planners, brains (command, reflexes, hooks, intents, behaviours, NPC, scenes, LLM glue, self-improver), the behaviour library, needs, NPC behaviours, context packs, the LLM runtime and providers, variants | everything else under `src/` and `variants/` |
+| reloadable | skills and their planners, brains (command, [reflexes](/concepts/world#reflexes), hooks, intents, behaviours, NPC, [scenes](/guide/scenes), LLM glue, [self-improver](/guide/self-improver)), the behaviour library, needs, NPC behaviours, [context packs](/guide/context-pack), the LLM runtime and providers, variants | everything else under `src/` and `variants/` |
 
 The list lives in `src/core/reload/layers.ts`. The stable layer must not import reloadable code
 (it would pin an old copy); `test/reload.test.ts` walks the import graph and fails if it does.
@@ -109,7 +109,7 @@ With an [instance directory](./instances) its `src/` is reloadable too: `reload.
 and `reload.git` pulls the instance repo as well as golemkit (either HEAD moving reloads once).
 
 In a fleet a trigger reloads every bot of the process; `reload.watch` and `reload.git` are on
-when any bot has them on. Turn them on in game (`!config_set reload.git true`) or in the profile:
+when any bot has them on. Turn them on in game (`!config_set reload.git true`) or in the [profile](/guide/profiles):
 
 ```yaml
 reload:
@@ -144,7 +144,7 @@ What still needs a full restart:
 
 - Changes to the stable layer: `src/core/`, `src/cli.ts`, the adapter's own files and platforms,
   and the five planners the adapter imports. A reload notices them and restarts at a quiet moment.
-- Profiles and fleet files: the agent keeps the options it started with (a variant's `settings`
+- Profiles and [fleet files](/guide/running#a-fleet): the agent keeps the options it started with (a variant's `settings`
   are re-read on reload; the profile's are not).
 - Mineflayer plugins a skill adds are loaded once per session; a new plugin arrives with the next
   session.

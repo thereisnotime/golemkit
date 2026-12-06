@@ -4,7 +4,7 @@ scope: minecraft
 
 # Build jobs
 
-Every big build runs as a build job: the [ice palace](./ice-palace), and any blueprint of at
+Every big build runs as a build job: the [ice palace](./ice-palace), and any [blueprint](/guide/goals-and-building#blueprint-format) of at
 least `build.jobMinBlocks` blocks (1500) that `build` puts up in creative, a big library
 blueprint or a generated design such as a fortress keep. The job is kept in storage
 (`build.jobs`): one active job (running or paused) and a short history of finished and stopped

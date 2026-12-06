@@ -96,7 +96,7 @@ its behaviours run but no turn does. MB, settled values after the first couple o
 | `node -e` (nothing loaded) | 40 | 4/5 | 31 | 33 MB of it is the `node` binary itself |
 | bare Mineflayer bot | 148–152 | 44/48 | 66–72 | no golemkit; pathfinder loaded but idle makes no difference |
 | bare Mineflayer + pathfinder, walking a route and scanning blocks | 226–257 | 50/115 | 75–110 | same with `--max-semi-space-size=8`: 193–211 (50/68), `=4`: 160–187 |
-| golemkit, minimal variant (commands + reflexes, 48 actions), before | 235–237 | 82/87 | 110 | 300 for the first two minutes (heap total 150) |
+| golemkit, minimal [variant](/concepts/variants-profiles) (commands + [reflexes](/concepts/world#reflexes), 48 actions), before | 235–237 | 82/87 | 110 | 300 for the first two minutes (heap total 150) |
 | the same, after | 187–192 | 60–68/80 | 74–80 | 201–203 without the V8 flag (266 for the first two minutes) |
 | Pax copy, quiet, before | 243–251 | 85/91 | 118 | 311 for the first two minutes |
 | Pax copy, quiet, after | 195–209 | 62–73/72–85 | 91–96 | 205–214 without the V8 flag, 278 in its first minutes |
@@ -169,7 +169,7 @@ Ways to lower it further:
 array-buffer memory, `other` (RSS outside the JS heap: code, native allocations), swap, the
 count and RSS of child processes (`kids`) and the garbage collections since the last line with
 their pause time (`gc`), then one line per bot with loaded chunk columns, the view distance
-asked for and the server's, entities, players, listener counts, storage keys and size, journal
+asked for and the server's, entities, players, listener counts, storage keys and size, [journal](/guide/journal)
 buffer and chat queue. Off (no timer) when unset.
 
 ```bash

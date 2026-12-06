@@ -45,13 +45,13 @@ container with rootless podman, never docker:
   NeoForge shows every player `/config showfile <mod> <type>`, whose argument types
   (`neoforge:modid`, `neoforge:enum`, ids from the synced `command_argument_type` registry) were
   unknown to minecraft-protocol, so it read the tree out of step and dropped the connection. The
-  neoforge platform now adds those types from the registry sync before the play state's parser is
+  neoforge platform now adds those types from the [registry sync](/concepts/neoforge#_4-modded-item-and-entity-names) before the play state's parser is
   built, and drops a tree it still can't read instead of disconnecting
   (`platforms/neoforge/commandTree.ts`);
 - offline mode, difficulty normal, a fixed seed and a flat world (bedrock, 124 stone, 3 dirt, grass
   at y 64; no trees, caves, lakes or structures, so every feature is the scenario's own; the
   surface is above y 40 so slimes don't spawn on it as they do in a default superflat world);
-  spawn protection 16 around the world spawn at 0 65 0;
+  [spawn protection](/concepts/world#protected-areas) 16 around the world spawn at 0 65 0;
 - game port `127.0.0.1:25570`, RCON `127.0.0.1:25571` (`GOLEM_TESTSERVER_PORT`,
   `GOLEM_TESTSERVER_RCON_PORT`); nothing listens on other interfaces. The RCON password is made on
   the first `up` and kept in `data/testserver/rcon.secret` (mode 600, gitignored), never printed;
@@ -67,7 +67,7 @@ entities, and `gamerule` for the few rules a scenario may change, `SCENARIO_GAME
 `scripts/scenarios/mc.ts`: today only `doDaylightCycle`, put back to the test server's value when
 the run stops and again before every run). That is only acceptable on our own private test server, so:
 
-- the bot's server address is built from the test server's config, never from `.env` or a profile
+- the bot's server address is built from the test server's config, never from `.env` or a [profile](/guide/profiles)
   (which may name a real server);
 - `assertTestServer` (`src/core/scenarios/guard.ts`) refuses any host but localhost and any port
   but the test server's own (a tunnel to a real server on `localhost:25565` does not pass), in the
@@ -104,7 +104,7 @@ The driver (`scripts/scenarios/driver.ts`) builds it over RCON (by day, so nothi
 meanwhile), logs the bot in brainless first to place it (teleport, clear, kit, health, food, then
 the scenario's time), kills what spawned in the area meanwhile, then starts the real bot with a fresh data dir and
 the scenario's home. The bot is a profile or [instance](./instances) with its behaviours, skills
-and instance code but without the LLM, intents, hooks or self-improver brains (like the survival
+and instance code but without the LLM, intents, hooks or [self-improver](/guide/self-improver) brains (like the survival
 bench); `--bot` picks it (default `pax`).
 
 The run loop (`src/core/scenarios/runner.ts`, game-agnostic) samples health and position every

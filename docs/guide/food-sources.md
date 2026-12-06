@@ -127,7 +127,7 @@ cold the same way as ice water: a torch on the ring when it is under the open sk
 
 Seeds: it counts the cells the plot can still take (`plantableCells`) against the seeds it carries
 (`plotSeedNeed`), takes the rest from its chests, and breaks grass for what is still missing within
-`farming.plotSeedRadius` (32) of home: surface grass only, never in a protected area or within a
+`farming.plotSeedRadius` (32) of home: surface grass only, never in a [protected area](/concepts/world#protected-areas) or within a
 block of somebody's build (its own work doesn't count).
 
 ### Growing the plot

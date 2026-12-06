@@ -41,7 +41,7 @@ Pax (profile pax): STUCK
 |---|---|
 | state | `working` (something runs or progress is recent), `busy` (a long-running order such as `follow` or `guard`, never stuck), `idle` (nothing wants to run), `stuck` (it wants to and has made no progress for `stuckAlertMs`), `offline` |
 | doing | the action holding the body: name, caller (`brain:npc`, `player:Robin`, `reflex:...`), priority and for how long |
-| per decision loop | each NPC controller (`npc`, `behaviors`, `self`): the running behaviour with the score that picked it, its priority and run time, or, when idle, why: suspended by a scene, body held by another caller, backing off, behaviours cooling down after failures (with the failure), a score waiting to start, or every score at 0. The top scores of the last tick |
+| per decision loop | each NPC controller (`npc`, `behaviors`, `self`): the running behaviour with the score that picked it, its priority and run time, or, when idle, why: suspended by a [scene](/guide/scenes), body held by another caller, backing off, behaviours cooling down after failures (with the failure), a score waiting to start, or every score at 0. The top scores of the last tick |
 | search, taken over | under a decision loop with a [needs layer](./needs-and-idle#what-took-over): the newest need search (how long ago, how it ended, and what cut it short, e.g. `cut short after 12s by pickup_items (pickup_items 45 > need:gear 30)`), and the last running behaviour something took over (`DeciderSnapshot.lastSearch`, `.lastTakeover`) |
 | trying, why | what it is on (`chop_wood_loop: chop_tree` when a behaviour runs its own action) and why that, or why nothing runs |
 | blocker | for `stuck`: the failure since the last progress, else who holds the body or the back-off, else the idle reason |
@@ -63,7 +63,7 @@ just status Pax --json      # the raw status.json
 just status Pax -w          # redraw every 2 s
 ```
 
-The file is `data/bots/<username>/status.json` (`data/bots/<server>/<username>/` for a fleet on
+The file is `data/bots/<username>/status.json` (`data/bots/<server>/<username>/` for a [fleet](/concepts/architecture#fleets-and-multiple-servers) on
 several servers), relative to where the bot was started, written atomically every
 `status.intervalMs`. When the file is older than 3 intervals (at least 15 s) the command says
 `NOT RUNNING, last update ... ago`, and when the bot stops it writes a last `offline` status.
@@ -83,7 +83,7 @@ STUCK 14m, on chop_wood_loop | can't: chop_wood_loop: no natural tree within 64 
 doing chop_tree (brain:npc, 20s) | why: chop_wood_loop scored 40 | progress 35s ago (+4 items) | hp 18 food 15
 ```
 
-The action is not exclusive (it never takes the body), anyone may ask, and an LLM brain gets the
+The action is not exclusive (it never takes the body), anyone may ask, and an [LLM brain](/guide/llm-brain) gets the
 full snapshot as the tool result's data. `!hp` still reports health, food and the current action.
 
 ## Stuck alert
@@ -143,4 +143,4 @@ const off = agent.status.addSource('my-loop', () => snapshotOfMyLoop)  // a Deci
 score and priority, the foreign holder, back-off, suspension, idle since, top scores, cooldowns
 with failure counts, last failure and last success. Its optional `need`, `goal`, `reason` and
 `lastProgressAt` are for loops that know them; the status shows them when present. The npc,
-behaviours and self-improver brains register their controller when a session starts.
+behaviours and [self-improver](/guide/self-improver) brains register their controller when a session starts.

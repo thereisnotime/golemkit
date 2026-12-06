@@ -18,7 +18,7 @@ builds palaces adds it (the Gex instance does). The parts:
 
 | file | |
 |---|---|
-| `icePalacePlan.ts` | the design (pure): options, the voxel grid, the checks, the blueprint, text previews |
+| `icePalacePlan.ts` | the design (pure): options, the voxel grid, the checks, the [blueprint](/guide/goals-and-building#blueprint-format), text previews |
 | `palaceSitePlan.ts` | the site rules (pure): rings round a start, places to avoid, the verdict on a sampled square, `settings.palace`, the owner's answer |
 | `bigBuildPlan.ts` | big builds (pure): sections, the creative restock, progress and whispers |
 | `bigBuild.ts` | runs construction's `build` one section at a time, creative only, progress in storage |
@@ -151,7 +151,7 @@ At the default size it is about 24,000 blocks plus up to 10,000 footing where th
   slopes, grove, ice spikes, snowy beach, frozen river);
 - the ground varies by at most `palace.maxSpread` (6) and no dip is deeper than the footing;
 - at most 3% water or ice on top, at most `palace.maxLogs` logs;
-- no player-made blocks, no protected area or claim, no other player within
+- no player-made blocks, no [protected area](/concepts/world#protected-areas) or claim, no other player within
   `palace.playerRadius`;
 - it is clear of world spawn (`palace.spawn`, 300 blocks), the places in `palace.avoid` and
   other bots' homes and places, read from their `store.json` (`palace.avoidStores`).

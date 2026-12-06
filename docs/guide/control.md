@@ -40,7 +40,7 @@ anything it would expand: `'{...}'` for JSON, and selectors with `*` or spaces.
 
 | op | what it does | logged as |
 |----|--------------|-----------|
-| `act` | runs the action through `agent.act` as the bot's first owner (`operator` when it has none), at player priority. Owner-only actions work, and the action lock treats it like an order from the owner in game | `control: act` |
+| `act` | runs the action through `agent.act` as the bot's first owner (`operator` when it has none), at player priority. Owner-only actions work, and the [action lock](/concepts/architecture#the-action-lock-and-priorities) treats it like an order from the owner in game | `control: act` |
 | `say` | one chat line through `agent.say`, same rate-limited queue as everything else | `control: say` |
 | `cmd` | a server command through `agent.command`, with the bot's own permissions. Refused unless it starts with `/`, is one line, at most 256 characters, and the bot is connected | `control: command` |
 | `status` | the status snapshot, the same data as `just status` (see [Status](./status)) | |

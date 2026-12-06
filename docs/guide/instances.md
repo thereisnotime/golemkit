@@ -5,7 +5,7 @@ scope: core
 # Instance directories
 
 An instance is one bot's own directory, usually its own git repository, next to a golemkit
-checkout: its profile, context pack, code, tests and runtime data. golemkit stays the framework;
+checkout: its [profile](/guide/profiles), [context pack](/guide/context-pack), code, tests and runtime data. golemkit stays the framework;
 the instance holds what makes this bot this bot, and can change (by hand or through
 [autonomy](./autonomy)) without touching golemkit.
 
@@ -35,7 +35,7 @@ node src/cli.ts reload ../golemkit-mc-pax
 
 `run`, `actions`, `check`, `status` and `reload` take an instance directory (or the path of its
 `golem.yaml`) wherever they take a profile name. The process still runs from the golemkit
-checkout: `.env`, `.auth/` (LLM logins) and the learned protected areas stay there.
+checkout: `.env`, `.auth/` (LLM logins) and the learned [protected areas](/concepts/world#protected-areas) stay there.
 
 ## golem.yaml
 
@@ -47,7 +47,7 @@ usual keys:
 | `variant` | | a golemkit variant (`companion`) or a file in the instance (`./src/variant.ts`) |
 | `name` | the directory name | the instance name (status, logs, autonomy branches) |
 | `context` | `context/` if it holds a context file | the [context pack](./context-pack) |
-| `dataDir` | `data/` | where storage, journal, status and autonomy runs go (in-repo profiles: `data/bots/<username>`) |
+| `dataDir` | `data/` | where storage, [journal](/guide/journal), status and autonomy runs go (in-repo profiles: `data/bots/<username>`) |
 | `autonomy` | off | [autonomy mode](./autonomy) |
 | `group` | none | a [work group](./groups): bots with the same group share one board for big builds |
 
@@ -55,7 +55,7 @@ The file names `golem.yml` and `profile.yaml` work too.
 
 ## Instance code
 
-`src/index.ts` default-exports what the instance adds to its variant. Every field is optional:
+`src/index.ts` default-exports what the instance adds to its [variant](/concepts/variants-profiles). Every field is optional:
 
 ```ts
 import { defineInstance, defineAction, ok, z } from 'golemkit'

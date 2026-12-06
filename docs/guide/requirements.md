@@ -38,10 +38,10 @@ requirement graph:
 
 - **Costs** from a world snapshot (`requireWorld` in `src/skills/requirements.ts`): blocks and mobs
   within `requirements.radius` (48), known places with animals or ripe crops (its farms,
-  remembered food spots, a village farm in sight, and places a caller adds such as keep_fed's
+  remembered food spots, a village farm in sight, and places a caller adds such as [keep_fed](/guide/behaviors)'s
   `foodPlaces`; further than 64 blocks by day only), how long it has been starving at home,
   and whether they can be reached (a tree in the unreachable-tree
-  memory, ore with no open face or deeper than safe mining allows, protected areas), chests, a
+  memory, ore with no open face or deeper than safe mining allows, [protected areas](/concepts/world#protected-areas)), chests, a
   table or furnace nearby, water, night, hostiles about (walking costs more). Something not in
   sight can be searched for at a cost (trees, stone, grass, sand, farm animals; ore only by
   prospecting with `dig_mine` and only when safe mining says it is ready); by default not at night.

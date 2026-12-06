@@ -261,7 +261,7 @@ flowchart TD
 
 `just survival-bench --kit stone` with `SURVIVAL_BOT=ProgTest`, 2026-11-26. Both the ice scenario and
 Pax's full profile spend their days on other work (the frozen lake kept the test bot in the air reflex
-for 7 minutes; in a forest keep_fed, seeds and the farm took the day), so the chain was measured
+for 7 minutes; in a forest [keep_fed](/guide/behaviors), seeds and the farm took the day), so the chain was measured
 with a bench profile that has only keep_tools_upgraded, keep_fed, stay_safe and collect_drops, and a
 16-block surface search so the mine gets used:
 
@@ -326,7 +326,7 @@ another one.
 
 Builds, base project sessions and `gather_materials` take what they need from a list of
 [material sources](./base-projects#where-materials-come-from) in order: its chests, substitutes
-the blueprint accepts, crafting, digging close by, its own staircase mine, stone further out.
+the [blueprint](/guide/goals-and-building#blueprint-format) accepts, crafting, digging close by, its own staircase mine, stone further out.
 
 **Wood.** `chop_tree` cuts the trunk from the ground, then climbs what is out of reach: it
 stands where the bottom log was, cuts everything in reach, pillars one block (dirt, cobblestone

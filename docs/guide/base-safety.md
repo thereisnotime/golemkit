@@ -23,7 +23,7 @@ Base safety deals with that in four parts:
 
 ## The scan
 
-The scan looks at the footprint of the settled base (the base blueprint where base projects put
+The scan looks at the footprint of the settled base (the base [blueprint](/guide/goals-and-building#blueprint-format) where base projects put
 it, or `settings.projects.base`) plus `margin` blocks around it, from `depth` blocks below the
 floor up to a few above it. Every open block at or below the floor level that is dark (sky light
 under 4) belongs to a cavity; cavities are grown block by block. A cavity block next to open air
@@ -87,7 +87,7 @@ Fixing runs as the base project `integrity` (first after the walls in the defaul
 so it never needs an ok), between other chores, in bounded sessions like the other projects.
 `check_base` says what the scan found and how it would fix each thing; `secure_base` runs one
 session now. While something is open, site health marks the base `unsafe` with the reason
-(`sites` in storage, the journal records the change, the owners are whispered when `sites.tell`
+(`sites` in storage, the [journal](/guide/journal) records the change, the owners are whispered when `sites.tell`
 is on).
 
 ## Keep-out for digging
@@ -157,7 +157,7 @@ own single ask on the death event still happens).
 
 ## Settings
 
-Profile key `baseSafety:` (or `false`), live with `config_set baseSafety.*`:
+[Profile](/guide/profiles) key `baseSafety:` (or `false`), live with `config_set baseSafety.*`:
 
 | key | default | what |
 |---|---|---|

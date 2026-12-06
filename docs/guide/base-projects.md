@@ -36,7 +36,7 @@ flowchart TB
 
 ## What it builds
 
-The base is a blueprint (`settings.projects.template`, default `fortress`) whose `meta.stages`
+The base is a [blueprint](/guide/goals-and-building#blueprint-format) (`settings.projects.template`, default `fortress`) whose `meta.stages`
 split it into projects; the rest come after:
 
 | project | what | needs first |
@@ -72,7 +72,7 @@ Each project is surveyed against the world with the build's own cell check: bloc
 accepts are done, natural blocks and the bot's own may be dug and replaced, anything else is
 somebody's build and is left alone (the build skips those spots instead of failing; see
 `autonomous` builds). With `skipCovered` (the floor) a cell with a block on top that isn't part of
-the plan (the hut on the old floor, a torch, a chest) is left alone too. Protected areas and the
+the plan (the hut on the old floor, a torch, a chest) is left alone too. [Protected areas](/concepts/world#protected-areas) and the
 spawn keep-out are respected as for every build.
 
 ## Sessions and materials
@@ -111,7 +111,7 @@ say "pax approve towers".
 
 The gate door stays in for repairs that can be done from outside (a wall block, a gate torch).
 The builder used to take the door out whenever anything was still to place, so every wall repair
-dug the door (Pax's journal shows its spruce door broken some thirty times). It now takes it out
+dug the door (Pax's [journal](/guide/journal) shows its spruce door broken some thirty times). It now takes it out
 only when something still to build is closed in behind it (`enclosedColumns` in blueprint.ts).
 
 ## Where materials come from
@@ -204,7 +204,7 @@ pick that work up without the model.
 
 ## Settings
 
-Profile key `projects:` (or `settings.projects`), live toggles `projects.*`:
+[Profile](/guide/profiles) key `projects:` (or `settings.projects`), live toggles `projects.*`:
 
 | key | default | |
 |---|---|---|
