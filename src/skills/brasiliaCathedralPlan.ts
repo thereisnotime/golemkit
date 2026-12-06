@@ -287,7 +287,7 @@ export function designBrasilia (raw: Partial<BrasiliaOptions> = {}): BrasiliaDes
     }
   }
   for (let dx = -half - 1; dx <= half + 1; dx++) set(cx + dx, gl + 1, zOpen - 1, 'polished_blackstone_wall')
-  // the portal at the head of the ramp: white posts with lights on top, a lintel with lights under it
+  // the portal at the head of the ramp: white posts with lights on top, a lintel with a light in its middle
   const zp = rampEnd + 1
   for (const sx of [-1, 1]) {
     const x = cx + sx * (half + 1)
@@ -295,9 +295,8 @@ export function designBrasilia (raw: Partial<BrasiliaOptions> = {}): BrasiliaDes
     set(x, gl + 5, zp, 'smooth_quartz')
   }
   for (let dx = -half; dx <= half; dx++) {
-    set(cx + dx, gl + 5, zp, 'smooth_quartz')
-    set(cx + dx, gl + 4, zp, dx === 0 ? LIGHT : 'air')
-    for (let y = gl + 1; y <= gl + 3; y++) set(cx + dx, y, zp, 'air')
+    set(cx + dx, gl + 5, zp, dx === 0 ? LIGHT : 'smooth_quartz')
+    for (let y = gl + 1; y <= gl + 4; y++) set(cx + dx, y, zp, 'air')
   }
 
   // -------- 4. the evangelists: four bronze figures on the plaza by the ramp
