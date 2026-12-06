@@ -203,6 +203,29 @@ test('cover: the quickest of a cover spot, a wall here and digging in; backing o
   assert.equal(pillagers.params.how, 'wall')
 })
 
+test('generated: no cover spot, wall, dig or room to back off from shooters: never "hide" (standing in the open), it fights', () => {
+  // Pax, 29-30 Nov 2026: 10 deaths "shot by Skeleton" during ranged_defense, mostly respawned with nothing
+  // in spawn protection at night (no blocks, no digging) with the retreat cap used up
+  const r = rng(4242)
+  const shooters = ['skeleton', 'stray', 'pillager', 'bogged']
+  for (let i = 0; i < 300; i++) {
+    const threats: SafetyThreat[] = Array.from({ length: 1 + Math.floor(r() * 3) }, () => ({ name: pick(r, shooters), dist: between(r, 5, 16) }))
+    const s = sit({
+      health: Math.ceil(between(r, 3, 20)), food: Math.floor(between(r, 0, 20)), weapon: pick(r, WEAPONS), defence: r() > 0.7 ? ironSet : bare,
+      night: r() > 0.4, toDawnS: between(r, 30, 500), threats, blocks: 0, coverDist: null, wallS: null, digInS: null, backOff: false,
+      allow: { hold: false, sleep: false, eat: false, creeper: false, go_home: false, shelter: false, flee: false }
+    })
+    const d = safetyPlan(s)
+    const why = `${i}: ${threats.map(t => `${t.name}@${t.dist.toFixed(1)}`).join(', ')} hp ${s.health} ${s.weapon.name}: ${d.why}`
+    assert.ok(!d.scores.some(x => x.option === 'cover'), why)
+    assert.ok(d.refused.some(x => x.option === 'cover' && /no room to back off/.test(x.why)), why)
+    assert.equal(d.option, 'fight', why)
+  }
+  // with room to back off, backing out of range stays a way to hide
+  const sk = [{ name: 'skeleton', dist: 10 }]
+  assert.equal(safetyPlan(sit({ threats: sk, coverDist: null, wallS: null, digInS: null, backOff: true })).scores.find(x => x.option === 'cover')?.params.how, 'away')
+})
+
 test('mobs that outrun the bot: never run from them', () => {
   for (const name of ['vindicator', 'phantom', 'ravager']) {
     for (const health of [4, 10, 20]) {

@@ -147,6 +147,39 @@ const skeletonOpen: Generator = {
   }
 }
 
+const shootersCornered: Generator = {
+  kind: 'shooters_cornered',
+  category: 'safety',
+  description: 'one to three helmeted skeletons or strays 10 to 16 blocks away and no way to build or dig cover (no blocks, a bedrock floor), by day or at night, in a small walled pen (8 to 12 out, too little room to back out of range, shooters on ledges outside it) or a bare field, no sword or a wooden or stone one; survive 2 minutes (killing them ends it early). Live: Pax, 29-30 Nov 2026, respawned with nothing in spawn protection and "hid" by standing in the open once its retreat cap ran out, 10 deaths',
+  make (rng, c, seed) {
+    const area = around(c, 30, G - 4, G + 20)
+    const pen = rng.chance(0.6)
+    const r = rng.int(8, 12)
+    const wall = (x1: number, z1: number, x2: number, z2: number) => fill({ x1, y1: G + 1, z1, x2, y2: G + 4, z2 }, 'stone_bricks')
+    // the floor under the bot can't be dug (no hole to drop into), and it carries no blocks
+    const build = [...resetGround(area, 4, 20), ...fill({ x1: c.x - 30, y1: G, z1: c.z - 30, x2: c.x + 30, y2: G, z2: c.z + 30 }, 'bedrock')]
+    if (pen) build.push(...wall(c.x - r, c.z - r, c.x + r, c.z - r), ...wall(c.x - r, c.z + r, c.x + r, c.z + r), ...wall(c.x - r, c.z - r, c.x - r, c.z + r), ...wall(c.x + r, c.z - r, c.x + r, c.z + r))
+    const n = rng.int(1, 3)
+    const mobs: string[] = []
+    // in the pen the shooters stand outside it, shooting over the 4-high wall from a ledge
+    for (let i = 0; i < n; i++) {
+      const kind = rng.pick(['skeleton', 'stray'])
+      const p = ground(offset(rng, c, pen ? r + rng.int(2, 4) : rng.int(10, 16)))
+      if (pen) { build.push(...fill({ x1: p.x - 1, y1: G + 1, z1: p.z - 1, x2: p.x + 1, y2: G + 4, z2: p.z + 1 }, 'stone_bricks')); p.y = G + 5 }
+      mobs.push(summon(kind, p, tag(seed), { helmet: true }))
+    }
+    const sword = rng.chance(0.6) ? rng.pick(['wooden_sword', 'stone_sword'] as const) : null
+    const nightTime = rng.chance(0.5)
+    return {
+      title: `${n} shooter(s), no blocks, undiggable floor, ${pen ? `a ${2 * r + 1}-wide pen` : 'open field'}, ${sword ?? 'no sword'}, ${nightTime ? 'night' : 'day'}`,
+      timeLimitS: 120,
+      pass: 'survive',
+      setup: { origin: c, area, build, bot: { pos: ground(c), inventory: sword ? [sword] : [] }, time: nightTime ? rng.int(13_500, 15_000) : 6000, afterSpawn: mobs, tag: tag(seed) },
+      goal: gone(seed)
+    }
+  }
+}
+
 const creeperBusy: Generator = {
   kind: 'creeper_busy',
   category: 'safety',
@@ -489,4 +522,4 @@ const lavaFlee: Generator = {
   }
 }
 
-export const SAFETY: Generator[] = [] = [nightOpen, respawnFar, mobGroup, skeletonOpen, creeperBusy, lowHpMobs, drownedWater, nightShelterNeeds, dawnLeave, frozenNight, sealedPatrol, rangedFar, snowDigIn, lavaFight, lavaFlee, respawnMobs]
+export const SAFETY: Generator[] = [] = [] = [nightOpen, respawnFar, mobGroup, skeletonOpen, creeperBusy, lowHpMobs, drownedWater, nightShelterNeeds, dawnLeave, frozenNight, sealedPatrol, rangedFar, snowDigIn, lavaFight, lavaFlee, respawnMobs, ] = [nightOpen, shootersCornered]

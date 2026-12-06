@@ -565,6 +565,13 @@ export const rangedDefense = defineAction({
           continue
         }
         quietSince = 0
+        // an arrow on its way from a shooter it can't see yet: nothing to plan against until it lands or one shows up
+        if (!s.active.length) {
+          dodgeDue = false
+          if (dodgeStop()) await dodge.tick(null, signal, { rangedOnly: true })
+          else await sleep(100, signal)
+          continue
+        }
         // losing with a melee mob on it as well: cover and walls don't stop a zombie, take an escape route (retreat.ts)
         if (flags.retreat?.enabled && escapes < flags.retreat.maxEscapes && meleeNear(bot, 4) > 0) {
           const why = retreatCheck(bot, flags.retreat, flags.disengageToHeal ?? true)
@@ -599,23 +606,28 @@ export const rangedDefense = defineAction({
         const wall = p.build && Date.now() > buildFailed ? coverWallFor(bot, agent, ents) : null
         const dig = p.digIn && agent.canDig && Date.now() > digFailed ? digInFor(bot, agent, ents) : null
         if (!cover && !wall && !dig) cover = coverFor(bot, ents, 14, badCover)
+        // backing off: within the cap, else (nothing to fight or hide with) a few blocks beyond it
+        const run = away ?? cappedRetreat(origin, here, shotAt, 8, (hurt ? FLEE_CAP : RETREAT_CAP) + 16, safe)
+        // "the last fight went badly" only rules fighting out while there is a way to hide
+        const canHide = !!(cover || wall || dig || run)
         // the safety planner picks between fighting back, hiding and backing off
         const sit = readSituation(bot, agent, {
           current: prev ? OPTION_OF[prev.d.act] : null,
-          allow: { hold: false, sleep: false, eat: false, creeper: false, go_home: false, shelter: false, cover: true, ...(hide ? { fight: false } : {}), ...(away ? {} : { flee: false }) }
+          allow: { hold: false, sleep: false, eat: false, creeper: false, go_home: false, shelter: false, cover: true, ...(hide && canHide ? { fight: false } : {}), ...(away ? {} : { flee: false }) }
         })
         const plan = safetyPlan({
           ...sit,
           coverDist: cover ? Math.hypot(cover.x - here.x, cover.z - here.z) + Math.abs(cover.y - here.y) : null,
           wallS: wall ? wallSeconds(wall.blocks.length, wall.pillar) : null,
-          digInS: dig ? dig.seconds : null
+          digInS: dig ? dig.seconds : null,
+          backOff: !!run
         }, safetyOf(agent))
         const pick = plan.scores.find(x => x.option === 'fight' || x.option === 'cover' || x.option === 'flee')
         const nearest = s.active[0]!
         const fresh: RangedDecision = !pick
-          ? { act: cover ? 'cover' : 'retreat', target: nearest.id, why: hide ?? 'nothing better' }
+          ? { act: cover ? 'cover' : run ? 'retreat' : shield && flags.shield !== false ? 'shield_close' : 'charge', target: nearest.id, why: hide ?? 'nothing better' }
           : { act: actOf(pick.option, pick.params, nearest.dist, shield && flags.shield !== false), target: nearest.id, why: hide ? `${hide}: ${pick.why}` : pick.why }
-        const possible = (a: RangedAct) => a === 'cover' ? !!cover : a === 'build' ? !!wall : a === 'dig_in' ? !!dig : a === 'retreat' ? !!away : true
+        const possible = (a: RangedAct) => a === 'cover' ? !!cover : a === 'build' ? !!wall : a === 'dig_in' ? !!dig : a === 'retreat' ? !!run : true
         const d = holdDecision(prev, fresh, Date.now(), possible, p.commitSeconds * 1000)
         if (!prev || prev.d.act !== d.act) prev = { d, at: Date.now() }
         note(d)
@@ -699,8 +711,7 @@ export const rangedDefense = defineAction({
         }
 
         // back off: straight away from them, out of range, but not past the cap (with nothing to fight
-        // or hide with, a few more blocks beyond it rather than standing in the open)
-        const run = away ?? cappedRetreat(origin, here, shotAt, 8, (hurt ? FLEE_CAP : RETREAT_CAP) + 16, safe)
+        // or hide with, a few more blocks beyond it rather than standing in the open; `run` above)
         if (!run) { await sleep(300, signal); continue }
         const goal = new goals.GoalNear(run.x, run.y, run.z, 3)
         const mv = (bot.pathfinder as any).movements
