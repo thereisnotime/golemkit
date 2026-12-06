@@ -658,7 +658,9 @@ export async function buildStructure (ctx: BuildCtx, params: BuildParams): Promi
       if (b && !isReplaceable(b.name)) {
         await reachToDig(bot, b.position, signal, log, stands)
         await equipFor(bot, b)
-        await digBlock(bot, b, signal)
+        // creative breaks at once and a local server answers within a tick or two: a short settle
+        // (digging a site out is thousands of these)
+        await digBlock(bot, b, signal, creative ? 100 : undefined)
         dug++
       }
       if (!r) return 'done'
@@ -756,11 +758,17 @@ export async function buildStructure (ctx: BuildCtx, params: BuildParams): Promi
       const exposed = pendingClear.filter(c => !triedClear.has(key(c)) &&
         [[0, 1, 0], [0, -1, 0], [1, 0, 0], [-1, 0, 0], [0, 0, 1], [0, 0, -1]].some(([dx, dy, dz]) => isReplaceable(at({ x: c.x + dx!, y: c.y + dy!, z: c.z + dz! }))))
       if (!exposed.length) break
-      exposed.sort((a, b) => b.y - a.y || distTo(a) - distTo(b)) // top down, nearest first
       log.info('build: clearing', { wave: exposed.length, left: pendingClear.length, dug })
       let progress = false
       let misses = 0
-      for (const c of exposed) {
+      // top down, and within a layer the cell nearest to where the bot is now (not where it was when
+      // the wave started): it digs everything in reach before it moves, instead of zigzagging
+      const wave = [...exposed]
+      while (wave.length) {
+        const top = Math.max(...wave.map(w => w.y))
+        let best = -1
+        for (let k = 0; k < wave.length; k++) if (wave[k]!.y === top && (best < 0 || distTo(wave[k]!) < distTo(wave[best]!))) best = k
+        const c = wave.splice(best, 1)[0]!
         checkAborted(signal)
         if (misses >= 6) break // six in a row out of reach: the rest waits for the main pass, not one long walk each
         if (isReplaceable(at(c))) continue
