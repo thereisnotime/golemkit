@@ -10,7 +10,7 @@ import type { Logger } from '../core/index.ts'
 import { goals, checkAborted, sleep } from '../core/index.ts'
 import { vec, findItem, isPlaceFace, isReplaceable, gotoWithin, digBlock } from './world.ts'
 import { equipFor } from './toolkit.ts'
-import { isCreative, flyNear } from './creative.ts'
+import { isCreative, flyNear, planFlight, escapePlan } from './creative.ts'
 import {
   planPlacement, checkCell, rankStands, standCandidatesIn, standKey, distToBlock, blockNameFor, familyOf, DIR_VEC, EYE,
   type BlockState, type CellCheck, type Dir, type PlacementOption, type StandCandidate, type Facing
@@ -69,6 +69,8 @@ const STANDS_PER_REF = 3
  */
 export interface StandMemory {
   failed: Set<string>
+  /** Blocks a shut-in creative builder may break to get out (its own build, never a player's); put back later by the build. */
+  breakOut?: (p: { x: number, y: number, z: number }) => boolean
   inside?: (p: { x: number, y: number, z: number }) => boolean
   unbuilt?: (p: { x: number, y: number, z: number }) => boolean
 }
@@ -115,6 +117,8 @@ async function standFor (bot: Bot, refPos: Vec3, target: Vec3, occupied: { x: nu
     const dest = c ? vec(bot, 0, 0, 0).set(c.x + 0.5, c.y, c.z + 0.5) : flySpot(bot, target, occupied)
     if (await flyNear(bot, dest, signal)) {
       if (distToBlock(eyeOf(bot), P(refPos)) <= PLACE_REACH) return true
+    } else if (memory?.breakOut && await breakOut(bot, signal, memory.breakOut, log) && await flyNear(bot, dest, signal)) {
+      if (distToBlock(eyeOf(bot), P(refPos)) <= PLACE_REACH) return true
     }
   }
   for (const c of ranked.slice(0, STANDS_PER_REF)) {
@@ -133,6 +137,31 @@ async function standFor (bot: Bot, refPos: Vec3, target: Vec3, occupied: { x: nu
   // last resort: a short walk towards the target, then check the reach
   await gotoWithin(bot, new goals.GoalNear(target.x, target.y, target.z, 2), signal, STAND_PATH_BASE_MS).catch(() => { checkAborted(signal) })
   return !inCells(feetOf(bot), occupied) && distToBlock(eyeOf(bot), P(refPos)) <= PLACE_REACH
+}
+
+/**
+ * Creative and shut in (no flight from here to the open sky: a closed room of its own build): breaks
+ * the fewest of its own blocks (`may`) on the way to a cell under open sky and flies out there.
+ * True when it got out; false when it wasn't shut in or there is no way it may take.
+ */
+async function breakOut (bot: Bot, signal: AbortSignal, may: (p: { x: number, y: number, z: number }) => boolean, log?: Logger): Promise<boolean> {
+  const at = (p: { x: number, y: number, z: number }) => bot.blockAt(vec(bot, p.x, p.y, p.z))
+  const free = (p: { x: number, y: number, z: number }) => { const b = at(p); return !!b && b.boundingBox === 'empty' }
+  const me = bot.entity.position
+  const up = { x: me.x, y: me.y + 40, z: me.z }
+  if (planFlight(me, up, p => free({ x: Math.floor(p.x), y: Math.floor(p.y), z: Math.floor(p.z) }))) return false // not shut in
+  const sky = (p: { x: number, y: number, z: number }) => { for (let y = p.y; y <= p.y + 24; y++) if (!free({ ...p, y })) return false; return true }
+  const plan = escapePlan(me, free, p => { const b = at(p); return !!b && b.boundingBox !== 'empty' && may(p) }, sky)
+  if (!plan || !plan.path.length) return false
+  log?.info('creative: shut in, breaking out through my own blocks', { from: `${Math.floor(me.x)} ${Math.floor(me.y)} ${Math.floor(me.z)}`, breaks: plan.breaks.length })
+  for (const c of plan.path) {
+    for (const q of [c, { ...c, y: c.y + 1 }]) {
+      const b = at(q)
+      if (b && b.boundingBox !== 'empty') await digBlock(bot, b, signal)
+    }
+    if (!await flyNear(bot, vec(bot, c.x + 0.5, c.y, c.z + 0.5), signal)) return false
+  }
+  return true
 }
 
 /** A free point in the air beside a target (creative flying), outside the cells being filled. */

@@ -628,7 +628,9 @@ export async function buildStructure (ctx: BuildCtx, params: BuildParams): Promi
       }
       return v
     },
-    unbuilt: p => solidKeys.has(key(p)) && isReplaceable(at(p))
+    unbuilt: p => solidKeys.has(key(p)) && isReplaceable(at(p)),
+    // shut in by its own build (creative): it may break its own blocks of this build to get out, never a player's
+    breakOut: p => agent.canDig && planKeys.has(key(p)) && mine(p) && !foreign(p)
   })
   const noteFail = (c: Pos, e: unknown) => {
     const msg = (e as Error).message

@@ -123,6 +123,46 @@ export function planFlight (start: Pt, dest: Pt, free: (p: Pt) => boolean): Pt[]
 }
 
 /**
+ * A way out for a creative builder shut in (a closed room of its own build, no flight out): the
+ * cells to walk/fly through from `start` (feet cells, 4-neighbours and up/down) to one with open
+ * sky above (`sky`), through free cells or ones whose feet and head blocks may be broken
+ * (`breakable`: the bot's own build, never a player's), fewest broken blocks first, within
+ * `radius`. Returns the cells in order (start excluded) and the blocks to break, or null. Pure.
+ */
+export function escapePlan (start: Pt, free: (p: Pt) => boolean, breakable: (p: Pt) => boolean, sky: (p: Pt) => boolean, radius = 12): { path: Pt[], breaks: Pt[] } | null {
+  const k = (p: Pt) => `${p.x},${p.y},${p.z}`
+  const s = { x: Math.floor(start.x), y: Math.floor(start.y), z: Math.floor(start.z) }
+  if (sky(s)) return { path: [], breaks: [] }
+  const cost = (p: Pt) => { let c = 0; for (const q of [p, { ...p, y: p.y + 1 }]) { if (free(q)) continue; if (!breakable(q)) return Infinity; c++ } return c }
+  const dist = new Map<string, number>([[k(s), 0]])
+  const prev = new Map<string, Pt>()
+  const open: { p: Pt, d: number }[] = [{ p: s, d: 0 }]
+  while (open.length) {
+    open.sort((a, b) => a.d - b.d)
+    const { p, d } = open.shift()!
+    if (d > (dist.get(k(p)) ?? Infinity)) continue
+    if (sky(p) && k(p) !== k(s)) {
+      const path: Pt[] = []
+      for (let c: Pt | undefined = p; c && k(c) !== k(s); c = prev.get(k(c))) path.unshift(c)
+      const breaks = path.flatMap(c => [c, { ...c, y: c.y + 1 }]).filter(q => !free(q))
+      return { path, breaks }
+    }
+    for (const [dx, dy, dz] of [[1, 0, 0], [-1, 0, 0], [0, 0, 1], [0, 0, -1], [0, 1, 0], [0, -1, 0]] as const) {
+      const q = { x: p.x + dx, y: p.y + dy, z: p.z + dz }
+      if (Math.abs(q.x - s.x) > radius || Math.abs(q.y - s.y) > radius || Math.abs(q.z - s.z) > radius) continue
+      const c = cost(q)
+      if (c === Infinity) continue
+      const nd = d + c + 0.01 // a tiny step cost: the shortest of equally cheap ways
+      if (nd >= (dist.get(k(q)) ?? Infinity)) continue
+      dist.set(k(q), nd)
+      prev.set(k(q), p)
+      open.push({ p: q, d: nd })
+    }
+  }
+  return null
+}
+
+/**
  * Flies to a point (creative only); false when it didn't get there. The route is checked before
  * it moves (planFlight): straight when free, else up over whatever is between, across and down,
  * never into a block, with a time limit: mineflayer's creative.flyTo flies straight through

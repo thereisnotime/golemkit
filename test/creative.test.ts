@@ -92,3 +92,16 @@ test('creative stock: a server that never confirms a slot does not hang the buil
   assert.equal(r.taken, 0)
   assert.match(r.error ?? '', /didn't confirm/)
 })
+
+test('escape plan: shut in a closed room, out through the fewest own blocks to open sky, never a player block', async () => {
+  const { escapePlan } = await import('../src/skills/creative.ts')
+  // a 3x3x3 room of own blocks round (0,64,0), its roof a player's: the way out is sideways through 2 own blocks (feet and head)
+  const wall = (p: { x: number, y: number, z: number }) => Math.max(Math.abs(p.x), Math.abs(p.z)) === 2 && p.y >= 64 && p.y <= 66
+  const roof = (p: { x: number, y: number, z: number }) => Math.max(Math.abs(p.x), Math.abs(p.z)) <= 2 && p.y === 67
+  const solid = (p: { x: number, y: number, z: number }) => p.y < 64 || wall(p) || roof(p)
+  const plan = escapePlan({ x: 0.5, y: 64, z: 0.5 }, p => !solid(p), p => wall(p), p => { for (let y = p.y; y < p.y + 6; y++) if (solid({ ...p, y })) return false; return true })
+  assert.ok(plan)
+  assert.equal(plan.breaks.length, 2)
+  assert.ok(plan.breaks.every(wall), 'only own wall blocks, not the player roof')
+  assert.equal(escapePlan({ x: 0.5, y: 64, z: 0.5 }, p => !solid(p), () => false, () => false), null)
+})
