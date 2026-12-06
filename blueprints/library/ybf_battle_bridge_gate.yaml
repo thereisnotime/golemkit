@@ -1,0 +1,502 @@
+name: ybf_battle_bridge_gate
+description: "ybf battle bridge gate: fortress bridge gatehouse in nether brick"
+facing: south
+site: near
+meta:
+  tags: [ defence, gate, gatehouse, bridge ]
+  style: nether
+  author: YUNGNICKYOUNG (YUNG-GANG)
+  source: https://github.com/YUNG-GANG/YUNGs-Better-Fortresses
+  url: https://raw.githubusercontent.com/YUNG-GANG/YUNGs-Better-Fortresses/ab41a3ca95801e5cb5e4ac3481c318cbf398acc4/Common/src/main/resources/data/betterfortresses/structure/battle_bridge/battle_bridge_gate.nbt
+  license: LGPL-3.0
+  license_file: licenses/YUNG-GANG-YUNGs-Better-Fortresses.txt
+  sha256: 0dd7f8860adf0498019a65f6d74ba74f0f7f18df605578839740f32d2c6d7fac
+  created: 2026-12-06
+  size: [ 11, 19, 20 ]
+  blocks: 1873
+  materials: { nether_bricks: 1197, red_nether_bricks: 176, red_nether_brick_stairs: 148, nether_brick_stairs: 145, orange_terracotta: 105, nether_brick_slab: 33 }
+  feasibility: creative
+  uncraftable: { nether_bricks: 1197, red_nether_bricks: 176, orange_terracotta: 105, chiseled_nether_bricks: 26, nether_brick_wall: 4, crimson_button: 1, polished_blackstone: 1 }
+  unplaceable: 5
+roles: {}
+palette:
+  "O": {"block":"orange_terracotta"}
+  "N": {"block":"nether_bricks"}
+  "R": {"block":"red_nether_bricks"}
+  "n": {"block":"chiseled_nether_bricks"}
+  "B": {"block":"polished_blackstone"}
+  "A": {"block":"nether_brick_stairs","state":{"half":"top","shape":"straight","facing":"west"}}
+  "C": {"block":"nether_brick_stairs","state":{"half":"top","shape":"straight","facing":"south"}}
+  "D": {"block":"nether_brick_stairs","state":{"half":"top","shape":"straight","facing":"north"}}
+  "E": {"block":"nether_brick_slab","state":{"type":"top"}}
+  "r": {"block":"red_nether_brick_stairs","state":{"half":"top","shape":"straight","facing":"west"}}
+  "F": {"block":"nether_brick_stairs","state":{"half":"top","shape":"straight","facing":"east"}}
+  "G": {"block":"nether_brick_stairs","state":{"half":"top","shape":"inner_left","facing":"east"}}
+  "H": {"block":"nether_brick_stairs","state":{"half":"top","shape":"outer_left","facing":"west"}}
+  "I": {"block":"nether_brick_stairs","state":{"half":"top","shape":"outer_right","facing":"south"}}
+  "J": {"block":"nether_brick_stairs","state":{"half":"top","shape":"inner_right","facing":"north"}}
+  "K": {"block":"red_nether_brick_stairs","state":{"half":"top","shape":"straight","facing":"east"}}
+  "L": {"block":"nether_brick_stairs","state":{"half":"top","shape":"inner_left","facing":"south"}}
+  "M": {"block":"nether_brick_stairs","state":{"half":"top","shape":"inner_left","facing":"west"}}
+  "P": {"block":"red_nether_brick_stairs","state":{"half":"bottom","shape":"straight","facing":"west"}}
+  "Q": {"block":"nether_brick_stairs","state":{"half":"top","shape":"inner_right","facing":"west"}}
+  "S": {"block":"red_nether_brick_stairs","state":{"half":"top","shape":"straight","facing":"south"}}
+  "T": {"block":"red_nether_brick_stairs","state":{"half":"top","shape":"straight","facing":"north"}}
+  "U": {"block":"nether_brick_stairs","state":{"half":"top","shape":"inner_right","facing":"east"}}
+  "V": {"block":"nether_brick_stairs","state":{"half":"top","shape":"inner_left","facing":"north"}}
+  "W": {"block":"nether_brick_stairs","state":{"half":"top","shape":"inner_right","facing":"south"}}
+  "X": {"block":"red_nether_brick_stairs","state":{"half":"top","shape":"outer_right","facing":"east"}}
+  "Y": {"block":"red_nether_brick_stairs","state":{"half":"top","shape":"inner_left","facing":"south"}}
+  "Z": {"block":"nether_brick_fence"}
+  "a": {"block":"red_nether_brick_stairs","state":{"half":"top","shape":"inner_right","facing":"north"}}
+  "b": {"block":"red_nether_brick_stairs","state":{"half":"top","shape":"outer_left","facing":"east"}}
+  "c": {"block":"red_nether_brick_stairs","state":{"half":"bottom","shape":"straight","facing":"south"}}
+  "d": {"block":"red_nether_brick_stairs","state":{"half":"top","shape":"inner_right","facing":"east"}}
+  "e": {"block":"red_nether_brick_stairs","state":{"half":"top","shape":"inner_left","facing":"east"}}
+  "f": {"block":"red_nether_brick_stairs","state":{"half":"top","shape":"inner_left","facing":"west"}}
+  "g": {"block":"red_nether_brick_stairs","state":{"half":"top","shape":"inner_right","facing":"west"}}
+  "h": {"block":"red_nether_brick_stairs","state":{"half":"top","shape":"outer_left","facing":"west"}}
+  "i": {"block":"red_nether_brick_stairs","state":{"half":"top","shape":"inner_right","facing":"south"}}
+  "j": {"block":"red_nether_brick_stairs","state":{"half":"top","shape":"inner_left","facing":"north"}}
+  "k": {"block":"red_nether_brick_stairs","state":{"half":"top","shape":"outer_right","facing":"west"}}
+  "l": {"block":"red_nether_brick_stairs","state":{"half":"bottom","shape":"outer_right","facing":"east"}}
+  "m": {"block":"red_nether_brick_stairs","state":{"half":"bottom","shape":"inner_left","facing":"south"}}
+  "o": {"block":"red_nether_brick_stairs","state":{"half":"bottom","shape":"inner_right","facing":"north"}}
+  "p": {"block":"red_nether_brick_stairs","state":{"half":"bottom","shape":"straight","facing":"east"}}
+  "q": {"block":"red_nether_brick_stairs","state":{"half":"bottom","shape":"outer_left","facing":"east"}}
+  "s": {"block":"red_nether_brick_stairs","state":{"half":"bottom","shape":"straight","facing":"north"}}
+  "t": {"block":"red_nether_brick_stairs","state":{"half":"bottom","shape":"inner_right","facing":"east"}}
+  "u": {"block":"red_nether_brick_stairs","state":{"half":"bottom","shape":"inner_left","facing":"east"}}
+  "w": {"block":"red_nether_brick_stairs","state":{"half":"bottom","shape":"inner_left","facing":"west"}}
+  "x": {"block":"red_nether_brick_stairs","state":{"half":"bottom","shape":"inner_right","facing":"west"}}
+  "y": {"block":"red_nether_brick_stairs","state":{"half":"bottom","shape":"outer_left","facing":"west"}}
+  "z": {"block":"red_nether_brick_stairs","state":{"half":"bottom","shape":"inner_right","facing":"south"}}
+  "0": {"block":"red_nether_brick_stairs","state":{"half":"bottom","shape":"inner_left","facing":"north"}}
+  "1": {"block":"red_nether_brick_stairs","state":{"half":"bottom","shape":"outer_right","facing":"west"}}
+  "2": {"block":"nether_brick_stairs","state":{"half":"bottom","shape":"inner_right","facing":"north"}}
+  "3": {"block":"nether_brick_stairs","state":{"half":"bottom","shape":"inner_left","facing":"south"}}
+  "4": {"block":"nether_brick_stairs","state":{"half":"bottom","shape":"inner_left","facing":"west"}}
+  "5": {"block":"nether_brick_stairs","state":{"half":"bottom","shape":"inner_right","facing":"west"}}
+  "6": {"block":"nether_brick_stairs","state":{"half":"bottom","shape":"inner_right","facing":"east"}}
+  "7": {"block":"nether_brick_stairs","state":{"half":"bottom","shape":"inner_left","facing":"east"}}
+  "8": {"block":"nether_brick_stairs","state":{"half":"bottom","shape":"inner_left","facing":"north"}}
+  "9": {"block":"nether_brick_stairs","state":{"half":"bottom","shape":"inner_right","facing":"south"}}
+  "#": {"block":"nether_brick_wall"}
+  "%": {"block":"nether_brick_stairs","state":{"half":"top","shape":"outer_left","facing":"south"}}
+  "&": {"block":"nether_brick_stairs","state":{"half":"top","shape":"outer_right","facing":"north"}}
+  "*": {"block":"nether_brick_stairs","state":{"half":"top","shape":"outer_right","facing":"east"}}
+  "+": {"block":"nether_brick_stairs","state":{"half":"top","shape":"outer_left","facing":"east"}}
+  "=": {"block":"nether_brick_stairs","state":{"half":"top","shape":"outer_right","facing":"west"}}
+  "?": {"block":"nether_brick_stairs","state":{"half":"top","shape":"outer_left","facing":"north"}}
+  "@": {"block":"nether_brick_stairs","state":{"half":"bottom","shape":"straight","facing":"north"}}
+  "~": {"block":"nether_brick_stairs","state":{"half":"bottom","shape":"straight","facing":"south"}}
+  "$": {"block":"nether_brick_stairs","state":{"half":"bottom","shape":"straight","facing":"west"}}
+  "!": {"block":"nether_brick_slab","state":{"type":"bottom"}}
+  "/": {"block":"nether_brick_stairs","state":{"half":"bottom","shape":"straight","facing":"east"}}
+  ";": {"block":"crimson_stairs","state":{"half":"top","shape":"straight","facing":"west"}}
+  ":": {"block":"crimson_stairs","state":{"half":"top","shape":"straight","facing":"east"}}
+  "(": {"block":"crimson_button","state":{"face":"wall","facing":"north"}}
+  ")": {"block":"crimson_stairs","state":{"half":"bottom","shape":"straight","facing":"west"}}
+  "[": {"block":"crimson_stairs","state":{"half":"bottom","shape":"straight","facing":"east"}}
+  ".": air
+layers:
+  # y=0
+  - ["",
+     "OOOOOOO",
+     "OOOOOOO",
+     "OOOOOOO",
+     "OOOOOOO",
+     "OOOOOOO",
+     " OOOOO",
+     " OOOOO",
+     " OOOOO",
+     " OOOOO",
+     " OOOOO",
+     " OOOOO",
+     " OOOOO",
+     "OOOOOOO",
+     "OOOOOOO",
+     "OOOOOOO",
+     "OOOOOOO",
+     "OOOOOOO",
+     ""]
+  # y=1
+  - ["",
+     "NNNNNNN",
+     "NNNNNNN",
+     "NNNNNNN",
+     "NNNNNNN",
+     "NNNNNNNA",
+     "NNNNNNNN",
+     "RNNNNNRR",
+     "NNNNNNNN",
+     "NNNNNNNN",
+     "NNNNNNNN",
+     "RNNNNNRR",
+     "NNNNNNNN",
+     "NNNNNNNA",
+     "NNNNNNN",
+     "NNNNNNN",
+     "NNNNNNN",
+     "NNNNNNN",
+     ""]
+  # y=2
+  - ["",
+     "NNNNNNN",
+     "NNNNNNN",
+     "NNNNNNN",
+     "NNNNNNN",
+     "NNNNNNNNC",
+     "NNNNNNNNNE",
+     "NNNNNNNNRr",
+     "NNNNNNNNNE",
+     "NNNNNNNNNE",
+     "NNNNNNNNNE",
+     "NNNNNNNNRr",
+     "NNNNNNNNNE",
+     "NNNNNNNND",
+     "NNNNNNN",
+     "NNNNNNN",
+     "NNNNNNN",
+     "NNNNNNN",
+     ""]
+  # y=3
+  - ["",
+     "NNNNNNN",
+     "NNNNNNN",
+     "NNNNNNN",
+     "NNNNNNNE",
+     "NNNNNNNNNA",
+     "NNNNNNNNNNC",
+     "NNNNNNNNNNR",
+     "NNNNNNNNNNN",
+     "NNNNNNNNNNN",
+     "NNNNNNNNNNN",
+     "NNNNNNNNNNR",
+     "NNNNNNNNNND",
+     "NNNNNNNFNA",
+     "NNNNNNN",
+     "NNNNNNN",
+     "NNNNNNN",
+     "NNNNNNN",
+     ""]
+  # y=4
+  - ["",
+     "NNNNNNN",
+     "NNNNNNN",
+     "NNNNNNNNE",
+     "NNNNNNNNN",
+     "NNNNNNNNNNN",
+     "NNNNNNNNNNN",
+     "NNNNNNNNNNN",
+     "NNNNNNNNNNN",
+     "NNNNNNNNNNN",
+     "NNNNNNNNNNN",
+     "NNNNNNNNNNN",
+     "NNNNNNNNNNN",
+     "NNNNNNNDGNN",
+     "NNNNNNN",
+     "NNNNNNN",
+     "NNNNNNN",
+     "NNNNNNN",
+     ""]
+  # y=5
+  - ["",
+     "NNNNNNN",
+     "NNNRRRNCH",
+     "NNRRRRRRRI",
+     "NNRRRRRRRA",
+     "NNNRRRNNNNF",
+     "RNNNNNRRRRR",
+     "RNNNNNRRNNN",
+     "RRRRRRRNNNN",
+     "RRRRRRRNNNN",
+     "RRRRRRRNNNN",
+     "RNNNNNRRNNN",
+     "RNNNNNRRRRR",
+     "NNNNNNNNDDG",
+     "NNNNNNN",
+     "NNNNNNN",
+     "NNNNNNN",
+     "NNNNNNN",
+     ""]
+  # y=6
+  - ["",
+     "NNMSUNN",
+     "JRP...NFE",
+     "KN.......E",
+     "LN.......D",
+     "NNN...N...A",
+     ".NNNNN.....",
+     ".NNNNN.....",
+     "...........",
+     "...........",
+     "...........",
+     ".NNNNN.....",
+     " NNNNN....",
+     "NNNNNNNFEEA",
+     "JNNNNNV",
+     "KNNNNNr",
+     "LNNNNNW",
+     "NNQTGNN",
+     ""]
+  # y=7
+  - ["",
+     "XSdZfSh",
+     "Y.....R..",
+     "Zc........",
+     "aN........",
+     "KNN...R....",
+     ".NNNNN.....",
+     ".NNNNN.....",
+     "...........",
+     "...........",
+     "...........",
+     ".NNNNN.....",
+     ".NNNNN.....",
+     "KNNNNNr....",
+     "YNNNNNi",
+     "ZNNNNNZ",
+     "aNNNNNj",
+     "bTeZgTk",
+     ""]
+  # y=8
+  - ["",
+     "lctZwcy",
+     "m.....R..",
+     "Z.........",
+     "oc........",
+     "pRN...R....",
+     ".NNNNN.....",
+     ".NNNNN.....",
+     "...........",
+     "...........",
+     "...........",
+     ".NNNNN.....",
+     ".NNNNN.....",
+     "pNNNNNP....",
+     "mNNNNNz",
+     "ZNNNNNZ",
+     "oNNNNN0",
+     "qsuZxs1",
+     ""]
+  # y=9
+  - ["",
+     "NN4c6NN",
+     "2.....N..",
+     "p.....D...",
+     "3.....C...",
+     "N.pA..N....",
+     ".NNNNN.....",
+     ".NNNNN.....",
+     "...Z.......",
+     "...Z.......",
+     "...Z.......",
+     ".NNNNN.....",
+     ".NNNNN.....",
+     "NNNNNNN....",
+     "2NNNNN8",
+     "pNNNNNP",
+     "3NNNNN9",
+     "NN5s7NN",
+     ""]
+  # y=10
+  - ["",
+     "NNNNNNN",
+     "N.....N..",
+     "N.....N...",
+     "N.....N...",
+     "N..pA.N....",
+     ".NNNNN.....",
+     ".NNNNN.....",
+     ".D.Z.D.....",
+     ".E.Z.E.....",
+     ".C.Z.C.....",
+     ".NNNNN.....",
+     ".NNNNN.....",
+     "NNNNNNN....",
+     "NNNNNNN",
+     "NNNNNNN",
+     "NNNNNNN",
+     "NNNNNNN",
+     ""]
+  # y=11
+  - ["",
+     "NNCRCNN",
+     "J.....V..",
+     "K.....r...",
+     "L....CC...",
+     "N...pRN....",
+     ".NNNNN.....",
+     ".NNNNN.....",
+     ".FNZNA.....",
+     ".RNZNR.....",
+     ".FNZNA.....",
+     ".NNNNN.....",
+     ".NNNNN.....",
+     "NNNNNNN....",
+     "JNNNNNV",
+     "KNNNNNr",
+     "LNNNNNW",
+     "NNDRDNN",
+     ""]
+  # y=12
+  - ["   #",
+     "XSdRfSh",
+     "Y.....i..",
+     "Z....CZ...",
+     "a....sj...",
+     "K.....r....",
+     ".NNNNN.....",
+     ".FNNNA.....",
+     ".YNZNi.....",
+     "#RNZNR#....",
+     ".aNZNj.....",
+     ".FNNNA.....",
+     ".NNNNN.....",
+     "KNNNNNr....",
+     "YNNNNNi",
+     "ZNNNNNZ",
+     "aNNNNNj",
+     "bTeRgTk",
+     "   #"]
+  # y=13
+  - ["   C",
+     "lcRRRcy",
+     "m...FRz..",
+     "Z....sZ...",
+     "o.....0...",
+     "p.....P....",
+     ".NNNNN.....",
+     ".NNNNN.....",
+     ".RNZNR.....",
+     "FRNZNRA....",
+     ".RNZNR.....",
+     ".NNNNN.....",
+     ".NNNNN.....",
+     "pNNNNNP....",
+     "mNNNNNz",
+     "ZNNNNNZ",
+     "oNNNNN0",
+     "qsRRRs1",
+     "   D"]
+  # y=14
+  - ["  *CH",
+     "NKRRRrN",
+     "2..FP.8..",
+     "p.....P...",
+     "3.....9...",
+     "N.....N....",
+     ".NNNNN.....",
+     ".SNNNS.....",
+     "%RNNNRI....",
+     "FRNNNRA....",
+     "&RNNNR?....",
+     ".TNNNT.....",
+     ".NNNNN.....",
+     "NNNNNNN....",
+     "2NNNNN8",
+     "pNNNNNP",
+     "3NNNNN9",
+     "NKRRRrN",
+     "  +D="]
+  # y=15
+  - [" *CNCH",
+     "RRNNNRR",
+     "K.FP..r..",
+     "R.....R...",
+     "K.....r...",
+     "R.....R....",
+     ".RNNNR.....",
+     "%RRRRRI....",
+     "FNRRRNA....",
+     "NNRRRNN....",
+     "FNRRRNA....",
+     "&RRRRR?....",
+     ".NNNNN.....",
+     "RNNNNNR....",
+     "KNNNNNr",
+     "RNNNNNR",
+     "KNNpNNr",
+     "RRNNNRR",
+     " +DND="]
+  # y=16
+  - [" n n n",
+     "NNNNNNN",
+     "NRP...N..",
+     "NRRE..N...",
+     "NRRRE.N...",
+     "NRRRREN....",
+     ".NsssN.....",
+     "n@...@n....",
+     ".c...c.....",
+     "nN...Nn....",
+     ".s...s.....",
+     "n~...~n....",
+     ".NcccN.....",
+     "NRRRRRN....",
+     "NRRRRRN",
+     "NRRRRRN",
+     "NRRRRRN",
+     "NNNNNNN",
+     " n n n"]
+  # y=17
+  - ["",
+     "n$/n$/n",
+     "@.....@..",
+     "n..A..n...",
+     "~...E.~...",
+     "n....Fn....",
+     ".@...@.....",
+     "...........",
+     "...........",
+     ".!...!.....",
+     "...........",
+     "...........",
+     ".~...~.....",
+     "n.....n....",
+     "@.....@",
+     "n..;..n",
+     "~.NNN.~",
+     "n$/n$/n",
+     ""]
+  # y=18
+  - ["",
+     "!..!..!",
+     ".........",
+     "!.....!...",
+     "..........",
+     "!.....!....",
+     "...........",
+     "...........",
+     "...........",
+     "...........",
+     "...........",
+     "...........",
+     "...........",
+     "!.....!....",
+     "...(...",
+     "!.:B).!",
+     "../N$..",
+     "!..!..!",
+     ""]
+  # y=19
+  - ["",
+     "",
+     "",
+     "",
+     "",
+     "",
+     "",
+     "",
+     "",
+     "",
+     "",
+     "",
+     "",
+     "",
+     "",
+     "   [",
+     "",
+     "",
+     ""]

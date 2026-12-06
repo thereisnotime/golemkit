@@ -1,0 +1,214 @@
+name: mcs_temple_cherry
+description: "mcs temple cherry: long, low cherry grove temple"
+facing: south
+site: near
+meta:
+  tags: [ temple, decoration ]
+  style: asian
+  author: Silicon23
+  source: https://github.com/Silicon23/MoreChineseStructures
+  url: https://raw.githubusercontent.com/Silicon23/MoreChineseStructures/3da53915cd7658b5085f5926ff0205ebd30ee9d9/data/mcs/structure/temple/temple_cherry.nbt
+  license: MIT
+  license_file: licenses/Silicon23-MoreChineseStructures.txt
+  sha256: 6ac1cedab2f149398f27a5047aa3d3bd19ce2e4dcc37e18078dba0dfb489a747
+  created: 2026-12-06
+  size: [ 26, 15, 10 ]
+  blocks: 745
+  materials: { dirt: 355, red_terracotta: 114, deepslate_tile_slab: 107, stone_brick_slab: 41, oak_planks: 35, oak_slab: 22 }
+  feasibility: mostly
+  uncraftable: { red_terracotta: 114 }
+roles:
+  wood_planks: { default: oak_planks, accept: "^(oak|spruce|birch|jungle|acacia|dark_oak|mangrove|cherry|pale_oak)_planks$", wood: true }
+  wood_stairs: { default: spruce_stairs, accept: "^(oak|spruce|birch|jungle|acacia|dark_oak|mangrove|cherry|pale_oak)_stairs$", wood: true }
+  wood_trapdoor: { default: spruce_trapdoor, accept: "^(oak|spruce|birch|jungle|acacia|dark_oak|mangrove|cherry|pale_oak)_trapdoor$", wood: true }
+palette:
+  "D": {"block":"dirt"}
+  "P": {"role":"wood_planks"}
+  "R": {"block":"red_terracotta"}
+  "A": {"block":"stripped_acacia_log","state":{"axis":"y"}}
+  "S": {"block":"spruce_slab","state":{"type":"double"}}
+  "L": {"block":"oak_log","state":{"axis":"y"}}
+  "l": {"block":"oak_log","state":{"axis":"z"}}
+  "s": {"block":"stone_brick_slab","state":{"type":"double"}}
+  "d": {"block":"deepslate_tile_slab","state":{"type":"double"}}
+  "B": {"block":"oak_log","state":{"axis":"x"}}
+  "C": {"block":"spruce_log","state":{"axis":"z"}}
+  "E": {"role":"wood_stairs","state":{"facing":"south","half":"bottom","shape":"straight"}}
+  "F": {"role":"wood_stairs","state":{"facing":"west","half":"top","shape":"straight"}}
+  "G": {"role":"wood_stairs","state":{"facing":"north","half":"bottom","shape":"straight"}}
+  "H": {"role":"wood_stairs","state":{"facing":"west","half":"bottom","shape":"straight"}}
+  "I": {"block":"spruce_slab","state":{"type":"top"}}
+  "b": {"block":"brown_carpet"}
+  "J": {"block":"spruce_slab","state":{"type":"bottom"}}
+  "T": {"role":"wood_trapdoor","state":{"facing":"east","half":"bottom","open":"false"}}
+  "K": {"block":"stone_brick_slab","state":{"type":"top"}}
+  "M": {"block":"deepslate_tile_slab","state":{"type":"top"}}
+  "N": {"role":"wood_stairs","state":{"facing":"south","half":"top","shape":"straight"}}
+  "O": {"role":"wood_stairs","state":{"facing":"north","half":"top","shape":"straight"}}
+  "Q": {"block":"oak_slab","state":{"type":"top"}}
+  "U": {"block":"stone_brick_slab","state":{"type":"bottom"}}
+  "V": {"block":"deepslate_tile_slab","state":{"type":"bottom"}}
+  "W": {"block":"oak_slab","state":{"type":"bottom"}}
+  "c": {"block":"chest","state":{"facing":"east"}}
+  ".": air
+layers:
+  # y=0
+  - ["DDDDDDDDDDDDDDDDDDDDDDDDDD",
+     "DDDDDDDDDDDDDDDDDDDDDDDDDD",
+     "DDPPPPPDDDDDDDDDDDDDDDDDDD",
+     "DDPPPPPDDDDDDDDDDDDDDDDDDD",
+     "DDPPPPPDDDDDDDDDDDDDDDDDDD",
+     "DDPPPPPDDDDDDDDDDDDDDDDDDD",
+     "DDPPPPPDDDDDDDDDDDDDDDDDDD",
+     "DDPPPPPDDDDDDDDDDDDDDDDDDD",
+     "DDPPPPPDDDDDDDDDDDDDDDDDDD",
+     "DDDDDDDDDDDDDDDDDDDDDDDDDD",
+     "DDDDDDDDDDDDDDDDDDDDDDDDDD",
+     "DDDDDDDDDDDDDDDDDDDDDDDDDD",
+     "DDDDDDDDDDDDDDDDDDDDDDDDDD",
+     "DDDDDDDDDDDDDDDDDDDDDDDDDD",
+     "DDDDDDDDDDDDDDDDDDDDDDDDDD"]
+  # y=1
+  - ["...........   .   .",
+     ".RARRARA..................",
+     ".Ac....R..................",
+     ".RE..b.A.T................",
+     ".AFH...J..................",
+     ".ASI.b.J..................",
+     ".RFH...J..................",
+     ".RG..b.A..................",
+     ".Rc....R..................",
+     ".ARRARAA..................",
+     ". .... .. ................",
+     " ..    .  ................",
+     "..         . .............",
+     "....       ...............",
+     ". .  ..L...   ............"]
+  # y=2
+  - [".................... .....",
+     ".ARRARRR..................",
+     ".R.....A..................",
+     ".R.....R..................",
+     ".R........................",
+     ".R........................",
+     ".R........................",
+     ".A.....R..................",
+     ".A.....R..................",
+     ".RAARRAR..................",
+     "..........................",
+     "..........................",
+     ".......l  ................",
+     ".......l .................",
+     ".......L.................."]
+  # y=3
+  - ["..........................",
+     ".RRRRRRR..................",
+     ".R.....R..................",
+     ".R.....R..................",
+     ".R........................",
+     ".R........................",
+     ".R........................",
+     ".R.....R..................",
+     ".R.....R..................",
+     ".RRRRRRR..................",
+     "..........................",
+     "..........................",
+     ".......L..................",
+     "..........................",
+     ".........................."]
+  # y=4
+  - ["..........................",
+     ".RRRRRRR..................",
+     ".R.....R..................",
+     ".R.....R..................",
+     ".R........................",
+     ".R........................",
+     ".R........................",
+     ".R.....R..................",
+     ".R.....R..................",
+     ".RRRRRRR..................",
+     "..........................",
+     "..........................",
+     "...... L..................",
+     "....... ..................",
+     ".........................."]
+  # y=5
+  - ["KNI...INK.................",
+     "MRRRRRRRM.................",
+     "MR.....RM.................",
+     "MRQ...QRM.................",
+     "MR.....RM.................",
+     "MRQ...QRM.................",
+     "MR.....RM.................",
+     "MRQ...QRM.................",
+     "MR.....RM.................",
+     "MRRRRRRRM.................",
+     "KOI...IOK.................",
+     ".......l .................",
+     ".......L .................",
+     "..........................",
+     ".........................."]
+  # y=6
+  - ["UssN.NssU.................",
+     ".VdRRRdV..................",
+     "VdM...MdV.................",
+     ".VMWQWMV..................",
+     "VdM...MdV.................",
+     ".VMWQWMV..................",
+     "VdM...MdV.................",
+     ".VMWQWMV..................",
+     "VdM...MdV.................",
+     ".VdRRRdV..................",
+     "UssO.OssU.................",
+     "...... LB.................",
+     "....... ..................",
+     "..........................",
+     ".........................."]
+  # y=7
+  - ["..UsCsU...................",
+     "...ddd....................",
+     "..VMWMV...................",
+     "...dWd....................",
+     "..VMWdV...................",
+     "...dWd....................",
+     "..VMWMV...................",
+     "...dWd....................",
+     "..VMWMV...................",
+     "...ddd....................",
+     "..UsCsU...................",
+     "....... L ................",
+     "..........................",
+     "..........................",
+     ".........................."]
+  # y=8
+  - ["...UsU....................",
+     "....d.....................",
+     "...VdV....................",
+     "....d.....................",
+     "...VdV....................",
+     "....d.....................",
+     "...VdV....................",
+     "....d.....................",
+     "...VdV....................",
+     "....d...l.................",
+     "...UsU. l ................",
+     "........L.................",
+     "..........................",
+     "..........................",
+     ".........................."]
+  # y=9
+  - ["....s.....................",
+     "....U.....................",
+     "....U.....................",
+     "....U.....................",
+     "....U.....................",
+     "....U... .................",
+     "....U.. l  ...............",
+     "....U.. Bl................",
+     "....U....l ...............",
+     "....U.. LB................",
+     "....s.....................",
+     "..........................",
+     "..........................",
+     "..........................",
+     ".........................."]

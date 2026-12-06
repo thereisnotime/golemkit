@@ -1,0 +1,1464 @@
+name: mcs_castle_base
+description: "mcs castle base: lower body of a Chinese castle: spruce timber, stone and stone brick; mcs_castle_top is its roof storey"
+facing: north
+site: near
+meta:
+  tags: [ castle, keep, tower ]
+  style: asian
+  author: Silicon23
+  source: https://github.com/Silicon23/MoreChineseStructures
+  url: https://raw.githubusercontent.com/Silicon23/MoreChineseStructures/3da53915cd7658b5085f5926ff0205ebd30ee9d9/data/mcs/structure/castle/castle_base.nbt
+  license: MIT
+  license_file: licenses/Silicon23-MoreChineseStructures.txt
+  sha256: 0e93024c07c2368347c374221b3ce2900a2787b12b71ddd07eafab598ba5d8c1
+  created: 2026-12-06
+  size: [ 31, 31, 37 ]
+  blocks: 12891
+  materials: { smooth_sandstone: 2129, spruce_planks: 2108, stone_bricks: 2080, diorite_wall: 1246, stripped_birch_log: 862, stripped_oak_wood: 426 }
+  feasibility: creative
+  uncraftable: { smooth_sandstone: 2129, diorite_wall: 1246, polished_andesite: 396, polished_diorite: 264, smooth_red_sandstone: 227, white_wool: 121, lantern: 81, smooth_quartz: 80, barrel: 70, red_wool: 45, white_concrete: 44, bookshelf: 39, iron_bars: 32, campfire: 25, oak_button: 22, beehive: 20, light_blue_stained_glass_pane: 16, loom: 9, chiseled_stone_bricks: 8, soul_lantern: 8, red_banner: 6, scaffolding: 6, candle: 4, flower_pot: 4, sandstone_wall: 4, bell: 3, chain: 3, decorated_pot: 3, blast_furnace: 2, brown_banner: 2, chipped_anvil: 2, diamond_ore: 2, lectern: 2, oak_pressure_plate: 2, string: 2, tripwire_hook: 2, yellow_glazed_terracotta: 2, anvil: 1, creeper_head: 1, dead_fire_coral: 1, fire_coral: 1, grindstone: 1, honey_block: 1, hopper: 1, horn_coral: 1, lever: 1, light_gray_banner: 1, smithing_table: 1, water_cauldron: 1 }
+  unplaceable: 28
+  floating: 1
+roles:
+  wood_button: { default: oak_button, accept: "^(oak|spruce|birch|jungle|acacia|dark_oak|mangrove|cherry|pale_oak)_button$", wood: true, kind: attachment }
+  wood_pressure_plate: { default: oak_pressure_plate, accept: "^(oak|spruce|birch|jungle|acacia|dark_oak|mangrove|cherry|pale_oak)_pressure_plate$", wood: true }
+palette:
+  "P": {"block":"spruce_planks"}
+  "S": {"block":"spruce_slab","state":{"type":"double"}}
+  "s": {"block":"stripped_spruce_wood","state":{"axis":"y"}}
+  "W": {"block":"white_wool"}
+  "A": {"block":"stripped_spruce_wood","state":{"axis":"z"}}
+  "R": {"block":"red_wool"}
+  "B": {"block":"stripped_spruce_wood","state":{"axis":"x"}}
+  "a": {"block":"polished_andesite"}
+  "C": {"block":"stone_bricks"}
+  "D": {"block":"diorite"}
+  "r": {"block":"smooth_red_sandstone"}
+  "G": {"block":"polished_granite_slab","state":{"type":"double"}}
+  "E": {"block":"chiseled_stone_bricks"}
+  "F": {"block":"stripped_spruce_log","state":{"axis":"z"}}
+  "b": {"block":"stripped_birch_log","state":{"axis":"y"}}
+  "H": {"block":"bookshelf"}
+  "d": {"block":"polished_diorite"}
+  "I": {"block":"stripped_spruce_log","state":{"axis":"y"}}
+  "J": {"block":"smithing_table"}
+  "K": {"block":"smooth_sandstone"}
+  "p": {"block":"dark_oak_planks"}
+  "L": {"block":"stone_slab","state":{"type":"double"}}
+  "M": {"block":"diamond_ore"}
+  "Y": {"block":"yellow_glazed_terracotta","state":{"facing":"east"}}
+  "N": {"block":"stripped_birch_wood","state":{"axis":"z"}}
+  "O": {"block":"stripped_oak_wood","state":{"axis":"y"}}
+  "o": {"block":"stripped_oak_wood","state":{"axis":"z"}}
+  "Q": {"block":"stripped_oak_wood","state":{"axis":"x"}}
+  "l": {"block":"loom","state":{"facing":"south"}}
+  "T": {"block":"loom","state":{"facing":"west"}}
+  "q": {"block":"smooth_quartz"}
+  "w": {"block":"white_concrete"}
+  "U": {"block":"dark_oak_slab","state":{"type":"double"}}
+  "V": {"block":"stone_brick_slab","state":{"type":"double"}}
+  "X": {"block":"diorite_wall"}
+  "Z": {"block":"stone_brick_wall"}
+  "t": {"block":"spruce_trapdoor","state":{"half":"bottom","facing":"east","open":"true"}}
+  "c": {"block":"spruce_door","state":{"hinge":"right","half":"lower","facing":"east","open":"false"}}
+  "e": {"block":"spruce_door","state":{"hinge":"left","half":"lower","facing":"east","open":"false"}}
+  "f": {"block":"spruce_trapdoor","state":{"half":"bottom","facing":"south","open":"true"}}
+  "g": {"block":"spruce_trapdoor","state":{"half":"bottom","facing":"north","open":"true"}}
+  "h": {"block":"spruce_door","state":{"hinge":"right","half":"lower","facing":"north","open":"false"}}
+  "i": {"block":"spruce_slab","state":{"type":"bottom"}}
+  "j": {"block":"spruce_stairs","state":{"half":"top","shape":"outer_right","facing":"east"}}
+  "k": {"block":"spruce_stairs","state":{"half":"top","shape":"straight","facing":"east"}}
+  "m": {"block":"spruce_stairs","state":{"half":"top","shape":"outer_right","facing":"north"}}
+  "n": {"block":"spruce_door","state":{"hinge":"right","half":"lower","facing":"south","open":"false"}}
+  "u": {"block":"spruce_stairs","state":{"half":"top","shape":"straight","facing":"south"}}
+  "x": {"block":"spruce_stairs","state":{"half":"top","shape":"straight","facing":"north"}}
+  "y": {"block":"spruce_door","state":{"hinge":"left","half":"lower","facing":"north","open":"false"}}
+  "z": {"block":"spruce_door","state":{"hinge":"left","half":"lower","facing":"south","open":"false"}}
+  "0": {"block":"birch_stairs","state":{"half":"bottom","shape":"inner_right","facing":"west"}}
+  "1": {"block":"birch_stairs","state":{"half":"bottom","shape":"straight","facing":"west"}}
+  "2": {"block":"birch_stairs","state":{"half":"bottom","shape":"inner_right","facing":"south"}}
+  "3": {"block":"birch_stairs","state":{"half":"bottom","shape":"straight","facing":"north"}}
+  "4": {"block":"birch_slab","state":{"type":"bottom"}}
+  "5": {"block":"birch_stairs","state":{"half":"bottom","shape":"straight","facing":"south"}}
+  "6": {"block":"spruce_stairs","state":{"half":"top","shape":"outer_left","facing":"west"}}
+  "7": {"block":"spruce_stairs","state":{"half":"top","shape":"straight","facing":"west"}}
+  "8": {"block":"spruce_stairs","state":{"half":"top","shape":"outer_right","facing":"west"}}
+  "9": {"block":"spruce_stairs","state":{"half":"top","shape":"outer_left","facing":"south"}}
+  "#": {"block":"polished_granite_slab","state":{"type":"top"}}
+  "%": {"block":"spruce_stairs","state":{"half":"top","shape":"outer_right","facing":"south"}}
+  "&": {"role":"wood_button","state":{"face":"wall","facing":"west"}}
+  "*": {"block":"spruce_trapdoor","state":{"half":"bottom","facing":"west","open":"true"}}
+  "+": {"block":"spruce_stairs","state":{"half":"bottom","shape":"straight","facing":"south"}}
+  "=": {"block":"spruce_door","state":{"hinge":"right","half":"upper","facing":"east","open":"false"}}
+  "?": {"block":"spruce_trapdoor","state":{"half":"top","facing":"east","open":"true"}}
+  "@": {"block":"spruce_door","state":{"hinge":"left","half":"upper","facing":"east","open":"false"}}
+  "~": {"block":"spruce_trapdoor","state":{"half":"top","facing":"south","open":"true"}}
+  "$": {"block":"spruce_trapdoor","state":{"half":"top","facing":"north","open":"true"}}
+  "!": {"block":"spruce_door","state":{"hinge":"right","half":"upper","facing":"north","open":"false"}}
+  "/": {"block":"spruce_door","state":{"hinge":"right","half":"upper","facing":"south","open":"false"}}
+  ";": {"block":"candle"}
+  ":": {"block":"spruce_door","state":{"hinge":"left","half":"upper","facing":"north","open":"false"}}
+  "(": {"block":"spruce_door","state":{"hinge":"left","half":"upper","facing":"south","open":"false"}}
+  ")": {"block":"fire_coral"}
+  "[": {"block":"lantern","state":{"hanging":"false"}}
+  "]": {"block":"tripwire_hook","state":{"facing":"north"}}
+  "{": {"block":"stone_brick_stairs","state":{"half":"bottom","shape":"straight","facing":"south"}}
+  "}": {"block":"stone_brick_stairs","state":{"half":"bottom","shape":"straight","facing":"north"}}
+  "|": {"block":"spruce_trapdoor","state":{"half":"top","facing":"west","open":"true"}}
+  "-": {"block":"oak_fence"}
+  "_": {"block":"spruce_fence_gate","state":{"facing":"south","open":"true"}}
+  ",": {"block":"chain","state":{"axis":"y"}}
+  "À": {"block":"lantern","state":{"hanging":"true"}}
+  "Á": {"block":"stone_brick_stairs","state":{"half":"top","shape":"straight","facing":"north"}}
+  "Â": {"block":"stone_brick_stairs","state":{"half":"top","shape":"straight","facing":"south"}}
+  "Ã": {"block":"diorite_stairs","state":{"half":"top","shape":"straight","facing":"north"}}
+  "Ä": {"block":"diorite_stairs","state":{"half":"top","shape":"straight","facing":"south"}}
+  "Å": {"block":"stone_brick_stairs","state":{"half":"top","shape":"straight","facing":"west"}}
+  "Æ": {"block":"spruce_trapdoor","state":{"half":"bottom","facing":"north","open":"false"}}
+  "Ç": {"block":"stone_brick_stairs","state":{"half":"top","shape":"straight","facing":"east"}}
+  "È": {"block":"spruce_stairs","state":{"half":"bottom","shape":"straight","facing":"east"}}
+  "É": {"block":"spruce_stairs","state":{"half":"bottom","shape":"straight","facing":"west"}}
+  "Ê": {"block":"spruce_stairs","state":{"half":"bottom","shape":"straight","facing":"north"}}
+  "Ë": {"block":"spruce_trapdoor","state":{"half":"top","facing":"north","open":"false"}}
+  "Ì": {"block":"spruce_trapdoor","state":{"half":"top","facing":"west","open":"false"}}
+  "Í": {"block":"stone_brick_stairs","state":{"half":"bottom","shape":"straight","facing":"east"}}
+  "Î": {"block":"diorite_stairs","state":{"half":"bottom","shape":"straight","facing":"east"}}
+  "Ï": {"block":"diorite_stairs","state":{"half":"bottom","shape":"straight","facing":"south"}}
+  "Ð": {"block":"diorite_stairs","state":{"half":"bottom","shape":"straight","facing":"north"}}
+  "Ñ": {"block":"sandstone_wall"}
+  "Ò": {"block":"spruce_fence_gate","state":{"facing":"east","open":"true"}}
+  "Ó": {"block":"spruce_fence_gate","state":{"facing":"north","open":"true"}}
+  "Ô": {"block":"spruce_fence_gate","state":{"facing":"west","open":"true"}}
+  "Õ": {"block":"spruce_trapdoor","state":{"half":"bottom","facing":"west","open":"false"}}
+  "Ö": {"block":"stone_brick_stairs","state":{"half":"bottom","shape":"straight","facing":"west"}}
+  "Ø": {"block":"diorite_stairs","state":{"half":"bottom","shape":"straight","facing":"west"}}
+  "Ù": {"block":"birch_door","state":{"hinge":"left","half":"lower","facing":"north","open":"true"}}
+  "Ú": {"block":"spruce_slab","state":{"type":"top"}}
+  "Û": {"block":"ladder","state":{"facing":"west"}}
+  "Ü": {"block":"scaffolding"}
+  "Ý": {"block":"spruce_fence"}
+  "Þ": {"block":"honey_block"}
+  "ß": {"block":"spruce_door","state":{"hinge":"right","half":"lower","facing":"west","open":"false"}}
+  "à": {"block":"spruce_trapdoor","state":{"half":"top","facing":"south","open":"false"}}
+  "á": {"block":"iron_bars"}
+  "â": {"block":"spruce_fence_gate","state":{"facing":"west","open":"false"}}
+  "ã": {"block":"birch_door","state":{"hinge":"left","half":"upper","facing":"north","open":"true"}}
+  "ä": {"role":"wood_button","state":{"face":"wall","facing":"east"}}
+  "å": {"block":"tripwire_hook","state":{"facing":"east"}}
+  "æ": {"block":"spruce_fence_gate","state":{"facing":"south","open":"false"}}
+  "ç": {"block":"spruce_fence_gate","state":{"facing":"north","open":"false"}}
+  "è": {"block":"lever","state":{"face":"floor","facing":"south"}}
+  "é": {"block":"spruce_door","state":{"hinge":"right","half":"upper","facing":"west","open":"false"}}
+  "ê": {"block":"grindstone","state":{"face":"floor","facing":"south"}}
+  "ë": {"block":"flower_pot"}
+  "ì": {"block":"anvil","state":{"facing":"west"}}
+  "í": {"block":"chipped_anvil","state":{"facing":"west"}}
+  "î": {"block":"birch_slab","state":{"type":"top"}}
+  "ï": {"block":"light_blue_stained_glass_pane"}
+  "ð": {"block":"polished_diorite_stairs","state":{"half":"bottom","shape":"straight","facing":"east"}}
+  "ñ": {"block":"smooth_quartz_stairs","state":{"half":"bottom","shape":"straight","facing":"east"}}
+  "ò": {"block":"polished_diorite_stairs","state":{"half":"bottom","shape":"straight","facing":"south"}}
+  "ó": {"block":"polished_diorite_stairs","state":{"half":"bottom","shape":"straight","facing":"north"}}
+  "ô": {"block":"smooth_quartz_stairs","state":{"half":"bottom","shape":"straight","facing":"south"}}
+  "õ": {"block":"smooth_quartz_stairs","state":{"half":"bottom","shape":"straight","facing":"north"}}
+  "ö": {"block":"polished_diorite_stairs","state":{"half":"bottom","shape":"straight","facing":"west"}}
+  "ø": {"block":"smooth_quartz_stairs","state":{"half":"bottom","shape":"straight","facing":"west"}}
+  "ù": {"block":"dark_oak_stairs","state":{"half":"bottom","shape":"straight","facing":"north"}}
+  "ú": {"block":"dark_oak_stairs","state":{"half":"bottom","shape":"inner_left","facing":"north"}}
+  "û": {"block":"dark_oak_stairs","state":{"half":"bottom","shape":"straight","facing":"west"}}
+  "ü": {"block":"dark_oak_trapdoor","state":{"half":"bottom","facing":"west","open":"true"}}
+  "ý": {"block":"ladder","state":{"facing":"east"}}
+  "þ": {"block":"dark_oak_trapdoor","state":{"half":"bottom","facing":"north","open":"true"}}
+  "ÿ": {"block":"birch_door","state":{"hinge":"right","half":"lower","facing":"east","open":"false"}}
+  "Ā": {"block":"water_cauldron"}
+  "ā": {"block":"spruce_fence_gate","state":{"facing":"east","open":"false"}}
+  "Ă": {"block":"dark_oak_door","state":{"hinge":"left","half":"lower","facing":"south","open":"false"}}
+  "ă": {"block":"dark_oak_door","state":{"hinge":"right","half":"lower","facing":"south","open":"false"}}
+  "Ą": {"block":"dark_oak_door","state":{"hinge":"right","half":"lower","facing":"east","open":"false"}}
+  "ą": {"block":"birch_door","state":{"hinge":"right","half":"upper","facing":"east","open":"false"}}
+  "Ć": {"role":"wood_button","state":{"face":"wall","facing":"north"}}
+  "ć": {"block":"spruce_trapdoor","state":{"half":"bottom","facing":"east","open":"false"}}
+  "Ĉ": {"block":"dark_oak_door","state":{"hinge":"left","half":"upper","facing":"south","open":"false"}}
+  "ĉ": {"block":"dark_oak_door","state":{"hinge":"right","half":"upper","facing":"south","open":"false"}}
+  "Ċ": {"block":"dark_oak_door","state":{"hinge":"right","half":"upper","facing":"east","open":"false"}}
+  "ċ": {"role":"wood_pressure_plate"}
+  "Č": {"block":"spruce_trapdoor","state":{"half":"bottom","facing":"south","open":"false"}}
+  "č": {"role":"wood_button","state":{"face":"wall","facing":"south"}}
+  "Ď": {"block":"birch_door","state":{"hinge":"right","half":"lower","facing":"east","open":"true"}}
+  "ď": {"block":"oak_stairs","state":{"half":"top","shape":"straight","facing":"west"}}
+  "Đ": {"block":"oak_fence_gate","state":{"facing":"south","open":"true"}}
+  "đ": {"block":"light_gray_carpet"}
+  "Ē": {"block":"horn_coral"}
+  "ē": {"block":"cobblestone_slab","state":{"type":"top"}}
+  "Ĕ": {"block":"dead_fire_coral"}
+  "ĕ": {"block":"birch_door","state":{"hinge":"right","half":"upper","facing":"east","open":"true"}}
+  "Ė": {"block":"cobblestone_wall"}
+  "ė": {"block":"polished_diorite_stairs","state":{"half":"top","shape":"straight","facing":"east"}}
+  "Ę": {"block":"quartz_stairs","state":{"half":"top","shape":"straight","facing":"east"}}
+  "ę": {"block":"polished_diorite_stairs","state":{"half":"top","shape":"straight","facing":"south"}}
+  "Ě": {"block":"polished_diorite_stairs","state":{"half":"top","shape":"straight","facing":"north"}}
+  "ě": {"block":"quartz_stairs","state":{"half":"top","shape":"straight","facing":"south"}}
+  "Ĝ": {"block":"quartz_stairs","state":{"half":"top","shape":"straight","facing":"north"}}
+  "ĝ": {"block":"polished_diorite_stairs","state":{"half":"top","shape":"straight","facing":"west"}}
+  "Ğ": {"block":"quartz_stairs","state":{"half":"top","shape":"straight","facing":"west"}}
+  "ğ": {"block":"stone_brick_stairs","state":{"half":"top","shape":"inner_right","facing":"north"}}
+  "Ġ": {"block":"stone_brick_stairs","state":{"half":"top","shape":"inner_left","facing":"south"}}
+  "ġ": {"block":"stone_brick_stairs","state":{"half":"top","shape":"inner_left","facing":"west"}}
+  "Ģ": {"block":"stone_brick_stairs","state":{"half":"top","shape":"inner_right","facing":"west"}}
+  "ģ": {"block":"stone_brick_stairs","state":{"half":"top","shape":"inner_right","facing":"east"}}
+  "Ĥ": {"block":"stone_brick_stairs","state":{"half":"top","shape":"inner_left","facing":"east"}}
+  "ĥ": {"block":"stone_brick_stairs","state":{"half":"top","shape":"inner_left","facing":"north"}}
+  "Ħ": {"block":"stone_brick_stairs","state":{"half":"top","shape":"inner_right","facing":"south"}}
+  "ħ": {"block":"dark_oak_slab","state":{"type":"top"}}
+  "Ĩ": {"block":"dark_oak_trapdoor","state":{"half":"bottom","facing":"south","open":"true"}}
+  "ĩ": {"block":"dark_oak_trapdoor","state":{"half":"bottom","facing":"east","open":"true"}}
+  "Ī": {"block":"dark_oak_stairs","state":{"half":"top","shape":"outer_left","facing":"south"}}
+  "ī": {"block":"dark_oak_stairs","state":{"half":"top","shape":"straight","facing":"east"}}
+  "Ĭ": {"block":"dark_oak_stairs","state":{"half":"top","shape":"outer_left","facing":"east"}}
+  "ĭ": {"block":"dark_oak_stairs","state":{"half":"top","shape":"straight","facing":"south"}}
+  "Į": {"block":"dark_oak_stairs","state":{"half":"top","shape":"straight","facing":"north"}}
+  "į": {"block":"dark_oak_stairs","state":{"half":"top","shape":"outer_right","facing":"south"}}
+  "İ": {"block":"dark_oak_stairs","state":{"half":"top","shape":"straight","facing":"west"}}
+  "ı": {"block":"dark_oak_stairs","state":{"half":"top","shape":"outer_left","facing":"north"}}
+  "Ĳ": {"block":"stone_brick_slab","state":{"type":"top"}}
+  "ĳ": {"block":"dark_oak_stairs","state":{"half":"bottom","shape":"straight","facing":"south"}}
+  "Ĵ": {"block":"brown_carpet"}
+  "ĵ": {"block":"big_dripleaf_stem","state":{"facing":"west"}}
+  "Ķ": {"block":"smooth_quartz_stairs","state":{"half":"top","shape":"straight","facing":"north"}}
+  "ķ": {"block":"iron_trapdoor","state":{"half":"top","facing":"west","open":"false"}}
+  "ĸ": {"block":"smooth_quartz_stairs","state":{"half":"top","shape":"straight","facing":"south"}}
+  "Ĺ": {"block":"dark_oak_slab","state":{"type":"bottom"}}
+  "ĺ": {"block":"smooth_quartz_stairs","state":{"half":"top","shape":"straight","facing":"west"}}
+  "Ļ": {"block":"smooth_quartz_stairs","state":{"half":"top","shape":"straight","facing":"east"}}
+  "ļ": {"block":"diorite_slab","state":{"type":"top"}}
+  "Ľ": {"block":"diorite_stairs","state":{"half":"top","shape":"straight","facing":"east"}}
+  "ľ": {"block":"diorite_stairs","state":{"half":"top","shape":"straight","facing":"west"}}
+  "Ŀ": {"block":"tripwire"}
+  "ŀ": {"block":"soul_lantern","state":{"hanging":"false"}}
+  "Ł": {"block":"soul_lantern","state":{"hanging":"true"}}
+  "ł": {"block":"barrel","state":{"facing":"west","open":"false"}}
+  "Ń": {"block":"beehive","state":{"facing":"west"}}
+  "ń": {"block":"barrel","state":{"facing":"east","open":"false"}}
+  "Ņ": {"block":"red_wall_banner","state":{"facing":"south"}}
+  "ņ": {"block":"red_wall_banner","state":{"facing":"north"}}
+  "Ň": {"block":"decorated_pot","state":{"facing":"south"}}
+  "ň": {"block":"bell","state":{"attachment":"single_wall","facing":"east"}}
+  "ŉ": {"block":"barrel","state":{"facing":"down","open":"false"}}
+  "Ŋ": {"block":"light_gray_bed","state":{"part":"foot","facing":"east"}}
+  "ŋ": {"block":"light_gray_bed","state":{"part":"head","facing":"east"}}
+  "Ō": {"block":"chest","state":{"facing":"west"}}
+  "ō": {"block":"beehive","state":{"facing":"south"}}
+  "Ŏ": {"block":"beehive","state":{"facing":"east"}}
+  "ŏ": {"block":"barrel","state":{"facing":"south","open":"false"}}
+  "Ő": {"block":"barrel","state":{"facing":"up","open":"false"}}
+  "ő": {"block":"campfire","state":{"facing":"north"}}
+  "Œ": {"block":"chest","state":{"facing":"north"}}
+  "œ": {"block":"lectern","state":{"facing":"south"}}
+  "Ŕ": {"block":"chest","state":{"facing":"south"}}
+  "ŕ": {"block":"barrel","state":{"facing":"north","open":"false"}}
+  "Ŗ": {"block":"campfire","state":{"facing":"south"}}
+  "ŗ": {"block":"brown_bed","state":{"part":"foot","facing":"south"}}
+  "Ř": {"block":"brown_bed","state":{"part":"head","facing":"south"}}
+  "ř": {"block":"hopper","state":{"facing":"west"}}
+  "Ś": {"block":"decorated_pot","state":{"facing":"east"}}
+  "ś": {"block":"creeper_head","state":{"rotation":"12"}}
+  "Ŝ": {"block":"bell","state":{"attachment":"floor","facing":"east"}}
+  "ŝ": {"block":"beehive","state":{"facing":"north"}}
+  "Ş": {"block":"furnace","state":{"facing":"north"}}
+  "ş": {"block":"blast_furnace","state":{"facing":"north"}}
+  "Š": {"block":"chest","state":{"facing":"east"}}
+  "š": {"block":"campfire","state":{"facing":"west"}}
+  "Ţ": {"block":"light_blue_bed","state":{"part":"head","facing":"west"}}
+  "ţ": {"block":"light_blue_bed","state":{"part":"foot","facing":"west"}}
+  "Ť": {"block":"light_blue_bed","state":{"part":"foot","facing":"south"}}
+  "ť": {"block":"light_blue_bed","state":{"part":"head","facing":"south"}}
+  "Ŧ": {"block":"light_gray_wall_banner","state":{"facing":"north"}}
+  "ŧ": {"block":"brown_wall_banner","state":{"facing":"north"}}
+  "Ũ": {"block":"campfire","state":{"facing":"east"}}
+  "ũ": {"block":"dirt"}
+  ".": air
+layers:
+  # y=0
+  - ["...............................",
+     "...............................",
+     ".................... ..........",
+     "...............................",
+     "...............................",
+     ".....PPPPPPPPPPPPPPPPPPPPP.....",
+     ".....PPPPPPPPPPPPPPPPPPPPP.....",
+     ".....PPPPAPBPBPsPBPsPsPPPP.....",
+     ".....PPPsPPPPSPPBPsPsPsPPP.....",
+     ".....PPAPsPsPAPsPsPsPsPsPP.....",
+     ".....PPPsPsPPPsPsPsPsPsPPP.....",
+     ".....PPAPAPsPAPsPsPsPsPBPP.....",
+     ".....PsPAPPPPPPPsPsPsPBPsP.....",
+     ".....PWWWWWWWWWWWWWWWWWWPP.....",
+     ".....SWRRRRRRRRRRRRRRRPPPP.....",
+     ".....SWRRRRRRRRRRRRRRRPPPP.....",
+     ".....SWRRRRRRRRRRRRRRRPPPP.....",
+     ".....PWWWWWWPPWWPPPWWWPPPP.....",
+     ".....PsPsPsPPPsPPPPPsPPPPP.....",
+     ".....PPsPsPsPsPAPBPAPsPPPP.....",
+     ".....PPPsPBPsPsPPPsPsPPPPP.....",
+     ".....PPsPsPsPsPsPsPsPAPPPP.....",
+     ".....PPPAPsPPPsPsPsPsPPPPP.....",
+     ".....PPPPsPsPPPsPsPsPsPPPP.....",
+     ".....PPPPPPPPPPPPPPPPPPPPP.....",
+     ".....PPPPPPPPPPPPPPPPPPPPP.....",
+     "...............................",
+     "...............................",
+     "...............................",
+     "...............................",
+     "..............................."]
+  # y=1
+  - ["...............................",
+     "...............................",
+     "...............................",
+     "...............................",
+     "....aZC...CZDXXXXXDZC...CZa....",
+     "....XCCfffCCCCCCCCCCCfffCCZ....",
+     "....CCrrrrrrrrrrrrrrrrrrrCC....",
+     ".....trP..h.y.y.PEEEEEEPr*.....",
+     ".....cr...i.i.i.........r*.....",
+     ".....tr...juuu6.........r*.....",
+     "....CCr. .kGGG7..... ...rCC....",
+     "....XCr...mxxx8.........rDZ....",
+     "....DCP...i.i.i...........D....",
+     "....XD....n.z.n........*+tD....",
+     ".....t................Erx.D....",
+     ".....c...............&Ńrń.D....",
+     ".....t...............&Ńrń.D....",
+     "....XD......03..333...ŃrDDD....",
+     "....DCP.....14..444...ErrCD....",
+     "....XCr.......9uuu%...PPrCZ....",
+     "....CCr. .....k#GG7. .FFrCC....",
+     ".....tr.......mxxx8...FFr*.....",
+     ".....er.....14....ggg.FFr*.....",
+     ".....trPłłP.25..Pk   7PPr*.....",
+     "....CCrrrrrrrrrrrrrrrrrrrCC....",
+     "....XCCgggCCCCCCCCCCCgggCCZ....",
+     "....aZC...CZDXXXXXDZC...CZa....",
+     "...............................",
+     "...............................",
+     "...............................",
+     "..............................."]
+  # y=2
+  - ["...............................",
+     "...............................",
+     "...............................",
+     "...............................",
+     "....aZC...CZDXXXXXDZC...CZa....",
+     "....XCCf~fCCCCCCCCCCCf~fCCZ....",
+     "....CCbbbbbbbbbbbbbbbbbbbCC....",
+     ".....tbP..!.:.:.P[*yht[Pb*.....",
+     ".....=b...Ņ.Ņ.Ņ.........b|.....",
+     ".....tb.................b*.....",
+     "....CCb....;.;..........bCC....",
+     "....XCb.................bDZ....",
+     "....DCP...ņ.ņ.ņ...........D....",
+     "....XD..../.(./...........D....",
+     ".....t................{b+tD....",
+     ".....=................ bx.D....",
+     ".....?.................bń.D....",
+     "....XD.................bDDD....",
+     "....DCP...............}bbCD....",
+     "....XCb...............PPbCZ....",
+     "....CCb........).[....fHbCC....",
+     ".....tb...............;Hb*.....",
+     ".....@b...............gHb|.....",
+     ".....tbPnzP.....PŇ.].[PPb*.....",
+     "....CCbbbbbbbbbbbbbbbbbbbCC....",
+     "....XCCg$gCCCCCCCCCCCgggCCZ....",
+     "....aZC...CZDXXXXXDZC...CZa....",
+     "...............................",
+     "...............................",
+     "...............................",
+     "..............................."]
+  # y=3
+  - ["...............................",
+     "...............................",
+     "...............................",
+     "...............................",
+     "....aZC...CZDXXXXXDZC...CZa....",
+     "....XCCfffCCCCCCCCCCCfffCCZ....",
+     "....CCbbbbbbbbbbbbbbbbbbbCC....",
+     ".....tbP-......-P.*:!t.Pb*.....",
+     ".....tb.................b*.....",
+     ".....tb.................b*.....",
+     "....CCb.................bCC....",
+     "....XCb.................bDZ....",
+     "....DCP-..................D....",
+     "....XD....................D....",
+     ".....t................gb..D....",
+     ".....t................,b+tD....",
+     ".....t.................bSÀD....",
+     "....XD................ÀbDDD....",
+     "....DCP-..............fbbCD....",
+     "....XCb...............PPbCZ....",
+     "....CCb...............~HbCC....",
+     ".....tb................Hb*.....",
+     ".....tb...............gHb*.....",
+     ".....tbP/(P.....P.___.PPb*.....",
+     "....CCbbbbbbbbbbbbbbbbbbbCC....",
+     "....XCCgggCCCCCCCCCCCgggCCZ....",
+     "....aZC...CZDXXXXXDZC...CZa....",
+     "...............................",
+     "...............................",
+     "...............................",
+     "..............................."]
+  # y=4
+  - ["...............................",
+     "...............................",
+     "...............................",
+     "...............................",
+     "....aZCÅ.ÇCZDDXXXDDZCÅ.ÇCZa....",
+     "....XCC~~~CCCCCCCCCCC~~~CCZ....",
+     "....CCbbbbbbbbbbbbbbbbbbbCC....",
+     "....Á?bP[......[P.*ÈÉt.Pb|Á....",
+     ".....?b.................b|.....",
+     "....Â?b.................b|Â....",
+     "....CCb.................bCC....",
+     "....XCb.................bDZ....",
+     "....DCP[..................D....",
+     "....DD....................D....",
+     "....Ã?................gb.uD....",
+     ".....?................,b*ÊD....",
+     "....Ä?.................b.iD....",
+     "....DD................,bDDD....",
+     "....DCP[..............fbbCD....",
+     "....XCb...............PPbCZ....",
+     "....CCb...............fHbCC....",
+     "....Á?b................Hb|Á....",
+     ".....?b...............gHb|.....",
+     "....Â?bPÆÆP.....P.łłł.PPb|Â....",
+     "....CCbbbbbbbbbbbbbbbbbbbCC....",
+     "....XCC$$$CCCCCCCCCCC$$$CCZ....",
+     "....aZCÅ.ÇCZDDXXXDDZCÅ.ÇCZa....",
+     "...............................",
+     "...............................",
+     "...............................",
+     "..............................."]
+  # y=5
+  - ["...............................",
+     "...............................",
+     "...............................",
+     "...............................",
+     "....aZCCCCCZDDDDDDDZCCCCCZa....",
+     "....XCCCCCCCCCCCCCCCCCCCCCZ....",
+     "....CCbbbbbbbbbbbbbbbbbbbCC....",
+     "....CCbP7......kP7.SS.kPbCC....",
+     "....CCb.................bCC....",
+     "....CCb.................bCC....",
+     "....CCb.................bCC....",
+     "....XCb.................bDZ....",
+     "....DCP...................D....",
+     "....DD...................uD....",
+     "....DD........À.À.....gb*ÊD....",
+     "....DD................xb..D....",
+     "....DD........À.À.....ňb..D....",
+     "....DD................ubDDD....",
+     "....DCP...............fbbCD....",
+     "....XCb...............PPbCZ....",
+     "....CCb...............xHbCC....",
+     "....CCb...............ÌHbCC....",
+     "....CCb...............uHbCC....",
+     "....CCbP7kP7ËÀËkP7ËËËkPPbCC....",
+     "....CCbbbbbbbbbbbbbbbbbbbCC....",
+     "....XCCCCCCCCCCCCCCCCCCCCCZ....",
+     "....aZCCCCCZDDDDDDDZCCCCCZa....",
+     "...............................",
+     "...............................",
+     "...............................",
+     "..............................."]
+  # y=6
+  - ["...............................",
+     "...............................",
+     "...............................",
+     "...............................",
+     "....a{{{{{{{ÏÏÏÏÏÏÏ{{{{{{{a....",
+     "....ÍCCCCCCCCCCCCCCCCCCCCCÖ....",
+     "....ÍCbbbbbbbbbbbbbbbbbbbCÖ....",
+     "....ÍCbPPPPPPPPPPPPPPPPPbCÖ....",
+     "....ÍCbx........x......xbCÖ....",
+     "....ÍCb.................bCÖ....",
+     "....ÍCb.................bCÖ....",
+     "....ÍCb.................bDÖ....",
+     "....ÎCP7................À.Ø....",
+     "....ÎD..................*ÊØ....",
+     "....ÎD........Ñ_Ñ.....gb..Ø....",
+     "....ÎD........ÒŉÔ.....+b..Ø....",
+     "....ÎD........ÑÓÑ.....Õb..Ø....",
+     "....ÎD................ÊbDDØ....",
+     "....ÎCP7..............fbbCØ....",
+     "....ÍCb...............PPbCÖ....",
+     "....ÍCb...............PPbCÖ....",
+     "....ÍCb...............PPbCÖ....",
+     "....ÍCbu..u.....u.....PPbCÖ....",
+     "....ÍCbPPPPPPPPPPPPPPPPPbCÖ....",
+     "....ÍCbbbbbbbbbbbbbbbbbbbCÖ....",
+     "....ÍCCCCCCCCCCCCCCCCCCCCCÖ....",
+     "....a}}}}}}}ÐÐÐÐÐÐÐ}}}}}}}a....",
+     "...............................",
+     "...............................",
+     "...............................",
+     "..............................."]
+  # y=7
+  - ["...............................",
+     "...............................",
+     "...............................",
+     "...............................",
+     "....aaaaaaaaaaaaaaaaaaaaaaa....",
+     "....aPPPPPPPPPPPPPPPPPPPPPa....",
+     "....aPPPPPPPPPPPPPPPPPPPPPa....",
+     "....aPPPPPPPPPPPPPPPPPPPPPa....",
+     "....aPPPPPPPPPPPPPPPPPPPPPa....",
+     "....aPPPPPPPPPPPPPPPPPPPPPa....",
+     "....aPPPPPPPPPPPPPPPPPPPPPa....",
+     "....aPPPSPPPPPPPPPPPPPPPPPa....",
+     "....aPPPPPPPPPPPPPPPPPPPPÊa....",
+     "....aPPPPPPPPPPPPPPPPPPP|.a....",
+     "....aPPPPPPPPPPPPPPPPPPP..a....",
+     "....aPPPPPPPPPPPPPPPPPPP..a....",
+     "....aPPPPPPPPPPPPPPPPPPP..a....",
+     "....aPPPPPPPPPPPPPPPPPPPPPa....",
+     "....aPPPPPPPPPPPPPPPPPSPPPa....",
+     "....aPPPPPPPPPPPPPPPPPPPPPa....",
+     "....aPPPPPPPPPPPPPPPPPPPPPa....",
+     "....aPPPPPPPPPPPPPPPPPPPPPa....",
+     "....aPPPPPPPPPPPPPPPPPPPPPa....",
+     "....aPPPPPPPPPPPPPPPPPPPPPa....",
+     "....aPPPPPPPPPPPPPPPPPPPPPa....",
+     "....aPPPPPPPPPPPPPPPPPPPPPa....",
+     "....aaaaaaaaaaaaaaaaaaaaaaa....",
+     "...............................",
+     "...............................",
+     "...............................",
+     "..............................."]
+  # y=8
+  - ["...............................",
+     "...............................",
+     "...............................",
+     "...............................",
+     "....aXXXXXXXdXXXXXdXXXXXXXa....",
+     "....X...Û7ŊŋrrI...IÚààààÚIX....",
+     "....X......Ōrrg...........X....",
+     "....X.......rrÞt..... ....X....",
+     "....X...Û7Ŋŋrrf...........X....",
+     "....X......ŌrrI..IÚÚÚIÚJÚIX....",
+     "....X.......rrr..rrrrrrrrrX....",
+     "....X...Û7Ŋŋrōō...........X....",
+     "....drrÙrrrrrŎ............d....",
+     "....X.................Ir+tX....",
+     "....X.................Ìrx.X....",
+     "....X.................Úr..X....",
+     "....X.................Ìr..X....",
+     "....X.....ÜÝÜ.......łłIr..X....",
+     "....drr..rrrrr..rrr.rrrrrrd....",
+     "....X....IxÚxI...Ir.IŏŐŐI.X....",
+     "....X............kr..ŏńő..X....",
+     "....X............Ir.......X....",
+     "....X...... .....kr... ...X....",
+     "....X............Ir.......X....",
+     "....X.............r.......X....",
+     "....XI7ÚÚÚÚkIÉ...ÈrßÚËÚËÚeX....",
+     "....aXXXXXXXdXXXXXdXXXXXXXa....",
+     "...............................",
+     "...............................",
+     "...............................",
+     "..............................."]
+  # y=9
+  - ["...............................",
+     "...............................",
+     "...............................",
+     "...............................",
+     "....aXXXáXXXdXCæCXdXXXáXXXa....",
+     "....X...Û7ËËbbI...IŔŔŔŔŔŔIX....",
+     "....X.......bńä...........X....",
+     "....X.......bńå...........X....",
+     "....á...Û7ËËbńä...........á....",
+     "....X.......bbI..Iè..Iì..IX....",
+     "....X.......bbb..bbbbbbbbbX....",
+     "....X...Û7ËËbHH...........X....",
+     "....dbbãbbbbbH............d....",
+     "....X.................Ib..X....",
+     "...*C.................[b+tC....",
+     "....â................. bx.â....",
+     "...*C................. b..C....",
+     "....X.....gÆg....... [Ib..X....",
+     "....dbb..bbbbb..bbb.bbbbbbd....",
+     "....X....Iœ[ŔI...IK.IŐŏ[I.X....",
+     "....X.............K..ëő...X....",
+     "....X............IK.......X....",
+     "....á.............K.......á....",
+     "....X............IK.......X....",
+     "....X.............K.......X....",
+     "....XIŒŒ ŒŒÝI....*KéêŒŒí[@X....",
+     "....aXXXáXXXdXCçCXdXXXáXXXa....",
+     "...............................",
+     "...............................",
+     "...............................",
+     "..............................."]
+  # y=10
+  - ["...............................",
+     "...............................",
+     "...............................",
+     "...............................",
+     "....aXXXáXXXdXCæCXdXXXáXXXa....",
+     "....X...ÛtŊŋbbI...IÚààààÚIX....",
+     "....X.......bńä...........X....",
+     "....X.......bńä...........X....",
+     "....á...ÛtŊŋbńä...........á....",
+     "....X.......bbI..I...I...IX....",
+     "....X.......bbbîîbbbbbbbbbX....",
+     "....X...ÛtŊŋbHH...........X....",
+     "....dbbbbbbbbH............d....",
+     "....X...-.............Ib..X....",
+     "...*C.................Ìb..C....",
+     "....â.................Úb+tâ....",
+     "...*C.................Ìbx.C....",
+     "....X....-........-...Ib..X....",
+     "....dbbîîbbbbbîîbbbîbbbbbbd....",
+     "....X.-..IàààI...IK.Ińë.I.X....",
+     "....X.............K.......X....",
+     "....X............IK.......X....",
+     "....á.............K.......á....",
+     "....X............IK.......X....",
+     "....X.............K.......X....",
+     "....XIËËËËËÌI7ËËËkK*ÚËÚËÚtX....",
+     "....aXXXáXXXdXCçCXdXXXáXXXa....",
+     "...............................",
+     "...............................",
+     "...............................",
+     "..............................."]
+  # y=11
+  - ["...............................",
+     "...............................",
+     "...............................",
+     "...............................",
+     "....aXXXïXXXdXXXXXdXXXïXXXa....",
+     "....X.......bbI...IŔŔŔŔŔŔIX....",
+     "....X.......bńä...........X....",
+     "....X.......bńä...........X....",
+     "....ï.......bńä...........ï....",
+     "....X.......bbI..I...I...IX....",
+     "....X.......bbbbbbbbbbbbbbX....",
+     "....X.......bHH...........X....",
+     "....dbbbbbbbbH............d....",
+     "....X...[.............Ib..X....",
+     "....X................. b..X....",
+     "....X................. b..X....",
+     "....X................. b+tX....",
+     "....X....[........[...IbSÚX....",
+     "....dbbbbbbbbbbbbbbbbbbbbbd....",
+     "....X.[..iŔŔ.i...IKiIő..I.X....",
+     "....X............ÌK.......X....",
+     "....X............IK.......X....",
+     "....ï............ÌK.......ï....",
+     "....X............IK.......X....",
+     "....X.............K.......X....",
+     "....XiŒŒ.[ŒŒiŒŒŒŒiK*Œ[ŕŖítX....",
+     "....aXXXïXXXdXXXXXdXXXïXXXa....",
+     "...............................",
+     "...............................",
+     "...............................",
+     "..............................."]
+  # y=12
+  - ["...............................",
+     "...............................",
+     "...............................",
+     "...............................",
+     "....aXXXXXXXdXXXXXdXXXXXXXa....",
+     "....X......ÀbbIÚàÚIÚààààÚIX....",
+     "....X.......bńä...........X....",
+     "....X.......bńäÀ........À.X....",
+     "....X......Àbńä...........X....",
+     "....X.......bbIÚÚI7ÀkI7ÀkIX....",
+     "....X.......bbbbbbbbbbbbbbX....",
+     "....X......ÀbHH...........X....",
+     "....dbbbbbbbbHÀ...........d....",
+     "....X.................IbÀ.X....",
+     "....X.................xb..X....",
+     "....X.................Ìb.uX....",
+     "....X.................ub*ÊX....",
+     "....X.................Ib..X....",
+     "....dbbbbbbbbbbbbbbbbbbbbbd....",
+     "....X............IKÚI7àkI.X....",
+     "....X............[K.......X....",
+     "....X............IK.......X....",
+     "....X............[K.......X....",
+     "....X............IK.......X....",
+     "....X.............K.......X....",
+     "....XÀ......À....ÀK.......X....",
+     "....aXXXXXXXdXXXXXdXXXXXXXa....",
+     "...............................",
+     "...............................",
+     "...............................",
+     "..............................."]
+  # y=13
+  - ["...............................",
+     "...............................",
+     "...............................",
+     "...............................",
+     "....aòòôòôòòdòòôôòdôôòòôòòa....",
+     "....ðKKKKKKKKKKKKKKKKKKKKKö....",
+     "....ðKKKKKKKKKKKKKKKKKKKKKö....",
+     "....ñKKKKKKKKKKKKKKKKKKKKKø....",
+     "....ðKKKKKKKKKKKKKKKKKKKKKö....",
+     "....ðKKKKKKKKKKKKKKKKKKKKKø....",
+     "....ñKKKKKKKKKKKKKKKKKKKKKö....",
+     "....ñKKKKKKKKKKKKKKKKKKKKKö....",
+     "....dKKKKKKKKKKKKKKKKKKKKKd....",
+     "....ðKKKKKKKKKKKKKKKKKKKbKö....",
+     "....ðKKKKKKKKKKKKKKKKKKb.Pö....",
+     "....ñKKKKKKKKKKKKKKKKKKb*Êø....",
+     "....ðKKKKKKKKKKKKKKKKKKb..ö....",
+     "....ðKKKKKKKKKKKKKKKKKKb..ö....",
+     "....dKKKKKKKKKKKKKKKKKKKbbd....",
+     "....ðKKKKKKKKKKKKKKKKKKKKKø....",
+     "....ðKKKKKKKKKKKKKKKKKKKKKø....",
+     "....ñKKKKKKKKKKKKKKKKKKKKKö....",
+     "....ðKKKKKKKKKKKKKKKKKKKKKö....",
+     "....ñKKKKKKKKKKKKKKKKKKKKKø....",
+     "....ðKKKKKKKKKKKKKKKKKKKKKö....",
+     "....ðKKKKKKKKKKKKKKKKKKKKKö....",
+     "....aóóõóóõõdóóõõódóóõóõóóa....",
+     "...............................",
+     "...............................",
+     "...............................",
+     "..............................."]
+  # y=14
+  - ["...............................",
+     "...............................",
+     "...............................",
+     "...............................",
+     "....aaaaaaaaaaaaaaaaaaaaaaa....",
+     "....aPPPPPPPPPPPPPPPPPPPPPa....",
+     "....aPPPPPPPPPPPPPPPPPPPPPa....",
+     "....aPPPPPPPPPPPPPPPPPPPPPa....",
+     "....aPPPPPPPPPPPPPPPPPPPPPa....",
+     "....aPPPPPPPPPPPPPPPPPPPPPa....",
+     "....aPPPPPPPPPPPPPPPPPPPPPa....",
+     "....aPPPPPPPPPPPPPPPPPPPPPa....",
+     "....aPPPPPPPPPPPPPPPPPPPPPa....",
+     "....aPPPPPPPPPPPPPPPPPPPSSa....",
+     "....aPPPPPPPPPPPPPPPPPPP*ia....",
+     "....aPPPPPPPPPPPPPPPPPPP..a....",
+     "....aPPPPPPPPPPPPPPPPPPP..a....",
+     "....aPPPPPPPPPPPPPPPPPPP..a....",
+     "....aPPPPPPPPPPPPPPPPPPPPPa....",
+     "....aPPPPPPPPPPPPPPPPPPPPPa....",
+     "....aPPPPPPPPPPPPPPPPPPPPPa....",
+     "....aPPPPPPPPPPPPPPPPPPPPPa....",
+     "....aPPPPPPPPPPPPPPPPPPPPPa....",
+     "....aPPPPPPPPPPPPPPPPPPPPPa....",
+     "....aPPPPPPPPPPPPPPPPPPPPPa....",
+     "....aPPPPPPPPPPPPPPPPPPPPPa....",
+     "....aaaaaaaaaaaaaaaaaaaaaaa....",
+     "...............................",
+     "...............................",
+     "...............................",
+     "..............................."]
+  # y=15
+  - ["...............................",
+     "...............................",
+     "...............................",
+     "...............................",
+     "....aXXXXXXXdXXXXXdXXXXXXXa....",
+     "....X... .... ...þr.......X....",
+     "....X.ùùù....úù..pr... ...X....",
+     "....X........û...pr.......X....",
+     "....X.ùùù....û...pr.IŌŌŌI.X....",
+     "....X........û...pr.rrrrrrX....",
+     "....X............pr.......X....",
+     "....X.ÝÝÝ....üppppr.......X....",
+     "....drrrrr..rrrrrrr...Śr..d....",
+     "....X................&Ńr+tX....",
+     "....X.................grx.X....",
+     "....X.. ..............Ńr..X....",
+     "....X.................fr..X....",
+     "....X...I.ÜÝÜ....I.....r..X....",
+     "....dr..rrrrrrr..rrrrrrrrrd....",
+     "....Xg...ÛIŔ.Iý...r...łłŐĀX....",
+     "....Xũt...ŗ..ŗ....ÿ....ŏI.X....",
+     "....Xũt...Ř..Ř...ŕr.......X....",
+     "....Xũt..ÛI..Iý.ÛIrÝ.. ...X....",
+     "....Xũt...ŗ..ŗ...ŗr.......X....",
+     "....Xũt...Ř..Ř...ŘrLř.....X....",
+     "....Xf....f..f...fr.......X....",
+     "....aXXXXXXXdXXXXXdXXXXXXXa....",
+     "...............................",
+     "...............................",
+     "...............................",
+     "..............................."]
+  # y=16
+  - ["...............................",
+     "...............................",
+     "...............................",
+     "...............................",
+     "....aXXXáXXXdXCæCXdXXXáXXXa....",
+     "....X............þb.......X....",
+     "....X............Ąb.......X....",
+     "....X............Ąb.......X....",
+     "....á............Ąb.IuuuI.á....",
+     "....X............Ąb.bbbbbbX....",
+     "....X............Ąb.......X....",
+     "....X.ÆÆÆ....üĂăĂMb.......X....",
+     "....dbbbbb..bbbbbbb....b..d....",
+     "....X........àÚÚà.....[b..X....",
+     "...*C.................gb+tC....",
+     "....ā................. bx.â....",
+     "...*C.................fb..C....",
+     "....X...[.gÆg....[ÚiÚ..b..X....",
+     "....db..bbbbbbb..bbbbbbbbbd....",
+     "....X....ÛI..Iý...b....FŐ.X....",
+     "....X ....à..à....ą.......X....",
+     "....X ....à..à...[b.......X....",
+     "....á ...ÛI..Iý.ÛIbŐ......á....",
+     "....X ....à..à...ÌbĆ......X....",
+     "....X ....Ë..Ë...Ìbŕt.....X....",
+     "....X.....f..f...fb.......X....",
+     "....aXXXáXXXdXCæCXdXXXáXXXa....",
+     "...............................",
+     "...............................",
+     "...............................",
+     "..............................."]
+  # y=17
+  - ["...............................",
+     "...............................",
+     "...............................",
+     "...............................",
+     "....aXXXáXXXdXCæCXdXXXáXXXa....",
+     "....X.......-....þb.......X....",
+     "....X............Ċb.......X....",
+     "....X............Ċb.......X....",
+     "....á............Ċb.IŌŌŌI.á....",
+     "....X............ĊbîbbbbbbX....",
+     "....X............Ċb.......X....",
+     "....X-...-..-üĈĉĈMY.......X....",
+     "....dbbbbbîîbbbbbbb....b..d....",
+     "....X........Ý..Ý......b..X....",
+     "...*C.................gb..C....",
+     "....ā.................ňb+tâ....",
+     "...*C.................fbx.C....",
+     "....X.............Ý.Ý..b..X....",
+     "....dbîîbbbbbbbîîbbbbbbbbbd....",
+     "....X....ÛI..Iý...b-...[Ő.X....",
+     "....Xć....ŗ..ŗ....b.......X....",
+     "....X ....Ř..Ř....b.......X....",
+     "....á ...ÛI..Iý.ÛIbċ......á....",
+     "....X ....ŗ..ŗ...ŗb.......X....",
+     "....Xć....Ř..Ř...Řbċ......X....",
+     "....X.....f..f...fb-......X....",
+     "....aXXXáXXXdXCæCXdXXXáXXXa....",
+     "...............................",
+     "...............................",
+     "...............................",
+     "..............................."]
+  # y=18
+  - ["...............................",
+     "...............................",
+     "...............................",
+     "...............................",
+     "....aXXXïXXXdXXXXXdXXXïXXXa....",
+     "....X.......[....þb.......X....",
+     "....X............pb.......X....",
+     "....X............pb.......X....",
+     "....ï............pb.IuuuI.ï....",
+     "....X............pbbbbbbbbX....",
+     "....X............pb.......X....",
+     "....X[...[..[üppppY.......X....",
+     "....dbbbbbbbbbbbbbb....b..d....",
+     "....X........ČiiČ......b..X....",
+     "....X.................gb..X....",
+     "....X.................ŉb..X....",
+     "....X.................fb+tX....",
+     "....X.............Ý.Ý..bx.X....",
+     "....dbbbbbbbbbbbbbbbbbbbbbd....",
+     "....X.....[..[....b[......X....",
+     "....X.............b.......X....",
+     "....Xć............b.......X....",
+     "....ï ....[..[....b.......ï....",
+     "....Xć............b.......X....",
+     "....X.............b.......X....",
+     "....X.............b[......X....",
+     "....aXXXïXXXdXXXXXdXXXïXXXa....",
+     "...............................",
+     "...............................",
+     "...............................",
+     "..............................."]
+  # y=19
+  - ["...............................",
+     "...............................",
+     "...............................",
+     "...............................",
+     "....aXXXXXXXdXXXXXdXXXXXXXa....",
+     "....X.............b.......X....",
+     "....X............[b.......X....",
+     "....X.............b.......X....",
+     "....X............śbÀIŌŌŌIÀX....",
+     "....X.............bbbbbbbbX....",
+     "....X............Ŝb.......X....",
+     "....X.............b.......X....",
+     "....dbbbbbbbbbbbbbb....bÀ.d....",
+     "....X........À..À......b..X....",
+     "....X..................b..X....",
+     "....X.................ib.uX....",
+     "....X..................b*ÊX....",
+     "....X.............iÚi..biiX....",
+     "....dbbbbbbbbbbbbbbbbbbbbbd....",
+     "....X.............b.......X....",
+     "....X.............b.......X....",
+     "....X.............b.......X....",
+     "....Xć............b.......X....",
+     "....X.............b.......X....",
+     "....X.............b.......X....",
+     "....X.............b.......X....",
+     "....aXXXXXXXdXXXXXdXXXXXXXa....",
+     "...............................",
+     "...............................",
+     "...............................",
+     "..............................."]
+  # y=20
+  - ["...............................",
+     "...............................",
+     "...............................",
+     "...............................",
+     "....aòòòôôòòdòòôôòdòòôôòòòa....",
+     "....ðKKKKKKKKKKKKKKKKKKKKKö....",
+     "....ðKKKKKKKKKKKKKKKKKKKKKö....",
+     "....ðKKKKKKKKKKKKKKKKKKKKKö....",
+     "....ñKKKKKKKKKKKKKKKKKKKKKø....",
+     "....ñKKKKKKKKKKKKKKKKKKKKKø....",
+     "....ðKKKKKKKKKKKKKKKKKKKKKö....",
+     "....ðKKKKKKKKKKKKKKKKKKKKKö....",
+     "....dKKKKKKKKKKKKKKKKKKKKKd....",
+     "....ðKKKKKKKKKKKKKKKKKKKKKø....",
+     "....ñKKKKKKKKKKKKKKKKKKKNKö....",
+     "....ðKKKKKKKKKKKKKKKKKKb*Êö....",
+     "....ðKKKKKKKKKKKKKKKKKKb..ø....",
+     "....ðKKKKKKKKKKKKKKKKKKb..ö....",
+     "....dKKKKKKKKKKKKKKKKKKKbbd....",
+     "....ðKKKKKKKKKKKKKKKKKKKKKö....",
+     "....ðKKKKKKKKKKKKKKKKKKKKKö....",
+     "....ñKKKKKKKKKKKKKKKKKKKKKø....",
+     "....ñKKKKKKKKKKKKKKKKKKKKKø....",
+     "....ðKKKKKKKKKKKKKKKKKKKKKö....",
+     "....ðKKKKKKKKKKKKKKKKKKKKKö....",
+     "....ðKKKKKKKKKKKKKKKKKKKKKö....",
+     "....aõóóõõóódóõõóódõóõõóóóa....",
+     "...............................",
+     "...............................",
+     "...............................",
+     "..............................."]
+  # y=21
+  - ["...............................",
+     "...............................",
+     "...............................",
+     "...............................",
+     "....aaaaaaaaaaaaaaaaaaaaaaa....",
+     "....aPOPOPOPQPQPQPQPOPQPOPa....",
+     "....aOPOPOPoPQPOPQPOPQPQPoa....",
+     "....aPQPOPOPoPQPOPOPQPQPQSa....",
+     "....aOPOPOPoPoPQPQPOPOPoPoa....",
+     "....aPQPoPOPoSoPOPQPoPQPoPa....",
+     "....aoPOPOPOPoSoPOPQPOPoPoa....",
+     "....aPoPOPOPOPOPOPQPOPoPoPa....",
+     "....aOPoPoPoPQPOPoPQPOPOPoa....",
+     "....aPOPOPOPOPOPOPoPOPOPSSa....",
+     "....aoPOPoPOPOPOPOPoPOPOPÊa....",
+     "....aPOPOPOPOPoPOPOPQPQP..a....",
+     "....aOPQPQPOPOPoPOPOPoPS..a....",
+     "....aPOPOPOPOPOPOPOPOPoP..a....",
+     "....aoPOPoPoPQPOPoPOPOPOPSa....",
+     "....aPoPoPOPOPOPOSOPoPQPOPa....",
+     "....aOPoPQPOPOPOPOPOPOPOPOa....",
+     "....aPOPoPoPOPOPOPOPOPOPOPa....",
+     "....aoPOPQPOPOPOPOPoPOPOPOa....",
+     "....aPoPoPQPOPoPOPoPQPQPoPa....",
+     "....aOPOPOPQSOPOPOPOPOPOPQa....",
+     "....aPOPOPQPOPQPOPQPOPQPQPa....",
+     "....aaaaaaaaaaaaaaaaaaaaaaa....",
+     "...............................",
+     "...............................",
+     "...............................",
+     "..............................."]
+  # y=22
+  - ["...............................",
+     "...............................",
+     "...............................",
+     "...............................",
+     "....aXXXXXXXdXXXXXdXXXXXXXa....",
+     "....X.............r7ššő.. X....",
+     "....X.......F.....rIŢţš...X....",
+     "....X.....*iF.....r7ššš...X....",
+     "....X... ...F.....rŠ......X....",
+     "....X.....*iF.....r.......X....",
+     "....X.......F.....r.......X....",
+     "....X.ŝŝŞŝşşF.....r..ŝŝŝŝŒX....",
+     "....drrrrrrrrr..rrrÙrrrrrrd....",
+     "....X IōōōōōI.............X....",
+     "....XŔ..ččč...........Ür+tX....",
+     "....X..................rx.X....",
+     "....X.............ĆĆĆĆÜr..X....",
+     "....X.............TTTTTr..X....",
+     "....d.............rrrrrrrrd....",
+     "....X..g.g........Ď..xÚxI X....",
+     "....X..i.i........r.......X....",
+     "....X.9uuu%......lrH.. ...X....",
+     "....X.k###7it....lrHggg...X....",
+     "....X.mxxx8......lrHIœI...X....",
+     "....X..i.i.......lrH.i..ŒŤX....",
+     "....X .f.f....... rďŠz..ÕťX....",
+     "....aXXXXXXXdXXXXXdXXXXXXXa....",
+     "...............................",
+     "...............................",
+     "...............................",
+     "..............................."]
+  # y=23
+  - ["...............................",
+     "...............................",
+     "...............................",
+     "....Z.....................Z....",
+     "...ZaXXdfdXXdXdfdXdXXdfdXXaZ...",
+     "....X.............b ......X....",
+     "....X.............b.......X....",
+     "....d.......ë.....b[......d....",
+     "....t............Úb.......*....",
+     "....d.......ë....Ìb.......d....",
+     "....X............Ìb.......X....",
+     "....X.ĐĐĐ.ēēē.....b...*nztX....",
+     "....dbbbbbbbbb..bbbãbbbbbbd....",
+     "....X.ItHHH*I-....-.......X....",
+     "....d.................ib..d....",
+     "....t.................Õb+t*....",
+     "....d.................ibx.d....",
+     "....X.............tttttbÀ.X....",
+     "....d.............bbbbbbbbd....",
+     "....X.............ĕ..Úàà[ X....",
+     "....X.............b.......X....",
+     "....d..đ.đ.......[b.......d....",
+     "....t..Ē.;đ......ĔbH......*....",
+     "....d..đ.đ........bH[. .ŧŧd....",
+     "....X............ŚbH.Ŧ..ËËX....",
+     "....X.............bď.(..ËËX....",
+     "...ZaXXdgdXXdXdgdXdXXdgdXXaZ...",
+     "....Z.....................Z....",
+     "...............................",
+     "...............................",
+     "..............................."]
+  # y=24
+  - ["...............................",
+     "...............................",
+     "...............................",
+     "...ZÂZ...................ZÂZ...",
+     "...ÇaXXd~dXXdXd~dXdXXd~dXXaÅ...",
+     "...ZX.............bń......XZ...",
+     "....X.............bń......X....",
+     "....d.............bń......d....",
+     "....?............Ōb.......|....",
+     "....d............Ōb.......d....",
+     "....X............[b.......X....",
+     "....X.ŕŕŕ.[ŒĖ.....b...*/(tX....",
+     "....dbbbbbbbbbîîbbbbbbbbbbd....",
+     "....XÀI7HHHkI[....[.......X....",
+     "....d..................b..d....",
+     "....?..................b..|....",
+     "....d.................Àb+td....",
+     "....X.............łłłłłbSÚX....",
+     "....d.............bbbbbbbbd....",
+     "....X.............b..ŏÀŔ. X....",
+     "....X.............b.......X....",
+     "....d.............b.......d....",
+     "....?...À.........b.......|....",
+     "....d.............bH......d....",
+     "....X.............bH....ŖŖX....",
+     "...ZX.............b ....ŖŖXZ...",
+     "...ÇaXXd$dXXdXd$dXdXXd$dXXaÅ...",
+     "...ZÁZ...................ZÁZ...",
+     "...............................",
+     "...............................",
+     "..............................."]
+  # y=25
+  - ["...............................",
+     "...............................",
+     "...............................",
+     "...ÂCÂ...................ÂCÅ...",
+     "...CaC{{{{{{C{{{{{C{{{{{{CaC...",
+     "...ÇCKKKKKKKKKKKKKKKKKKKKKCÅ...",
+     "....ÍKKKKKKKKKKKKKKKKKKKKKÖ....",
+     "....ÍKKKKKKKKKKKKKKKKKKKKKÖ....",
+     "....ÍKKKKKKKKKKKKKKKKKKKKKÖ....",
+     "....ÍKKKKKKKKKKKKKKKKKKKKKÖ....",
+     "....ÍKKKKKKKKKKKKKKKKKKKKKÖ....",
+     "....ÍKKKKKKKKKKKKKKKKKKKKKÖ....",
+     "....CKKKKKKKKKKKKKKKKKKKbbC....",
+     "....ÍKKKKKKKKKKKKKKKKKKKÀ.Ö....",
+     "....ÍKKKKKKKKKKKKKKKKKKK..Ö....",
+     "....ÍKKKKKKKKKKKKKKKKKKK.uÖ....",
+     "....ÍKKKKKKKKKKKKKKKKKKK*ÊÖ....",
+     "....ÍKKKKKKKKKKKKKKKKKKK..Ö....",
+     "....CKKKKKKKKKKKKKKKKKKKKKC....",
+     "....ÍKKKKKKKKKKKKKKKKKKKKKÖ....",
+     "....ÍKKKKKKKKKKKKKKKKKKKKKÖ....",
+     "....ÍKKKKKKKKKKKKKKKKKKKKKÖ....",
+     "....ÍKKKKKKKKKKKKKKKKKKKKKÖ....",
+     "....ÍKKKKKKKKKKKKKKKKKKKKKÖ....",
+     "....ÍKKKKKKKKKKKKKKKKKKKKKÖ....",
+     "...ÇCKKKKKKKKKKKKKKKKKKKKKCÅ...",
+     "...CaC}}}}}}C}}}}}C}}}}}}CaC...",
+     "...ÇCÁ...................ÁCÁ...",
+     "...............................",
+     "...............................",
+     "..............................."]
+  # y=26
+  - ["...............................",
+     "...............................",
+     "...ZÂZ...................ZÂZ...",
+     "..ZCCCęěęěęęěęęęęěęęęěěęęCCCZ..",
+     "..ÇCaCCCCCCCCCCCCCCCCCCCCCaCÅ..",
+     "..ZCCPPPPPPPPPPPPPPPPPPPPPCCZ..",
+     "...ėCPPPPPPPPPPPPPPPPPPPPPCĝ...",
+     "...ĘCPPPPPPPPPPPPPPPPPPPPPCĝ...",
+     "...ĘCPPPPPPPPPPPPPPPPPPPPPCĞ...",
+     "...ėCPPPPPPPPPPPPPPPPPPPPPCĞ...",
+     "...ėCPPPPPPPPPPPPPPPPPPPPPCĝ...",
+     "...ėCPPPPPPPPPPPPPPPPPPPPPCĝ...",
+     "...ĘCPPPPPPPPPPPPPPPPPPPPPCĝ...",
+     "...ėCPPPPPPPPPPPPPPPPPPPPPCĞ...",
+     "...ėCPPPPPPPPPPPPPPPPPPP.PCĞ...",
+     "...ėCPPPPPPPPPPPPPPPPPPP*ÊCĝ...",
+     "...ĘCPPPPPPPPPPPPPPPPPPP..Cĝ...",
+     "...ĘCPPPPPPPPPPPPPPPPPPP..CĞ...",
+     "...ėCPPPPPPPPPPPPPPPPPPKPPCĝ...",
+     "...ėCPPPPPPPPPPPPPPPPPPPPPCĝ...",
+     "...ėCPPPPPPPPPPPPPPPPPPPPPCĝ...",
+     "...ėCPPPPPPPPPPPPPPPPPPPPPCĞ...",
+     "...ĘCPPPPPPPPPPPPPPPPPPPPPCĞ...",
+     "...ėCPPPPPPPPPPPPPPPPPPPPPCĝ...",
+     "...ėCPPPPPPPPPPPPPPPPPPPPPCĝ...",
+     "..ZCCPPPPPPPPPPPPPPPPPPPPPCCZ..",
+     "..ÇCaCCCCCCCCCCCCCCCCCCCCCaCÅ..",
+     "..ZCCCĚĜĜĚĚĚĜĚĜĜĚĚĚĜĚĚĚĜĚCCCZ..",
+     "...ZÁZ...................ZÁZ...",
+     "...............................",
+     "..............................."]
+  # y=27
+  - ["...............................",
+     "...ÂCÂ...................ÂCÂ...",
+     "..CCCCġęęěęęęęěěęęęěęęęęģCCCC..",
+     ".ÇCCCCCCCCCCCCCCCCCCCCCCCCCCCÅ.",
+     ".CCCaCCCCCCCCCCCCCCCCCCCCCaCCC.",
+     ".ÇCCCPOPOPOPQPQPQPQPOPQPOPCCCÅ.",
+     "..ğCCOPOPOPoPQPOPQPOPQPQPoCCĥ..",
+     "..ėCCPQPOPOPoPQPOPOPQPQPQSCCĝ..",
+     "..ėCCOPOPOPoPoPQPQPOPOPoPoCCĝ..",
+     "..ėCCPQPoPOPoSoPOPQPoPQPoPCCĝ..",
+     "..ĘCCoPOPOPOPoSoPOPQPOPoPoCCĝ..",
+     "..ėCCPoPOPOPOPOPOPQPOPoPoPCCĞ..",
+     "..ėCCOPoPoPoPQPOPoPQPOPoPoCCĝ..",
+     "..ėCCPOPOPOPOPOPOPoPOPOPoPCCĝ..",
+     "..ĘCCoPOPoPOPOPOPOPoPOŨOPÊCCĝ..",
+     "..ėCCPOPOPOPOPoPOPOPQPŨP..CCĝ..",
+     "..ėCCOPQPQPOPOPoPOPOPoŨS..CCĞ..",
+     "..ėCCPOPOPOPOPOPOPOPOPOP..CCĝ..",
+     "..ėCCoPOPoPoPQPOPoPOPOPOPSCCĝ..",
+     "..ĘCCPoPoPOPOPOPOSOPoPQPOPCCĞ..",
+     "..ĘCCOPoPQPOPOPOPOPOPOPOPOCCĝ..",
+     "..ėCCPOPoPoPOPOPOPOPOPOPOPCCĝ..",
+     "..ėCCoPOPQPOPOPOPOPoPOPOPOCCĝ..",
+     "..ėCCPoPoPQPOPoPOPoPQPQPoPCCĝ..",
+     "..ĠCCOPOPOPQSOPOPOPOPOPOPQCCĦ..",
+     ".ÇCCCPOPOPQPOPQPOPQPOPQPQPCCCÅ.",
+     ".CCCaCCCCCCCCCCCCCCCCCCCCCaCCC.",
+     ".ÇCCCCCCCCCCCCCCCCCCCCCCCCCCCÅ.",
+     "..CCCCĢĚĚĚĜĚĜĚĚĚĚĜĚĚĚĜĚĚĤCCCC..",
+     "...ÁCÁ...................ÁCÁ...",
+     "..............................."]
+  # y=28
+  - ["...............................",
+     "...ZCZ...................ZCZ...",
+     "..CZ.ZCZZCZZCZZCZZCZZCZZCZ.ZC..",
+     ".ZZ.........................ZZ.",
+     ".C..aWWqqqWwwq...qWwqwWwqqa..C.",
+     ".ZZ.WKKKKKKKKKfnfKKKKKKKKKW.ZZ.",
+     "..C.WK.................g.Kq.C..",
+     "..Z.WK................*ũtKW.Z..",
+     "..Z.WK................*ũtKw.Z..",
+     "..C.qK................*ũtKW.C..",
+     "..Z.wK..þ..............f.Kq.Z..",
+     "..Z.WK.üũĩ...............KW.Z..",
+     "..C.wK..Ĩ................Kq.C..",
+     "..Z.wK.UU....Īĭĭĭį....Cr..W.Z..",
+     "..Z..P.Uħ....īU Uİ....Ár+.W.Z..",
+     "..C..PŠħħ....ī ħ İ....Ĳrx.q.C..",
+     "..Z..PŠħħ....īU Uİ....Âr..q.Z..",
+     "..Z.WK.UU....ĬĮĮĮı....Cr..q.Z..",
+     "..C.WK..þ..............rrrq.C..",
+     "..Z.qK.üũĩ..............ŌKq.Z..",
+     "..Z.wK..Ĩ...............ŌKq.Z..",
+     "..C.WK.................g.KW.C..",
+     "..Z.WK................*ũtKW.Z..",
+     "..Z.qK................*ũtKw.Z..",
+     "..C.wK.................f.Kq.C..",
+     ".ZZ.qKKKKKKKKKghgKKKKKKKKKW.ZZ.",
+     ".C..aqwWwWWwqq...WWqqWqWqwa..C.",
+     ".ZZ.........................ZZ.",
+     "..CZ.ZCZZCZZCZZCZZCZZCZZCZ.ZC..",
+     "...ZCZ...................ZCZ...",
+     "..............................."]
+  # y=29
+  - ["...............................",
+     "....Z.....................Z....",
+     "..Z...Z..Z..Z..Z..Z..Z..Z...Z..",
+     "...............................",
+     ".Z..aWq..q..Wq...qq..q..Wwa..Z.",
+     "....WKKÝçKÝçKK~/~KKÝçKÝçKKW....",
+     "..Z.WK...................Kq.Z..",
+     ".....â................. .ā.....",
+     ".....Ý.................ĵ.Ý.....",
+     "..Z.WK................. .Kw.Z..",
+     ".....â...................Ý.....",
+     ".....Ý.. ................ā.....",
+     "..Z.wK...................KW.Z..",
+     "....WK.Uİ..............K..w....",
+     ".....P.ùĴ.....đđđ.....CK..q....",
+     "..Z..P.UĴ.....đ.đ.....ÇK+.W.Z..",
+     ".....P.ĳĴ.....đđđ.....CK..W....",
+     "....WK.Uİ..............K..q....",
+     "..Z.wK.................KKKq.Z..",
+     ".....â.. ................ā.....",
+     ".....Ý...................Ý.....",
+     "..Z.WK...................KW.Z..",
+     ".....â.................ĵ.Ý.....",
+     ".....Ý................. .ā.....",
+     "..Z.WK...................KW.Z..",
+     "....wKKæÝKæÝKK$!$KKæÝKæÝKKW....",
+     ".Z..aWq..q..Wq...Wq..W..Wwa..Z.",
+     "...............................",
+     "..Z...Z..Z..Z..Z..Z..Z..Z...Z..",
+     "....Z.....................Z....",
+     "..............................."]
+  # y=30
+  - ["...............................",
+     "....Z.....................Z....",
+     "..Z...Z..Z..Z..Z..Z..Z..Z...Z..",
+     "...............................",
+     ".Z..aWq..w..Wqĺ.ĻWw..q..qWa..Z.",
+     "....WKKçÝKçÝKK~~~KKçÝKçÝKKw....",
+     "..Z.qK...................Kq.Z..",
+     ".....Ý................. .Ý.....",
+     ".....â................. .ā.....",
+     "..Z.WK................. .Kq.Z..",
+     ".....Ý...................ā.....",
+     ".....â.. ................Ý.....",
+     "..Z.wK...................Kq.Z..",
+     "....wK.................K..q....",
+     "....ĶP.Ĺ..............{K..W....",
+     "..Z.ķP.Ĺ.............*CK..W.Z..",
+     "....ĸP.Ĺ..............}K+.W....",
+     "....qK.................KÚ.w....",
+     "..Z.wK.................KKKq.Z..",
+     ".....Ý.. ................Ý.....",
+     ".....â...................ā.....",
+     "..Z.qK...................Kq.Z..",
+     ".....Ý................. .ā.....",
+     ".....â................. .Ý.....",
+     "..Z.WK...................Kw.Z..",
+     "....qKKÝæKÝæKK$$$KKÝæKÝæKKq....",
+     ".Z..awW..W..wwĺ.Ļwq..W..qqa..Z.",
+     "...............................",
+     "..Z...Z..Z..Z..Z..Z..Z..Z...Z..",
+     "....Z.....................Z....",
+     "..............................."]
+  # y=31
+  - ["...............................",
+     "...Ľdľ...................Ľdľ...",
+     "..dļ.ļdľĽdľĽdľĽdľĽdľĽdľĽdļ.ļd..",
+     ".Äļ.........................ļÄ.",
+     ".d..aWwĺĻqĺĻqWqqqWqĺĻwĺĻqWa..d.",
+     ".Ãļ.WKKÝçKÝçKKKKKKKÝçKÝçKKW.ļÃ.",
+     "..d.wK...................Kw.d..",
+     "..Ã.Ķâ...................āĶ.Ã..",
+     "..Ä.ĸÝ................. .Ýĸ.Ä..",
+     "..d.qK...................KW.d..",
+     "..Ã.Ķâ...................ÝĶ.Ã..",
+     "..Ä.ĸÝ..Ŀ................āĸ.Ä..",
+     "..d.WK...................KW.d..",
+     "..Ã.WK.................K..W.Ã..",
+     "..Ä.qK.........À.......K..q.Ä..",
+     "..d.WK........À.À.....ZK..w.d..",
+     "..Ã.WK.........À.......K..W.Ã..",
+     "..Ä.wK.................KiSW.Ä..",
+     "..d.wK.................KKKW.d..",
+     "..Ã.Ķâ.. ................āĶ.Ã..",
+     "..Ä.ĸÝ...................Ýĸ.Ä..",
+     "..d.qK...................KW.d..",
+     "..Ã.Ķâ................. .ÝĶ.Ã..",
+     "..Ä.ĸÝ...................āĸ.Ä..",
+     "..d.qK...................KW.d..",
+     ".Äļ.WKKæÝKæÝKKKKKKKæÝKæÝKKq.ļÄ.",
+     ".d..aWqĺĻwĺĻWqqqwWqĺĻqĺĻWWa..d.",
+     ".Ãļ.........................ļÃ.",
+     "..dļ.ļdľĽdľĽdľĽdľĽdľĽdľĽdļ.ļd..",
+     "...Ľdľ...................Ľdľ...",
+     "..............................."]
+  # y=32
+  - ["...ZÂZ...................ZCZ...",
+     "..ZCCCÂÂÂÂÂÂÂÂÂÂÂÂÂÂÂÂÂÂÂCCCZ..",
+     ".ZCC.CCCCCCCCCCCCCCCCCVVCC.CCZ.",
+     "ZCC.........................CCZ",
+     "CC..aCCCCCCCCCCCCCCCCCCCCCa..CÅ",
+     "ZCC.CKKKKKKKKKKKKKKKKKKKKKC.CCZ",
+     ".ÇC.CK...................KC.CÅ.",
+     ".ÇV.CK...................KC.CÅ.",
+     ".ÇV.CK...................KC.CÅ.",
+     ".ÇC.CK...................KC.CÅ.",
+     ".ÇC.CK...................KC.CÅ.",
+     ".ÇC.CK...................KC.CÅ.",
+     ".ÇC.CK...................KC.CÅ.",
+     ".ÇC.CK.................K..C.CÅ.",
+     ".ÇC.CK.........-.......K..C.CÅ.",
+     ".ÇC.CK..À.....---.....ZK.uC.CÅ.",
+     ".ÇC.CK.........-.......K*ÊC.CÅ.",
+     ".ÇC.CK.................K..C.CÅ.",
+     ".ÇC.CK.................KKKC.CÅ.",
+     ".ÇC.CK..Ŀ................KC.CÅ.",
+     ".ÇC.CK...................KC.CÅ.",
+     ".ÇC.CK...................KC.CÅ.",
+     ".ÇC.CK...................KC.VÅ.",
+     ".ÇC.CK...................KC.VÅ.",
+     ".ÇC.CK...................KC.CÅ.",
+     "ZCC.CKKKKKKKKKKKKKKKKKKKKKC.CCZ",
+     "ÇC..aCCCCCCCCCCCCCCCCCCCCCa..CC",
+     "ZCC.........................CCZ",
+     ".ZCC.CCVVCCCCCCCCCCCCCCCCC.CCZ.",
+     "..ZCCCÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁCCCZ..",
+     "...ZCZ...................ZÁZ..."]
+  # y=33
+  - ["...XXX...................XXX...",
+     "..XX.XdXXdXXXXXXXXXXXdXXdX.XX..",
+     ".XX.........................XX.",
+     "XX...........................XX",
+     "X...aCCCCCCCCCCCCCCCCCCCCCa...X",
+     "XX..CKKKKKKKKKKKKKKKKKKKKKC..XX",
+     ".d..CKKKKKKKKKKKKKKKKKKKKKC..d.",
+     ".X..CKKKKKKKKKKKKKKKKKKKKKC..X.",
+     ".X..CKKKKKKKKKKKKKKKKKKKKKC..X.",
+     ".d..CKKKKKKKKKKKKKKKKKKKKKC..d.",
+     ".X..CKKKKKKKKKKKKKKKKKKKKKC..X.",
+     ".X..CKKKKKKKKKKKKKKKKKKKKKC..X.",
+     ".X..CKKKKKKKKKKKKKKKKKKKKKC..X.",
+     ".X..CKKKKKKKKKKKKKKKKKKK..C..X.",
+     ".X..CKKKKKKKKKKKKKKKKKKK.uC..X.",
+     ".X..CKKKKKKKKKKKKKKKKKKK*ÊC..X.",
+     ".X..CKKKKKKKKKKKKKKKKKKK..C..X.",
+     ".X..CKKKKKKKKKKKKKKKKKKK..C..X.",
+     ".X..CKKKKKKKKKKKKKKKKKKKKKC..X.",
+     ".X..CKKKKKKKKKKKKKKKKKKKKKC..X.",
+     ".X..CKKKKKKKKKKKKKKKKKKKKKC..X.",
+     ".d..CKKKKKKKKKKKKKKKKKKKKKC..d.",
+     ".X..CKKKKKKKKKKKKKKKKKKKKKC..X.",
+     ".X..CKKKKKKKKKKKKKKKKKKKKKC..X.",
+     ".d..CKKKKKKKKKKKKKKKKKKKKKC..d.",
+     "XX..CKKKKKKKKKKKKKKKKKKKKKC..XX",
+     "X...aCCCCCCCCCCCCCCCCCCCCCa...X",
+     "XX...........................XX",
+     ".XX.........................XX.",
+     "..XX.XdXXdXXXXXXXXXXXdXXdX.XX..",
+     "...XXX...................XXX..."]
+  # y=34
+  - ["...XXX...................XXX...",
+     "..XX.XdXXdXXXXXXXXXXXdXXdX.XX..",
+     ".XX.........................XX.",
+     "XX...........................XX",
+     "X...aCCCCCCCCCCCCCCCCCCCCCa...X",
+     "XX..C..Ŕ.. .... ..Ŕ.ŏŏłKKKC..XX",
+     ".d..C................őłKKKC..d.",
+     ".X..C. ...............ŨKKKC..X.",
+     ".X..Cń.................KKKC..X.",
+     ".d..Cń.................KKKC..d.",
+     ".X..C................. KKKC..X.",
+     ".X..C..................KKKC..X.",
+     ".X..C..................KKKC..X.",
+     ".X..C..................K.uC..X.",
+     ".X..C..................K*ÊC..X.",
+     ".X..C..........ŀ.......K..C..X.",
+     ".X..C .................K..C..X.",
+     ".X..CŠ.................K..C..X.",
+     ".X..Cńš................KKKC..X.",
+     ".X..Cńń............... KKKC..X.",
+     ".X..Cń................ KKKC..X.",
+     ".d..C.................ŌKKKC..d.",
+     ".X..C.................ŌKKKC..X.",
+     ".X..Cš................ŌKKKC..X.",
+     ".d..CńŖ...............ŌKKKC..d.",
+     "XX..CńńŒ....... .......KKKC..XX",
+     "X...aCCCCCCCCCCCCCCCCCCCCCa...X",
+     "XX...........................XX",
+     ".XX.........................XX.",
+     "..XX.XdXXdXXXXXXXXXXXdXXdX.XX..",
+     "...XXX...................XXX..."]
+  # y=35
+  - ["...XXX...................XXX...",
+     "..XX.XdĸĸdXXXXXXXXXXXdĸĸdX.XX..",
+     ".XX.........................XX.",
+     "XX...........................XX",
+     "X...aCCCCCCCCCCCCCCCCCCCCCa...X",
+     "XX..C.... .....Ł.. .ŀőłKKKC..XX",
+     ".d..C..................KKKC..d.",
+     ".Ļ..C................. KKKC..ĺ.",
+     ".Ļ..Cŀ.................KKKC..ĺ.",
+     ".d..C .................KKKC..d.",
+     ".X..C..................KKKC..X.",
+     ".X..C..................KKKC..X.",
+     ".X..C................. KKKC..X.",
+     ".X..C..................K*ÊC..X.",
+     ".X..C..................K..C..X.",
+     ".X..C..................K..C..X.",
+     ".X..C................. K..C..X.",
+     ".X..C..................K..C..X.",
+     ".X..Cŀ.................KKKC..X.",
+     ".X..Cń.................KKKC..X.",
+     ".X..C .................KKKC..X.",
+     ".d..C..................KKKC..d.",
+     ".Ļ..C..................KKKC..ĺ.",
+     ".Ļ..C.................ŁKKKC..ĺ.",
+     ".d..Cš.................KKKC..d.",
+     "XX..Cńŀ .. . ...Ł..... KKKC..XX",
+     "X...aCCCCCCCCCCCCCCCCCCCCCa...X",
+     "XX...........................XX",
+     ".XX.........................XX.",
+     "..XX.XdĶĶdXXXXXXXXXXXdĶĶdX.XX..",
+     "...XXX...................XXX..."]
+  # y=36
+  - ["..CCCCÅ.................CCCCC..",
+     ".CCCCCĦÂÂdXXXXXXXXXXXdÂÂCCCCCC.",
+     "CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC",
+     "CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC",
+     "CCCCaCCCCCCCCCCCCCCCCCCCCCaCCCC",
+     "CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC",
+     "CCCCCCCCCCCCCCCCCCCCCCCCCCCCCĢÁ",
+     ".ÇCCCCCCCCCCCCCCCCCCCCCCCCCCCÅ.",
+     ".ÇCCCCCCCCCCCCCCCCCCCCCCCCCCCÅ.",
+     ".dCCCCCCCCCCCCCCCCCCCCCCCCCCCd.",
+     ".XCCCCCCCCCCCCCCCCCCCCCCCCCCCX.",
+     ".XCCCCCCCCCCCCCCCCCCCCCCCCCCCX.",
+     ".XCCCCCCCCCCCCCCCCCCCCCCCÊCCCX.",
+     ".XCCCCCCCCCCCCCCCCCCCCCC..CCCX.",
+     ".XCCCCCCCCCCCCCCCCCCCCCC..CCCX.",
+     ".XCCCCCCCCCCCCC CCCCCCCC..CCCX.",
+     ".XCCCCCCCCCCCCCCCCCCCCCC..CCCX.",
+     ".XCCCCCCCCCCCCCCCCCCCCCCCCCCCX.",
+     ".XCCCCCCCCCCCCCCCCCCCCCCCCCCCX.",
+     ".XCCCCCCCCCCCCCCCCCCCCCCCCCCCX.",
+     ".XCCCCCCCCCCCCCCCCCCCCCCCCCCCX.",
+     ".dCCCCCCCCCCCCCCCCCCCCCCCCCCCd.",
+     ".ÇCCCCCCCCCCCCCCCCCCCCCCCCCCCÅ.",
+     ".ÇCCCCCCCCCCCCCCCCCCCCCCCCCCCÅ.",
+     "ÂģCCCCCCCCCCCCCCCCCCCCCCCCCCCCC",
+     "CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC",
+     "CCCCaCCCCCCCCCCCCCCCCCCCCCaCCCC",
+     "CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC",
+     "CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC",
+     ".CCCCCCÁÁdXXXXXXXXXXXdÁÁğCCCCC.",
+     "..CCCCC.................ÇCCCC.."]

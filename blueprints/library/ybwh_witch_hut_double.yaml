@@ -1,0 +1,192 @@
+name: ybwh_witch_hut_double
+description: "ybwh witch hut double: double witch hut on stilts in oak"
+facing: south
+site: near
+meta:
+  tags: [ house, hut, stilts ]
+  style: rustic
+  author: YUNGNICKYOUNG (YUNG-GANG)
+  source: https://github.com/YUNG-GANG/YUNGs-Better-Witch-Huts
+  url: https://raw.githubusercontent.com/YUNG-GANG/YUNGs-Better-Witch-Huts/9dae4e7ab320c98fd5925d97e59b87c39f278483/Common/src/main/resources/data/betterwitchhuts/structure/witch_hut_double.nbt
+  license: LGPL-3.0
+  license_file: licenses/YUNG-GANG-YUNGs-Better-Witch-Huts.txt
+  sha256: 6dbdd8c6e0a553de8eacdc8df75277466c74897e51740944bd5f3fa3007c67b2
+  created: 2026-12-06
+  size: [ 15, 13, 9 ]
+  blocks: 466
+  materials: { oak_log: 108, oak_planks: 101, oak_fence: 78, spruce_slab: 75, spruce_stairs: 35, brown_stained_glass: 13 }
+  feasibility: creative
+  uncraftable: { brown_stained_glass: 13, barrel: 1, brewing_stand: 1, redstone: 1, water_cauldron: 1 }
+  unplaceable: 164
+roles:
+  wood_log: { default: oak_log, accept: "^(oak|spruce|birch|jungle|acacia|dark_oak|mangrove|cherry|pale_oak)_(log|wood)$", wood: true }
+  wood_fence: { default: oak_fence, accept: "^(oak|spruce|birch|jungle|acacia|dark_oak|mangrove|cherry|pale_oak)_fence$", wood: true }
+  wood_fence_gate: { default: spruce_fence_gate, accept: "^(oak|spruce|birch|jungle|acacia|dark_oak|mangrove|cherry|pale_oak)_fence_gate$", wood: true }
+  wood_trapdoor: { default: spruce_trapdoor, accept: "^(oak|spruce|birch|jungle|acacia|dark_oak|mangrove|cherry|pale_oak)_trapdoor$", wood: true }
+  wood_slab: { default: spruce_slab, accept: "^(oak|spruce|birch|jungle|acacia|dark_oak|mangrove|cherry|pale_oak)_slab$", wood: true }
+palette:
+  "B": {"block":"brown_stained_glass"}
+  "L": {"role":"wood_log","state":{"axis":"y"}}
+  "l": {"role":"wood_log","state":{"axis":"x"}}
+  "P": {"block":"oak_planks"}
+  "A": {"role":"wood_log","state":{"axis":"z"}}
+  "p": {"block":"spruce_planks"}
+  "F": {"role":"wood_fence"}
+  "S": {"block":"oak_stairs","state":{"half":"bottom","shape":"straight","facing":"west"}}
+  "f": {"role":"wood_fence_gate","state":{"facing":"south","open":"true"}}
+  "T": {"role":"wood_trapdoor","state":{"half":"bottom","facing":"north","open":"true"}}
+  "s": {"role":"wood_slab","state":{"type":"bottom"}}
+  "C": {"block":"oak_stairs","state":{"half":"bottom","shape":"straight","facing":"east"}}
+  "t": {"role":"wood_trapdoor","state":{"half":"bottom","facing":"west","open":"true"}}
+  "G": {"block":"glass_pane"}
+  "D": {"role":"wood_trapdoor","state":{"half":"bottom","facing":"north","open":"false"}}
+  "E": {"role":"wood_trapdoor","state":{"half":"bottom","facing":"south","open":"true"}}
+  "H": {"block":"oak_stairs","state":{"half":"top","shape":"straight","facing":"east"}}
+  "I": {"block":"spruce_stairs","state":{"half":"bottom","shape":"straight","facing":"east"}}
+  "J": {"role":"wood_slab","state":{"type":"top"}}
+  "K": {"role":"wood_fence_gate","state":{"facing":"north","open":"true"}}
+  "M": {"block":"spruce_stairs","state":{"half":"bottom","shape":"straight","facing":"south"}}
+  "W": {"block":"water_cauldron"}
+  "N": {"block":"spruce_stairs","state":{"half":"top","shape":"straight","facing":"north"}}
+  "O": {"block":"spruce_stairs","state":{"half":"top","shape":"straight","facing":"south"}}
+  "Q": {"block":"spruce_stairs","state":{"half":"top","shape":"straight","facing":"east"}}
+  "R": {"role":"wood_trapdoor","state":{"half":"bottom","facing":"west","open":"false"}}
+  "r": {"block":"redstone_wire"}
+  "U": {"role":"wood_trapdoor","state":{"half":"bottom","facing":"east","open":"true"}}
+  "V": {"block":"petrified_oak_slab","state":{"type":"bottom"}}
+  "c": {"block":"chest","state":{"facing":"west"}}
+  "b": {"block":"blue_bed","state":{"part":"foot","facing":"south"}}
+  "X": {"block":"blue_bed","state":{"part":"head","facing":"south"}}
+  "Y": {"block":"chest","state":{"facing":"east"}}
+  "Z": {"block":"barrel","state":{"facing":"up","open":"false"}}
+  "a": {"block":"black_bed","state":{"part":"foot","facing":"south"}}
+  "d": {"block":"black_bed","state":{"part":"head","facing":"south"}}
+  "e": {"block":"brewing_stand"}
+  ".": air
+layers:
+  # y=0
+  - ["",
+     "        B    B",
+     "",
+     "",
+     "  FFFS  B B",
+     " BF FB",
+     "",
+     " B   B",
+     " F   F  B B  B",
+     "",
+     " F   F",
+     " BF FB",
+     ""]
+  # y=1
+  - ["",
+     "        L    L",
+     "",
+     "",
+     "  FFS.  L L",
+     " LFFFL",
+     " F   F",
+     " LFFFL",
+     " F   F  L L  L",
+     " F   F",
+     " F   F",
+     " LFFFL",
+     ""]
+  # y=2
+  - ["",
+     "        LF  FL",
+     "        F    F",
+     "",
+     " FPS..  L L",
+     " PPPPP",
+     " PPPPPF",
+     "lllllll F F  F",
+     " APPPA  LFL FL",
+     " AP PA",
+     " APPPA",
+     "lllllll",
+     " A   A"]
+  # y=3
+  - ["",
+     "        LFFFFL",
+     "        F    F",
+     "        F    F",
+     " F....  LFL  F",
+     " F.FFF  F F  F",
+     " F....CFF F  F",
+     " LfPPL  F F  F",
+     " PT.cP  LFLFFL",
+     " Ps.bP",
+     " PF.XP",
+     " LPPPL",
+     ""]
+  # y=4
+  - ["        A    A",
+     "       llllllll",
+     "        APPPPA",
+     "        AP PPA",
+     " ..... HAPAPPA",
+     " ......HAPAPPA",
+     " ..T...CAPAPPA",
+     " L.PGL HAPAPPA",
+     "tP...P llllllll",
+     " G...P  A    A",
+     " PD..P",
+     " LPGPL",
+     "    E"]
+  # y=5
+  - ["",
+     "        LPPPPL",
+     "        PY..WP",
+     "        P...NP",
+     "       FLKL.OP",
+     "       F..P.PP",
+     "sIJ......FP.aP",
+     "sIpPPL F MPZdP",
+     "sIJ..P FFFLPPL",
+     "sIJ..P",
+     "sIJ..P",
+     "sIpPPL",
+     "sIJ"]
+  # y=6
+  - ["         T  T",
+     "       tLPGGPL",
+     "        G....PU",
+     "        G...rG",
+     "       tL.L.eP",
+     "       ...P.PP",
+     "   sIO...RG..G",
+     "   sIps..tP .PU",
+     "   sIps...LPGL",
+     "   sIps  JJJJJJ",
+     "   sIps",
+     "   sIps",
+     "   sIQs"]
+  # y=7
+  - ["       ssssssss",
+     "       MMMMMMMM",
+     "       JpJJJJpJ",
+     "        P....P",
+     "        PPL..P",
+     "       ...PV P",
+     "        ..P..P",
+     "         JpJJpJ",
+     "         ssssss",
+     "",
+     "",
+     "",
+     ""]
+  # y=8
+  - ["",
+     "",
+     "",
+     "       ssssssss",
+     "       MMMMMMMM",
+     "        JJpJJpJ",
+     "         ssssss",
+     "",
+     "",
+     "",
+     "",
+     "",
+     ""]

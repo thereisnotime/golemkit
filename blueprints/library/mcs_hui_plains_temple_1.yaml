@@ -1,0 +1,313 @@
+name: mcs_hui_plains_temple_1
+description: "mcs hui plains temple 1: Hui village temple: polished andesite, deepslate, red accents"
+facing: north
+site: near
+meta:
+  tags: [ temple, decoration ]
+  style: asian
+  author: Silicon23
+  source: https://github.com/Silicon23/MoreChineseStructures
+  url: https://raw.githubusercontent.com/Silicon23/MoreChineseStructures/3da53915cd7658b5085f5926ff0205ebd30ee9d9/data/mcs/structure/village/hui/plains_temple_1.nbt
+  license: MIT
+  license_file: licenses/Silicon23-MoreChineseStructures.txt
+  sha256: 505bb765f3b29f0920a5740fd8837cf3413b26c865024a8838ae277ce8a160c2
+  created: 2026-12-06
+  size: [ 13, 17, 13 ]
+  blocks: 893
+  materials: { cobblestone_slab: 409, red_concrete: 133, polished_andesite: 104, stripped_acacia_log: 86, polished_andesite_slab: 41, acacia_door: 27 }
+  feasibility: creative
+  uncraftable: { red_concrete: 133, polished_andesite: 104, red_glazed_terracotta: 18, red_banner: 16, gold_block: 9, iron_bars: 4, lantern: 4, brewing_stand: 2, deepslate_bricks: 2, polished_deepslate: 2 }
+roles:
+  wood_slab: { default: acacia_slab, accept: "^(oak|spruce|birch|jungle|acacia|dark_oak|mangrove|cherry|pale_oak)_slab$", wood: true }
+  wood_door: { default: acacia_door, accept: "^(oak|spruce|birch|jungle|acacia|dark_oak|mangrove|cherry|pale_oak)_door$", wood: true, kind: door }
+  wood_fence_gate: { default: acacia_fence_gate, accept: "^(oak|spruce|birch|jungle|acacia|dark_oak|mangrove|cherry|pale_oak)_fence_gate$", wood: true }
+  wood_stairs: { default: acacia_stairs, accept: "^(oak|spruce|birch|jungle|acacia|dark_oak|mangrove|cherry|pale_oak)_stairs$", wood: true }
+palette:
+  "A": {"block":"polished_andesite"}
+  "D": {"block":"deepslate_bricks"}
+  "S": {"block":"stone_bricks"}
+  "d": {"block":"polished_deepslate"}
+  "R": {"block":"red_concrete"}
+  "G": {"block":"gold_block"}
+  "r": {"block":"red_glazed_terracotta","state":{"facing":"west"}}
+  "B": {"block":"red_glazed_terracotta","state":{"facing":"south"}}
+  "C": {"block":"red_glazed_terracotta","state":{"facing":"north"}}
+  "E": {"block":"red_glazed_terracotta","state":{"facing":"east"}}
+  "c": {"block":"cobblestone_slab","state":{"type":"double"}}
+  "s": {"role":"wood_slab","state":{"type":"double"}}
+  "a": {"block":"stripped_acacia_log","state":{"axis":"y"}}
+  "F": {"block":"stripped_acacia_log","state":{"axis":"z"}}
+  "H": {"block":"stripped_acacia_log","state":{"axis":"x"}}
+  "I": {"block":"polished_andesite_slab","state":{"type":"double"}}
+  "J": {"role":"wood_door","state":{"facing":"east","half":"lower","open":"false","hinge":"left"}}
+  "K": {"role":"wood_door","state":{"facing":"east","half":"lower","open":"false","hinge":"right"}}
+  "L": {"role":"wood_door","state":{"facing":"south","half":"lower","open":"false","hinge":"right"}}
+  "M": {"role":"wood_door","state":{"facing":"north","half":"lower","open":"false","hinge":"left"}}
+  "N": {"role":"wood_door","state":{"facing":"south","half":"lower","open":"false","hinge":"left"}}
+  "O": {"role":"wood_door","state":{"facing":"north","half":"lower","open":"false","hinge":"right"}}
+  "P": {"role":"wood_door","state":{"facing":"west","half":"lower","open":"false","hinge":"right"}}
+  "Q": {"role":"wood_door","state":{"facing":"west","half":"lower","open":"false","hinge":"left"}}
+  "T": {"role":"wood_door","state":{"facing":"east","half":"upper","open":"false","hinge":"left"}}
+  "U": {"role":"wood_door","state":{"facing":"east","half":"upper","open":"false","hinge":"right"}}
+  "V": {"role":"wood_door","state":{"facing":"south","half":"upper","open":"false","hinge":"right"}}
+  "W": {"role":"wood_door","state":{"facing":"north","half":"upper","open":"false","hinge":"left"}}
+  "X": {"role":"wood_door","state":{"facing":"south","half":"upper","open":"false","hinge":"left"}}
+  "Y": {"role":"wood_door","state":{"facing":"north","half":"upper","open":"false","hinge":"right"}}
+  "Z": {"role":"wood_door","state":{"facing":"west","half":"upper","open":"false","hinge":"right"}}
+  "b": {"role":"wood_door","state":{"facing":"west","half":"upper","open":"false","hinge":"left"}}
+  "f": {"role":"wood_fence_gate","state":{"facing":"east","open":"true"}}
+  "e": {"role":"wood_stairs","state":{"facing":"east","half":"top","shape":"straight"}}
+  "g": {"role":"wood_fence_gate","state":{"facing":"south","open":"true"}}
+  "h": {"role":"wood_stairs","state":{"facing":"south","half":"top","shape":"straight"}}
+  "i": {"role":"wood_stairs","state":{"facing":"north","half":"top","shape":"straight"}}
+  "j": {"role":"wood_fence_gate","state":{"facing":"north","open":"true"}}
+  "l": {"block":"lantern","state":{"hanging":"true"}}
+  "k": {"role":"wood_stairs","state":{"facing":"west","half":"top","shape":"straight"}}
+  "m": {"role":"wood_fence_gate","state":{"facing":"west","open":"true"}}
+  "n": {"role":"wood_slab","state":{"type":"top"}}
+  "o": {"block":"cobblestone_slab","state":{"type":"top"}}
+  "p": {"block":"iron_bars"}
+  "q": {"block":"cobblestone_slab","state":{"type":"bottom"}}
+  "t": {"block":"polished_andesite_slab","state":{"type":"bottom"}}
+  "u": {"block":"polished_andesite_slab","state":{"type":"top"}}
+  "w": {"block":"brewing_stand"}
+  "x": {"block":"red_wall_banner","state":{"facing":"west"}}
+  "y": {"block":"red_wall_banner","state":{"facing":"north"}}
+  "z": {"block":"red_wall_banner","state":{"facing":"south"}}
+  "0": {"block":"red_wall_banner","state":{"facing":"east"}}
+  ".": air
+layers:
+  # y=0
+  - ["",
+     "",
+     "",
+     "   AAAAAAA",
+     "   AAAAAAA",
+     "   AAAAAAA",
+     "   AAAAAAA",
+     "   AAAAAAAADd",
+     "   AAAAAAAASd",
+     "   AAAAAAAASD",
+     "   AAAAAAA",
+     "   AAAAAAA",
+     "   AAAAAAA",
+     "   AAAAAAA",
+     "",
+     "",
+     ""]
+  # y=1
+  - [".............",
+     ".............",
+     "..ARRRARRRA..",
+     "..Rw......R..",
+     "..R.......R..",
+     "..R.......R..",
+     "..A.......A..",
+     "..RAA........",
+     "..RAA.......",
+     "..RAA........",
+     "..A.......A..",
+     "..R.......R..",
+     "..R.......R..",
+     "..Rw......R..",
+     "..ARRRARRRA..",
+     ".............",
+     "............."]
+  # y=2
+  - [".............",
+     ".............",
+     "..RLLNRLLNR..",
+     "..J.......P..",
+     "..J.......Q..",
+     "..K.......Q..",
+     "..R.......R..",
+     "..JGG........",
+     "..JG.........",
+     "..KGG........",
+     "..R.......R..",
+     "..J.......P..",
+     "..K.......P..",
+     "..K.......Q..",
+     "..RMMORMMOR..",
+     ".............",
+     "............."]
+  # y=3
+  - [".............",
+     ".............",
+     "..RVVXRVVXR..",
+     "..T.......Z..",
+     "..T.......b..",
+     "..U.......b..",
+     "..R.......R..",
+     "..TG.........",
+     "..TG.........",
+     "..UG.........",
+     "..R.......R..",
+     "..T.......Z..",
+     "..U.......Z..",
+     "..U.......b..",
+     "..RWWYRWWYR..",
+     ".............",
+     "............."]
+  # y=4
+  - ["..g...g......",
+     "..h...h...h..",
+     "feRCRCRCRCRk.",
+     "..r.......E..",
+     "..R.l...l.R..",
+     "..r.......E..",
+     "feR.......Rkm",
+     "..B.......R..",
+     "..RG......R..",
+     "..r.......R..",
+     "feR.......Rkm",
+     "..r.......B..",
+     "..R.l...l.R..",
+     "..r.......C..",
+     "feRBRrRBRrRkm",
+     "..i...i...i..",
+     "..j...j...j.."]
+  # y=5
+  - ["nocococococon",
+     "oscococococso",
+     "ccaHHHHHHHacc",
+     "ooF.y...y.Foo",
+     "ccFxp0.xp0Fcc",
+     "ooF.z...z.Foo",
+     "ccF.......Fcc",
+     "ooF.......Foo",
+     "ccF.......Fcc",
+     "ooF.......Foo",
+     "ccF.......Fcc",
+     "ooF.y...y.Foo",
+     "ccFxp0.xp0Fcc",
+     "ooF.z...z.Foo",
+     "ccaHHHHHHHacc",
+     "oscococococso",
+     "nocococococon"]
+  # y=6
+  - ["Iq.q.q.q.q.qI",
+     "qt.q.q.q.q.tq",
+     "..tcqcqcqct..",
+     "qqcuoooooucqq",
+     "..qoaHHHaoq..",
+     "qqcoF...Focqq",
+     "..qoF...Foq..",
+     "qqcoF...Focqq",
+     "..qoF...Foq..",
+     "qqcoF...Focqq",
+     "..qoF...Foq..",
+     "qqcoF...Focqq",
+     "..qoaHHHaoq..",
+     "qqcuoooooucqq",
+     "..tcqcqcqct..",
+     "qt.q.q.q.q.tq",
+     "Iq.q.q.q.q.qI"]
+  # y=7
+  - [".............",
+     ".............",
+     ".............",
+     "...RRRRRRR...",
+     "...Ra...aR...",
+     "...R.....R...",
+     "...R.....R...",
+     "...R.....R...",
+     "...R.....R...",
+     "...R.....R...",
+     "...R.....R...",
+     "...R.....R...",
+     "...Ra...aR...",
+     "...RRRRRRR...",
+     ".............",
+     ".............",
+     "............."]
+  # y=8
+  - [".............",
+     "...cocococ...",
+     "..ococococo..",
+     ".ccRRRRRRRcc.",
+     ".ooRa...aR.o.",
+     ".ccR.....Rcc.",
+     ".ooR.....Roo.",
+     ".ccR.....Rcc.",
+     ".ooR.....Roo.",
+     ".ccR.....Rcc.",
+     ".ooR.....Roo.",
+     ".ccR.....Rcc.",
+     ".o.Ra...aRoo.",
+     ".ccRRRRRRRcc.",
+     "..ococococo..",
+     "...cocococ...",
+     "............."]
+  # y=9
+  - [".............",
+     ".uq.q.q.q.qu.",
+     ".qt.q.q.q.tq.",
+     "...tcqcqct...",
+     ".qqcuHHHucqq.",
+     "...qccoccq...",
+     ".qqcoo.oocqq.",
+     "...qccoccq...",
+     ".qqcco.occqq.",
+     "...qccoccq...",
+     ".qqcoo.oocqq.",
+     "...qccoccq...",
+     ".qqcuHHHucqq.",
+     "...tcqcqct...",
+     ".qt.q.q.q.tq.",
+     ".uq.q.q.q.qu.",
+     "............."]
+  # y=10
+  - [".............",
+     ".............",
+     ".............",
+     ".............",
+     "....AaaaA....",
+     ".....qcq.....",
+     "....qcccq....",
+     ".....qcq.....",
+     "....qcccq....",
+     ".....qcq.....",
+     "....qcccq....",
+     ".....qcq.....",
+     "....AaaaA....",
+     ".............",
+     ".............",
+     ".............",
+     "............."]
+  # y=11
+  - [".............",
+     ".............",
+     ".............",
+     ".............",
+     ".....AaA.....",
+     "......I......",
+     "......t......",
+     "......t......",
+     "......t......",
+     "......t......",
+     "......t......",
+     "......I......",
+     ".....AaA.....",
+     ".............",
+     ".............",
+     ".............",
+     "............."]
+  # y=12
+  - [".............",
+     ".............",
+     ".............",
+     ".............",
+     "......t......",
+     ".............",
+     ".............",
+     ".............",
+     ".............",
+     ".............",
+     ".............",
+     ".............",
+     "......t......",
+     ".............",
+     ".............",
+     ".............",
+     "............."]

@@ -149,12 +149,13 @@ just blueprint-fetch --force --keep-raw  # refetch, keep the downloads in bluepr
 ```
 
 `scripts/blueprint-fetch.ts` reads `blueprints/sources.yaml` (url, name, author, license, source
-page, tags, optional sha256, crop, facing), downloads each file with a generic User-Agent, one
+page, tags, optional style, category, sha256, crop, facing, max_blocks), downloads each file with a generic User-Agent, one
 request a second and nothing else sent, checks the sha256, converts it with the importer and
-fills `meta` with the author, source page, file url, license, tags and hash. Then it runs every
-result through the same checks as an LLM design (`unplaceableCells`, `floatingCells`) and asks
-`planWood` what `gather_materials` can't make, so the report says what a survival bot can
-build as it is.
+fills `meta` with the author, source page, file url, license, license text file, tags, style and
+hash. Then it runs every result through the same checks as an LLM design (`unplaceableCells`,
+`floatingCells`) and asks `planWood` what `gather_materials` can't make, writes that as
+`feasibility` into `meta`, and the report says what a survival bot can build as it is. A refetch
+of an unchanged file keeps its `created` date.
 
 ```yaml
 - name: box_house
@@ -166,14 +167,21 @@ build as it is.
   license_url: https://raw.githubusercontent.com/dr-where/custom-structure-example-datapack/<commit>/LICENSE
   redistribute: true
   tags: [house, hut, tiny]
+  style: rustic          # optional
 ```
 
 ### Licensing
 
-- `redistribute: true` only when the license lets us share a converted copy: CC0, CC-BY with
-  attribution, MIT, Apache, LGPL, public domain or explicit permission on the page. Those go to
-  `blueprints/library/` and are committed, with `LICENSES.md` (blueprint, author, license, source)
-  and the license texts in `blueprints/library/licenses/`.
+- `redistribute: true` only when the license lets us share a converted copy: MIT, Apache-2.0,
+  CC0-1.0, CC-BY, CC-BY-SA, LGPL, BSD or public domain (`ALLOWED_LICENSES`; the fetch stops on
+  anything else marked `redistribute: true`). Those go to `blueprints/library/` and are committed,
+  with the license texts in `blueprints/library/licenses/` and `LICENSES.md`, which is generated
+  from the blueprints' own `meta` (so a blueprint contributed by hand is listed too).
+- The license has to be in the repository and cover the structure files. Read the LICENSE and any
+  COPYING or NOTICE file: Moog's Voyager Structures keeps its code LGPL-3.0 but its `.nbt` files
+  "All Rights Reserved" (COPYING.md, since 2026-05-03), so its nine builds were taken out of the
+  library on 2026-12-06. Block swaps of vanilla structures (Repurposed Structures' outposts and
+  pyramids) are Mojang's layouts and stay out too.
 - Everything else (no license, unclear origin, non-commercial or no-derivatives) is written to
   `blueprints/downloaded/`, which is in `.gitignore`. Only its entry in `sources.yaml` is
   committed, so you can fetch it yourself. Use it by adding the folder to
@@ -185,31 +193,51 @@ build as it is.
 
 ### What's in the library
 
-Checked 2026-11-21. "buildable" means every block can be placed in build order, nothing floats,
-and `gather_materials` makes every item; otherwise the column says what stops it.
+Checked 2026-12-06: 32 blueprints, 21 of them large or huge (castles, keeps, towers, temples,
+palaces). The last column is `meta.feasibility` and what stops a survival bot: blocks with nothing
+to click in build order, floating blocks, and "special" blocks gather_materials can't make. Large
+mod structures are built for creative mode or a bot with a filled chest; `blueprint_search
+feasibility=mostly` finds the ones a survival bot gets close to.
 
-| blueprint | source, license | size | blocks | survival |
+| blueprint | author, license | size | blocks | feasibility |
 |---|---|---|---|---|
-| `box_house` | dr-where, CC0 | 5x6x6 | 98 | buildable |
-| `hui_farm` | MoreChineseStructures, MIT | 13x9x7 | 146 | composter, lantern (3 blocks) |
-| `cinch_farm_house` | Cinch's Abandoned Houses, MIT | 12x12x8 | 446 | mossy cobblestone, candle (4) |
-| `rs_mossy_well` | Repurposed Structures, LGPL-3.0 | 5x5x6 | 83 | a bell (1) |
-| `mvs_small_well` | Moog's Voyager Structures, LGPL-3.0 | 8x6x5 | 52 | chains (2) |
-| `yungs_wood_bridge` | YUNG's Bridges, LGPL-3.0 | 4x17x5 | 138 | prismarine wall stand-ins (4) |
-| `mvs_wheat_farm` | Moog's, LGPL-3.0 | 15x16x5 | 294 | barrel, hay, lantern... (13) |
-| `cinch_taiga_house` | Cinch, MIT | 12x13x14 | 688 | bookshelves, stained glass pane (29) |
-| `cinch_basic_house` | Cinch, MIT | 11x9x9 | 370 | bricks, campfire (61) |
-| `mvs_desert_house` | Moog's, LGPL-3.0 | 9x12x8 | 335 | sandstone wall, barrel, loom... (83) |
-| `hui_small_house` | MoreChineseStructures, MIT | 7x7x7 | 164 | polished andesite, quartz, concrete (71) |
-| `mvs_small_swamp_house` | Moog's, LGPL-3.0 | 10x9x11 | 281 | 2 unplaceable; beehive, smoker (16) |
-| `mvs_barn` | Moog's, LGPL-3.0 | 15x18x10 | 803 | 14 unplaceable; barrel, lantern... (28) |
-| `ganlan_stilt_house` | MoreChineseStructures, MIT | 9x10x8 | 295 | 13 unplaceable, 3 floating; lantern, deepslate tiles (13) |
-| `mvs_horse_pen` | Moog's, LGPL-3.0 | 7x7x6 | 129 | 24 unplaceable; iron bars, cauldron (5) |
-| `mvs_watchtower` | Moog's, LGPL-3.0 | 13x13x27 | 1085 | 8 unplaceable, 8 floating; banners, polished andesite (72) |
-| `hui_well` | MoreChineseStructures, MIT | 11x11x12 | 491 | deepslate bricks, anvil... (161) |
-| `yurt` | MoreChineseStructures, MIT | 13x13x8 | 373 | glazed terracotta, quartz (258) |
-| `mvs_sunzi_gate` | Moog's, LGPL-3.0 | 11x17x17 | 915 | terracotta, mossy stone bricks (476) |
-| `mvs_house` | Moog's, LGPL-3.0 | 20x20x17 | 1268 | 1240 unplaceable (horizontal log beams with nothing to click), plus 72 decor blocks |
+| `box_house` | dr-where, CC0-1.0 | 5x6x6 | 98 | survival |
+| `cinch_basic_house` | Cinchtail, MIT | 11x9x9 | 370 | mostly (61 special: bricks, campfire, oak_pressure_plate) |
+| `cinch_farm_house` | Cinchtail, MIT | 12x12x8 | 446 | mostly (4 special: mossy_cobblestone, red_candle) |
+| `cinch_taiga_house` | Cinchtail, MIT | 12x13x14 | 688 | mostly (29 special: light_gray_stained_glass_pane, bookshelf, chiseled_bookshelf) |
+| `ganlan_stilt_house` | Silicon23, MIT | 9x10x8 | 295 | creative (13 unplaceable; 3 floating; 13 special: deepslate_tiles, lantern, barrel) |
+| `hui_farm` | Silicon23, MIT | 13x9x7 | 146 | mostly (3 special: lantern, composter) |
+| `hui_small_house` | Silicon23, MIT | 7x7x7 | 164 | creative (71 special: smooth_quartz, polished_andesite, calcite) |
+| `hui_well` | Silicon23, MIT | 11x11x12 | 491 | creative (161 special: polished_andesite, chiseled_tuff_bricks, lectern) |
+| `mcs_castle_base` | Silicon23, MIT | 31x31x37 | 12891 | creative (28 unplaceable; 1 floating; 4945 special: smooth_sandstone, diorite_wall, polished_andesite) |
+| `mcs_castle_top` | Silicon23, MIT | 31x31x18 | 1944 | creative (203 unplaceable; 111 floating; 784 special: smooth_quartz, diorite_wall, polished_diorite) |
+| `mcs_ganlan_temple` | Silicon23, MIT | 19x20x19 | 1829 | creative (1212 unplaceable; 71 special: barrel, oak_hanging_sign, lantern) |
+| `mcs_hui_plains_temple_1` | Silicon23, MIT | 13x17x13 | 893 | creative (294 special: red_concrete, polished_andesite, red_glazed_terracotta) |
+| `mcs_sky_palace_2` | Silicon23, MIT | 17x33x22 | 1986 | mostly (13 unplaceable; 2 floating; 228 special: red_concrete, smooth_quartz, polished_andesite) |
+| `mcs_sky_palace_3` | Silicon23, MIT | 17x32x20 | 1788 | creative (42 unplaceable; 2 floating; 139 special: red_concrete, polished_andesite, lantern) |
+| `mcs_temple_cherry` | Silicon23, MIT | 26x15x10 | 745 | mostly (114 special: red_terracotta) |
+| `mcs_temple_desert_base` | Silicon23, MIT | 33x37x14 | 3805 | creative (16 unplaceable; 8 floating; 1101 special: smooth_sandstone, sandstone, cut_sandstone) |
+| `mcs_temple_forest` | Silicon23, MIT | 17x19x12 | 1180 | creative (18 unplaceable; 4 floating; 319 special: polished_andesite, smooth_red_sandstone, smooth_sandstone) |
+| `mcs_temple_hills` | Silicon23, MIT | 21x21x32 | 2133 | mostly (171 special: polished_andesite, brown_terracotta, lantern) |
+| `mcs_temple_plains` | Silicon23, MIT | 17x21x14 | 1398 | mostly (4 unplaceable; 320 special: polished_andesite, red_terracotta, red_concrete) |
+| `mcs_temple_savanna` | Silicon23, MIT | 19x21x14 | 1302 | mostly (13 unplaceable; 13 floating; 106 special: smooth_sandstone, sandstone, polished_andesite) |
+| `mcs_temple_snow` | Silicon23, MIT | 13x17x13 | 1179 | creative (606 special: calcite, snow_block, white_concrete) |
+| `mcs_temple_sunflower` | Silicon23, MIT | 21x19x20 | 2696 | mostly (15 unplaceable; 611 special: smooth_quartz, white_concrete_powder, white_concrete) |
+| `rs_mossy_well` | TelepathicGrunt, LGPL-3.0 | 5x5x6 | 83 | mostly (1 special: bell) |
+| `uad_ice_spike_temple` | TelepathicGrunt, LGPL-3.0 | 19x21x17 | 1516 | creative (1514 special: packed_ice, ice, blue_ice) |
+| `ybei_end_tower` | YUNGNICKYOUNG, LGPL-3.0 | 29x29x27 | 3794 | creative (3 unplaceable; 3 floating; 3525 special: end_stone_bricks, obsidian, end_stone_brick_wall) |
+| `ybei_end_tower_broken` | YUNGNICKYOUNG, LGPL-3.0 | 29x29x25 | 3732 | creative (3 unplaceable; 3 floating; 3446 special: end_stone_bricks, obsidian, end_stone_brick_wall) |
+| `ybf_battle_bridge_gate` | YUNGNICKYOUNG, LGPL-3.0 | 11x19x20 | 1873 | creative (5 unplaceable; 1510 special: nether_bricks, red_nether_bricks, orange_terracotta) |
+| `ybf_keep` | YUNGNICKYOUNG, LGPL-3.0 | 37x25x32 | 8230 | creative (328 unplaceable; 324 floating; 7162 special: nether_bricks, red_nether_bricks, yellow_terracotta) |
+| `ybom_parthenon_0` | YUNGNICKYOUNG, LGPL-3.0 | 50x25x24 | 11447 | creative (3847 unplaceable; 8632 special: dark_prismarine, prismarine_bricks, prismarine_wall) |
+| `ybwh_witch_hut_double` | YUNGNICKYOUNG, LGPL-3.0 | 15x13x9 | 466 | creative (164 unplaceable; 17 special: brown_stained_glass, barrel, brewing_stand) |
+| `yungs_wood_bridge` | YUNGNICKYOUNG, LGPL-3.0 | 4x17x5 | 138 | mostly (4 special: prismarine_wall) |
+| `yurt` | Silicon23, MIT | 13x13x8 | 373 | creative (258 special: smooth_quartz, blue_glazed_terracotta, white_banner) |
+
+`mcs_castle_base` and `mcs_castle_top` are the two halves of one castle (the top goes on the base,
+18 more layers); the sky palace halls and `ybf_keep` are jigsaw pieces whose connectors are left
+out. `ybom_parthenon_0` is built for under water. Whole YUNG jungle temples (33000+ blocks) are
+over the library limit and the MCS pagoda tower comes in three stacked sections; they aren't in.
 
 Local only (`blueprints/downloaded/`): `abridged_stone_bridge` (MIT stated only on Modrinth, no
 license in the repo), `totw_tower_bottom` (CC-BY-NC-SA), `mineflayer_smallhouse1` and
@@ -218,6 +246,85 @@ manual slot.
 
 Most "can't make" items are decoration (lanterns, barrels, banners, bookshelves). In creative mode
 `gather_materials` takes them from the creative inventory, so everything above builds there.
+
+## Contributing a blueprint
+
+The shared library is meant to grow. A build can come in two ways: as a source in
+`blueprints/sources.yaml` that anyone can refetch (preferred for files in a public repository), or
+imported by hand from a file you have.
+
+**License rules.** Only builds whose author lets anyone share a modified copy:
+
+- yes: MIT, Apache-2.0, CC0-1.0, CC-BY-3.0/4.0, CC-BY-SA-3.0/4.0, LGPL-2.1/3.0, BSD, Unlicense,
+  public domain, your own build (pick one of these for it);
+- no: no license, "all rights reserved", non-commercial (NC) or no-derivatives (ND), a license
+  that only the Modrinth or CurseForge page states while the repository has none, a repository
+  whose license covers the code but not the structure files (check COPYING, NOTICE, README), a
+  collection of other people's builds, block swaps of vanilla structures, and Planet Minecraft
+  downloads unless the page itself states one of the licenses above.
+
+Record the attribution exactly as the source gives it: the author as the copyright line or the
+repository credits them, the license as its SPDX id, the page, and the license text.
+
+**From a repository: add a source.** Pin the url to a commit, add the sha256, and fetch it:
+
+```yaml
+- name: my_keep                       # lowercase, digits, _; unique
+  url: https://raw.githubusercontent.com/<owner>/<repo>/<40-char commit>/<path>/keep.nbt
+  sha256: <sha256sum of the file>
+  page: https://github.com/<owner>/<repo>
+  author: <as credited>
+  license: MIT
+  license_url: https://raw.githubusercontent.com/<owner>/<repo>/<same commit>/LICENSE
+  redistribute: true
+  tags: [castle, keep, tower]         # categories come from these
+  style: medieval
+  max_blocks: 9000                    # when it has more than 4000 blocks
+  notes: what it is, main materials, anything odd
+```
+
+```sh
+just blueprint-fetch --only my_keep --check   # convert and report, write nothing
+just blueprint-fetch --only my_keep           # write blueprints/library/my_keep.yaml and the license text
+just blueprint-check                          # rewrites nothing; --fix updates LICENSES.md if it says so
+```
+
+**From a file: import it.**
+
+```sh
+just blueprint-import keep.schem --out blueprints/library --name my_keep \
+  --tags castle,keep,tower --style medieval \
+  --license CC-BY-4.0 --author "Jane Builder" --source https://example.org/jane/keep \
+  --url https://example.org/jane/keep.schem --license-file LICENSE.txt
+```
+
+Writing into `blueprints/library/` (or any folder with a `LICENSES.md`), the import refuses to run
+without `--license`, `--author` and `--source` (an https page), refuses licenses outside the list,
+needs `--license-file` unless the license requires no notice (CC0, Unlicense, public domain), copies
+that text to `licenses/<name>.txt`, writes `feasibility` into `meta`, rewrites `LICENSES.md` and
+runs the library checks on the result. `--category` overrides the categories from the tags.
+
+**Preview it** before you commit: `just blueprint-preview my_keep` (every layer and the materials),
+or `just blueprint-preview my_keep --top`; in game, `!blueprint_show my_keep` and `!build_plan
+template=my_keep preview=true`.
+
+**The checks it must pass.** `just blueprint-check` (part of `just check`) validates every file in
+`blueprints/` and `blueprints/library/`:
+
+| check | |
+|---|---|
+| parses | the blueprint format (schema, palette, rows of equal length) |
+| blocks | every role's block (and fallback) is a 1.21.1 block or item; modded blocks are errors in the shared library |
+| preview | the text drawing renders |
+| size | at most 128 on a side, 30000 blocks, a 2 MB YAML file |
+| names | unique across both folders; a shared file is called `<name>.yaml` |
+| attribution (shared) | `meta.license` from the list, `meta.author`, `meta.source` (https), `meta.tags`, `meta.feasibility`, `meta.license_file` existing under `licenses/` (unless no notice is needed) |
+| LICENSES.md (shared) | matches the blueprints' meta exactly |
+
+`just blueprint-check --full` adds the survival simulation and fails when `meta.feasibility` is out
+of date; `--fix` rewrites the computed meta (size, blocks, materials, feasibility) and `LICENSES.md`;
+`--dir <folder>` and `--shared <folder>` check other folders (your own library, a pull request's).
+Then add the build to the table above and open a pull request.
 
 ## Capture
 
@@ -261,6 +368,38 @@ the ground: layer 4 row 1 col 1 "#" (cobblestone). Fix them and call blueprint_d
 A design that passes is saved to the learned library with author, `source: designed`, the date,
 size, block count and materials, and the reply carries a top-view preview. `save=false` only
 checks. Any player can have a design checked; saving it is for owners.
+
+## Generated designs
+
+Some designs are code, not files: a fortress sized to its site, an ice palace with a number of
+towers. A generator registers itself once at module load and then behaves like a library entry:
+`blueprint_list`, `blueprint_search` and `blueprint_show` list it (marked `generated`, with its
+knobs) and `build template=<name>` builds it.
+
+```ts
+import { registerGenerated } from './blueprint-library.ts'
+
+registerGenerated('ice_palace', (agent, knobs) => icePalaceBlueprint(Number(knobs.towers), String(knobs.ice)), {
+  description: 'an ice palace with corner towers',
+  tags: ['castle', 'palace', 'ice'],
+  settings: 'icePalace',                 // knob values come from settings.icePalace
+  knobs: {
+    towers: { description: 'corner towers', default: 4, min: 0, max: 8 },
+    ice: { description: 'wall block', default: 'packed_ice', values: ['packed_ice', 'blue_ice', 'snow_block'] }
+  },
+  source: 'src/skills/icePalacePlan.ts'
+})
+```
+
+- `make(agent, knobs)` gets the agent (settings, data folder, storage) and the knob values: each
+  knob's default, overlaid with `settings.<settings>` (`knobValues`). It returns a `Blueprint`, or
+  `null` when it has nothing to offer right now; cache inside it if generating is slow.
+- `agentLibrary(agent)` is every library plus the generated designs (they come last and win by
+  name); `build`, `build_plan` and the library actions use it. A generator that throws is reported
+  in the library's errors and left out.
+- The entry shows `generated, knobs towers=4 (0-8), ice=packed_ice (packed_ice|blue_ice|snow_block)
+  (settings.icePalace)`, and its tags get `generated`.
+- `unregisterGenerated(name)` and `generatedDesigns()` are there for tests and tools.
 
 ## Rename and delete
 
@@ -324,7 +463,11 @@ gzipped Create structure with modded blocks and an Axiom `.bp`, and checks detec
 and checks that all four import to the same YAML; it also covers the block limit and crop
 suggestion, capture from a fake world, design checks (good, floating, oversized, unknown block,
 unplaceable state), search ranking, the policy, path safety with symlinks, the learned library
-and the actions with a fake agent.
+and the actions with a fake agent. It also covers the metadata (categories, size classes, style
+guesses, feasibility), the category, style and feasibility filters, generated designs with knobs
+from settings, the library check and LICENSES.md, and `withMeta` touching only the meta block; and
+it checks that every blueprint in `blueprints/library/` has a feasibility, an allowed license and
+a category.
 
 On a live server, `scripts/library-test.ts` designs a kiosk, builds it, captures it, builds the
 copy elsewhere, imports `blueprints/import/well.schem` and builds it, and checks the policy with
