@@ -29,6 +29,8 @@ export interface BoardUnit {
   doneBy?: string
   doneAt?: number
   ms?: number
+  /** What sort of work ('clear': dig the site out before building); missing: the job's main work. */
+  kind?: string
   /** Kind-specific numbers (a build unit's box: y0 y1 x0 x1). */
   area?: Record<string, number>
 }
@@ -61,7 +63,8 @@ export interface GroupJob {
 }
 
 export interface Board {
-  version: 1
+  /** 2: units may carry a kind (a build job's clear units). Older boards are read the same. */
+  version: 2
   group: string
   job?: GroupJob
   /** Finished, stopped or replaced jobs, newest last, without their units. */
@@ -76,7 +79,7 @@ export const HISTORY_MAX = 5
 export const JOIN_WINDOW_MS = 30_000
 
 export function emptyBoard (group: string): Board {
-  return { version: 1, group, history: [] }
+  return { version: 2, group, history: [] }
 }
 
 /** A board read from disk: anything odd becomes an empty board for the group. Pure. */
@@ -84,7 +87,7 @@ export function normalizeBoard (raw: unknown, group: string): Board {
   if (!raw || typeof raw !== 'object') return emptyBoard(group)
   const b = raw as Partial<Board>
   const job = b.job && typeof b.job === 'object' && Array.isArray(b.job.units) ? { ...b.job, marks: Array.isArray(b.job.marks) ? b.job.marks : [], members: b.job.members ?? {} } : undefined
-  return { version: 1, group: typeof b.group === 'string' ? b.group : group, ...(job ? { job } : {}), history: Array.isArray(b.history) ? b.history : [] }
+  return { version: 2, group: typeof b.group === 'string' ? b.group : group, ...(job ? { job } : {}), history: Array.isArray(b.history) ? b.history : [] }
 }
 
 const live = (j: GroupJob | undefined): j is GroupJob => !!j && (j.status === 'running' || j.status === 'paused')

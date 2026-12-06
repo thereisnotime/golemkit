@@ -2,9 +2,11 @@
 // group board (src/core/group/boardPlan.ts), so several bots work at once without standing on
 // each other, and the owner's chat order. Each band of layers is split west to east into strips
 // of at least minWidth columns; a unit waits for the unit of the nearest band below in its own
-// strip (its support), so each bot can work up a strip of its own. Unit tests:
+// strip (its support), so each bot can work up a strip of its own. Before any of them, clear
+// units dig the site out top-down (clearCells: the design's air and the natural ground over the
+// design), so the bots work at the open surface instead of in tunnels on a slope. Unit tests:
 // test/group-build-plan.test.ts. Docs: docs/guide/groups.md.
-import type { BoardUnit } from '../core/group/boardPlan.ts'
+import type { BoardUnit, GroupJob } from '../core/group/boardPlan.ts'
 import type { PlanCell, Section } from './bigBuildPlan.ts'
 
 export interface UnitArea { y0: number, y1: number, x0: number, x1: number }
@@ -68,6 +70,117 @@ export function splitUnits (sections: readonly Section[], cells: readonly PlanCe
   return units
 }
 
+// ------------------------------------------------------------------ clearing the site
+
+/**
+ * The cells to dig out before building: every cell the design wants as air, and in each column
+ * every cell the design leaves unset above the column's lowest solid cell, up to topY (natural
+ * ground over the design: a hillside over the plaza). What is under a column's lowest solid cell
+ * is the ground the design stands on and stays. Same coordinates as the cells given. Pure.
+ */
+export function clearCells<T extends PlanCell> (cells: readonly T[], topY?: number): PlanCell[] {
+  if (!cells.length) return []
+  const top = topY ?? Math.max(...cells.map(c => c.y))
+  const set = new Set<string>()
+  const lowest = new Map<string, number>()
+  const out: PlanCell[] = []
+  for (const c of cells) {
+    set.add(`${c.x},${c.y},${c.z}`)
+    if (c.role === 'air') out.push({ x: c.x, y: c.y, z: c.z, role: 'air' })
+    else if (solid(c)) { const k = `${c.x},${c.z}`; lowest.set(k, Math.min(lowest.get(k) ?? Infinity, c.y)) }
+  }
+  for (const [k, y0] of lowest) {
+    const [x, z] = k.split(',').map(Number) as [number, number]
+    for (let y = y0 + 1; y <= top; y++) if (!set.has(`${x},${y},${z}`)) out.push({ x, y, z, role: 'air' })
+  }
+  return out
+}
+
+/** Bands of layers to clear, top-down: `layers` layers each (default 4). Pure. */
+export function clearBands (cells: readonly { y: number }[], layers = 4): [number, number][] {
+  if (!cells.length) return []
+  let lo = Infinity
+  let hi = -Infinity
+  for (const c of cells) { if (c.y < lo) lo = c.y; if (c.y > hi) hi = c.y }
+  const n = Math.max(1, layers)
+  const out: [number, number][] = []
+  for (let y1 = hi; y1 >= lo; y1 -= n) out.push([Math.max(lo, y1 - n + 1), y1])
+  return out
+}
+
+export interface ClearOptions extends SplitOptions {
+  /** Layers per clear band (default 4). */
+  clearLayers?: number
+  /** The x range the strips are cut from (the design's, so clear and build strips match). */
+  minX?: number
+  maxX?: number
+}
+
+/**
+ * Appends clear units to build units: the clear cells cut into bands top-down and strips (the
+ * build's strips), empty ones dropped. A clear unit waits for the clear unit right above it in its
+ * strip; build units with no dependencies (the bottom band) wait for the lowest clear units in
+ * their columns, so in each strip the site is dug out from the top before anything is built.
+ * Clear units get levels below every build unit (the top band lowest), so a bot takes them first.
+ * Build units keep their index, state and other dependencies (a migrated job). Pure.
+ */
+export function withClearUnits (build: readonly BoardUnit[], clear: readonly PlanCell[], o: ClearOptions = {}): BoardUnit[] {
+  const units = build.map(u => ({ ...u, deps: [...u.deps] }))
+  if (!clear.length) return units
+  const minX = o.minX ?? Math.min(...clear.map(c => c.x))
+  const maxX = o.maxX ?? Math.max(...clear.map(c => c.x))
+  const strips = stripBounds(minX, maxX, o)
+  const bands = clearBands(clear, o.clearLayers ?? 4)
+  const count = new Map<string, number>()
+  for (const c of clear) {
+    const b = bands.findIndex(([y0, y1]) => c.y >= y0 && c.y <= y1)
+    const s = strips.findIndex(([x0, x1]) => c.x >= x0 && c.x <= x1)
+    if (b < 0 || s < 0) continue
+    count.set(`${b},${s}`, (count.get(`${b},${s}`) ?? 0) + 1)
+  }
+  const above = new Map<number, number>() // strip -> index of the last clear unit made in it (the one above)
+  bands.forEach(([y0, y1], b) => {
+    strips.forEach(([x0, x1], s) => {
+      const n = count.get(`${b},${s}`)
+      if (!n) return
+      const i = units.length
+      const up = above.get(s)
+      units.push({ i, level: b - bands.length, deps: up === undefined ? [] : [up], weight: Math.max(1, Math.ceil(n / 10)), state: 'todo', kind: 'clear', area: { y0, y1, x0, x1 } })
+      above.set(s, i)
+    })
+  })
+  for (const u of units) {
+    if (u.kind === 'clear' || u.deps.length || !u.area) continue
+    const a = u.area
+    const lows = strips.map((st, s) => ({ st, i: above.get(s) })).filter(x => x.i !== undefined && x.st[0] <= a.x1! && x.st[1] >= a.x0!).map(x => x.i!)
+    u.deps = lows
+  }
+  return units
+}
+
+/** The job spec version with clear units; a build job of an older spec gets them on load. */
+export const GROUP_SPEC_VERSION = 2
+
+/** A build job posted before clear units (spec v1): it needs them inserted. Pure. */
+export const needsClearUnits = (job: Pick<GroupJob, 'kind' | 'spec' | 'units'>) => job.kind === 'build' && Number(job.spec?.v ?? 1) < GROUP_SPEC_VERSION && !job.units.some(u => u.kind === 'clear')
+
+/**
+ * An older build job with clear units inserted (withClearUnits): build units keep their index and
+ * done state; a build unit someone holds whose dependencies are no longer finished is let go
+ * (its renewal is refused, so the bot drops it and takes a clear unit). Pure.
+ */
+export function migrateClearUnits (job: GroupJob, clear: readonly PlanCell[], o: ClearOptions = {}): GroupJob {
+  if (!needsClearUnits(job)) return job
+  const units = withClearUnits(job.units, clear, o)
+  const fin = (i: number) => { const x = units[i]; return !x || x.state === 'done' || x.state === 'skipped' }
+  const freed = units.map(u => {
+    if (u.state !== 'todo' || !u.holder || u.deps.every(fin)) return u
+    const { holder: _h, leaseUntil: _l, ...rest } = u
+    return rest
+  })
+  return { ...job, spec: { ...job.spec, v: GROUP_SPEC_VERSION }, units: freed }
+}
+
 /** A cell is in a unit's area. Pure. */
 export const inArea = (a: Record<string, number> | undefined, c: { x: number, y: number }) => !!a && c.y >= a.y0! && c.y <= a.y1! && c.x >= a.x0! && c.x <= a.x1!
 
@@ -81,6 +194,8 @@ export function spreadScore (u: BoardUnit, others: readonly BoardUnit[]): number
 // ------------------------------------------------------------------ the job spec
 
 export interface GroupBuildSpec {
+  /** GROUP_SPEC_VERSION when posted (missing: 1, no clear units). */
+  v?: number
   design: string
   knobs: Record<string, string | number | boolean>
   origin: { x: number, y: number, z: number }

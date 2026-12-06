@@ -73,7 +73,14 @@ export interface StandMemory {
   breakOut?: (p: { x: number, y: number, z: number }) => boolean
   inside?: (p: { x: number, y: number, z: number }) => boolean
   unbuilt?: (p: { x: number, y: number, z: number }) => boolean
+  /** Targets that needed a breakout in this build: not broken out for again (filled in by standFor). */
+  brokeOut?: Set<string>
+  /** Breakouts that broke nothing (the way out was open, only long): after a few, no more in this build. */
+  openBreakouts?: number
 }
+
+/** Breakouts through open cells (nothing broken) one build may make before it stops trying. */
+const OPEN_BREAKOUTS_MAX = 3
 
 export function newStandMemory (opts: Omit<StandMemory, 'failed'> = {}): StandMemory {
   return { failed: new Set(), ...opts }
@@ -117,8 +124,15 @@ async function standFor (bot: Bot, refPos: Vec3, target: Vec3, occupied: { x: nu
     const dest = c ? vec(bot, 0, 0, 0).set(c.x + 0.5, c.y, c.z + 0.5) : flySpot(bot, target, occupied)
     if (await flyNear(bot, dest, signal)) {
       if (distToBlock(eyeOf(bot), P(refPos)) <= PLACE_REACH) return true
-    } else if (memory?.breakOut && await breakOut(bot, signal, memory.breakOut, log) && await flyNear(bot, dest, signal)) {
-      if (distToBlock(eyeOf(bot), P(refPos)) <= PLACE_REACH) return true
+    } else if (memory?.breakOut && mayBreakOut(memory, target)) {
+      // once per target: out under the sky and still no flight back means the cell waits for the
+      // retry pass (Jax flew out and back into a tunnel every few seconds, breaking nothing)
+      const out = await breakOut(bot, signal, memory.breakOut, log)
+      if (out) {
+        memory.brokeOut!.add(standKey(P(target)))
+        if (out.breaks === 0) memory.openBreakouts = (memory.openBreakouts ?? 0) + 1
+        if (await flyNear(bot, dest, signal) && distToBlock(eyeOf(bot), P(refPos)) <= PLACE_REACH) return true
+      }
     }
     // no flight gets there: walking won't either (the flight search covers every free cell
     // round both ends), so don't spend a path budget on each stand spot
@@ -148,24 +162,30 @@ async function standFor (bot: Bot, refPos: Vec3, target: Vec3, occupied: { x: nu
  * the fewest of its own blocks (`may`) on the way to a cell under open sky and flies out there.
  * True when it got out; false when it wasn't shut in or there is no way it may take.
  */
-async function breakOut (bot: Bot, signal: AbortSignal, may: (p: { x: number, y: number, z: number }) => boolean, log?: Logger): Promise<boolean> {
+function mayBreakOut (memory: StandMemory, target: Vec3): boolean {
+  memory.brokeOut ??= new Set()
+  return !memory.brokeOut.has(standKey(P(target))) && (memory.openBreakouts ?? 0) < OPEN_BREAKOUTS_MAX
+}
+
+async function breakOut (bot: Bot, signal: AbortSignal, may: (p: { x: number, y: number, z: number }) => boolean, log?: Logger): Promise<{ breaks: number } | null> {
   const at = (p: { x: number, y: number, z: number }) => bot.blockAt(vec(bot, p.x, p.y, p.z))
   const free = (p: { x: number, y: number, z: number }) => { const b = at(p); return !!b && b.boundingBox === 'empty' }
   const me = bot.entity.position
   const up = { x: me.x, y: me.y + 40, z: me.z }
-  if (planFlight(me, up, p => free({ x: Math.floor(p.x), y: Math.floor(p.y), z: Math.floor(p.z) }))) return false // not shut in
+  if (planFlight(me, up, p => free({ x: Math.floor(p.x), y: Math.floor(p.y), z: Math.floor(p.z) }))) return null // not shut in
   const sky = (p: { x: number, y: number, z: number }) => { for (let y = p.y; y <= p.y + 24; y++) if (!free({ ...p, y })) return false; return true }
   const plan = escapePlan(me, free, p => { const b = at(p); return !!b && b.boundingBox !== 'empty' && may(p) }, sky)
-  if (!plan || !plan.path.length) return false
-  log?.info('creative: shut in, breaking out through my own blocks', { from: `${Math.floor(me.x)} ${Math.floor(me.y)} ${Math.floor(me.z)}`, breaks: plan.breaks.length })
+  if (!plan || !plan.path.length) return null
+  // a way out through open cells only is a long way round, not being shut in: not worth an info line
+  log?.[plan.breaks.length ? 'info' : 'debug']('creative: shut in, breaking out through my own blocks', { from: `${Math.floor(me.x)} ${Math.floor(me.y)} ${Math.floor(me.z)}`, breaks: plan.breaks.length })
   for (const c of plan.path) {
     for (const q of [c, { ...c, y: c.y + 1 }]) {
       const b = at(q)
       if (b && b.boundingBox !== 'empty') await digBlock(bot, b, signal)
     }
-    if (!await flyNear(bot, vec(bot, c.x + 0.5, c.y, c.z + 0.5), signal)) return false
+    if (!await flyNear(bot, vec(bot, c.x + 0.5, c.y, c.z + 0.5), signal)) return null
   }
-  return true
+  return { breaks: plan.breaks.length }
 }
 
 /** A free point in the air beside a target (creative flying), outside the cells being filled. */

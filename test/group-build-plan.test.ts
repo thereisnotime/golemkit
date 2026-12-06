@@ -1,8 +1,10 @@
 // Group builds, the pure parts (src/skills/groupBuildPlan.ts): units from the cathedral's
-// sections, their dependencies, the spread score, the same-job check and the owner's order.
+// sections, their dependencies, the spread score, the same-job check and the owner's order; the
+// clear units (top-down, dependencies, migration of an older job).
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { stripBounds, splitUnits, inArea, spreadScore, sameBuild, parseGroupOrder, originFor } from '../src/skills/groupBuildPlan.ts'
+import { stripBounds, splitUnits, inArea, spreadScore, sameBuild, parseGroupOrder, originFor, clearCells, clearBands, withClearUnits, migrateClearUnits, needsClearUnits, GROUP_SPEC_VERSION } from '../src/skills/groupBuildPlan.ts'
+import { emptyBoard, postJob, claimUnit, completeUnit, renewLease, normalizeBoard } from '../src/core/group/boardPlan.ts'
 import { planSections } from '../src/skills/bigBuildPlan.ts'
 import { placeCells, solidCells, rotate } from '../src/skills/blueprint.ts'
 import { brasiliaBlueprint, designBrasilia, brasiliaOptions } from '../src/skills/brasiliaCathedralPlan.ts'
@@ -81,4 +83,109 @@ test('the origin puts the ground layer on the block the owner stands on; the fir
   assert.equal(firstNamed('jax rax build the cathedral here', ['Rax', 'Jax']), 'Jax')
   assert.equal(firstNamed('rax, jax: status', ['Jax', 'Rax']), 'Rax')
   assert.equal(firstNamed('builders status', ['Jax', 'Rax']), null)
+})
+
+// ------------------------------------------------------------------ clearing the site first
+
+test('clear cells: the design air, and unset cells over a column\'s lowest solid cell up to the top; nothing under it', () => {
+  const tiny = [
+    { x: 0, y: 1, z: 0, role: 'stone' }, // a plaza block at y1
+    { x: 0, y: 3, z: 0, role: 'stone' }, // a rib over it, y2 unset between
+    { x: 1, y: 1, z: 0, role: 'stone' },
+    { x: 1, y: 2, z: 0, role: 'air' }
+  ]
+  const got = clearCells(tiny, 4).map(c => `${c.x},${c.y}`).sort()
+  assert.deepEqual(got, ['0,2', '0,4', '1,2', '1,3', '1,4'])
+  assert.ok(!got.includes('0,0'), 'the ground under the design stays')
+})
+
+test('clear bands: top-down, every layer once', () => {
+  assert.deepEqual(clearBands([{ y: 0 }, { y: 9 }], 4), [[6, 9], [2, 5], [0, 1]])
+})
+
+const clear = clearCells(cells)
+const xr = { minX: Math.min(...cells.map(c => c.x)), maxX: Math.max(...cells.map(c => c.x)) }
+const all = withClearUnits(units, clear, { strips: 4, minWidth: 10, ...xr })
+
+test('clear units: appended after the build units, top-down, each waiting for the one above in its strip', () => {
+  const cu = all.filter(u => u.kind === 'clear')
+  assert.ok(cu.length >= 4, `${cu.length} clear units`)
+  all.forEach((u, i) => assert.equal(u.i, i))
+  assert.deepEqual(all.slice(0, units.length).map(u => u.level), units.map(u => u.level), 'build units keep their place')
+  // every clear cell in exactly one clear unit
+  for (const c of clear.filter((_, k) => k % 37 === 0)) assert.equal(cu.filter(u => inArea(u.area, c)).length, 1)
+  for (const u of cu) {
+    assert.ok(u.level < Math.min(...units.map(v => v.level)), 'clear before build')
+    if (!u.deps.length) {
+      // the top of its strip: nothing above it in its columns
+      assert.ok(!cu.some(v => v !== u && v.area!.y0! > u.area!.y1! && v.area!.x0 === u.area!.x0))
+      continue
+    }
+    assert.equal(u.deps.length, 1)
+    const up = all[u.deps[0]!]!
+    assert.equal(up.kind, 'clear')
+    assert.equal(up.area!.x0, u.area!.x0)
+    assert.ok(up.area!.y0! > u.area!.y1!, 'the one above')
+    assert.ok(up.level < u.level, 'higher bands go first')
+  }
+})
+
+test('build units of the bottom band wait for the lowest clear unit of their strip', () => {
+  for (const u of all.slice(0, units.length)) {
+    const orig = units[u.i]!
+    if (orig.deps.length) { assert.deepEqual(u.deps, orig.deps); continue }
+    assert.ok(u.deps.length >= 1)
+    for (const d of u.deps) {
+      const c = all[d]!
+      assert.equal(c.kind, 'clear')
+      assert.ok(!all.some(v => v.kind === 'clear' && v.deps.includes(d)), 'the lowest one of its strip')
+    }
+  }
+})
+
+test('a claim on a fresh job takes the top clear units first, builds only once its strip is dug out', () => {
+  let board = postJob(emptyBoard('g'), { id: 'j', kind: 'build', name: 'c', spec: {}, units: all, by: 'Jax', now: 0 }).board
+  const first = claimUnit(board, 'Jax', 1)
+  assert.equal(first.unit!.kind, 'clear')
+  assert.equal(first.unit!.deps.length, 0)
+  assert.equal(first.unit!.area!.y1, Math.max(...clear.map(c => c.y)))
+  // finish the clear units in order: nothing to build is ready until its strip is cleared
+  board = first.board
+  let now = 2
+  for (;;) {
+    const r = claimUnit(board, 'Jax', now++)
+    if (!r.unit) break
+    if (r.unit.kind !== 'clear') {
+      const strip = all.filter(u => u.kind === 'clear' && u.area!.x0! <= r.unit!.area!.x1! && u.area!.x1! >= r.unit!.area!.x0!)
+      assert.ok(strip.every(u => r.board.job!.units[u.i]!.state === 'done'), 'its strip is cleared')
+      break
+    }
+    board = completeUnit(r.board, 'Jax', r.unit.i, now++).board
+  }
+})
+
+test('migration: an older job gets clear units, keeps done build units, lets go of a held one that now waits', () => {
+  const old = postJob(emptyBoard('g'), { id: 'j', kind: 'build', name: 'c', spec: { design: 'x' }, units, by: 'Jax', now: 0 }).board
+  const done = completeUnit(old, 'Rax', 1, 5).board
+  const held = claimUnit(done, 'Jax', 6, { leaseMs: 60_000 })
+  assert.equal(held.unit!.kind, undefined)
+  const job = held.board.job!
+  assert.ok(needsClearUnits(job))
+  const m = migrateClearUnits(job, clear, { strips: 4, minWidth: 10, ...xr })
+  assert.equal(m.spec.v, GROUP_SPEC_VERSION)
+  assert.ok(!needsClearUnits(m))
+  assert.equal(m.units[1]!.state, 'done')
+  assert.equal(m.units[1]!.doneBy, 'Rax')
+  assert.ok(m.units.some(u => u.kind === 'clear'))
+  assert.equal(m.units[held.unit!.i]!.holder, undefined, 'the held build unit is let go')
+  assert.equal(renewLease({ ...held.board, job: m }, 'Jax', held.unit!.i, 7).ok, false, 'its renewal is refused')
+  assert.equal(claimUnit({ ...held.board, job: m }, 'Jax', 8).unit!.kind, 'clear')
+  // a second load changes nothing
+  assert.equal(migrateClearUnits(m, clear, { strips: 4, minWidth: 10, ...xr }), m)
+})
+
+test('old boards (version 1) read as version 2 with their job intact', () => {
+  const b = normalizeBoard({ version: 1, group: 'g', job: { id: 'j', kind: 'build', units: units.slice(0, 2), spec: {} }, history: [] }, 'g')
+  assert.equal(b.version, 2)
+  assert.equal(b.job!.units.length, 2)
 })

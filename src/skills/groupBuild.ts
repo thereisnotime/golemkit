@@ -21,9 +21,9 @@ import { generatedDesigns, knobValues } from './blueprint-library.ts'
 import { parseKnobText } from './buildJobPlan.ts'
 import { resolveDesign } from './buildJobStore.ts'
 import { planSections } from './bigBuildPlan.ts'
-import { buildCells, cellsLeft, todoCount, flyToBuild, blockAt, type CellsJob } from './bigBuild.ts'
+import { buildCells, cellsLeft, todoCount, flyToBuild, blockAt, clearPlan, type CellsJob } from './bigBuild.ts'
 import { isCreative } from './creative.ts'
-import { splitUnits, spreadScore, inArea, sameBuild, parseGroupOrder, originFor, type GroupBuildSpec } from './groupBuildPlan.ts'
+import { splitUnits, withClearUnits, migrateClearUnits, needsClearUnits, clearCells, GROUP_SPEC_VERSION, spreadScore, inArea, sameBuild, parseGroupOrder, originFor, type GroupBuildSpec } from './groupBuildPlan.ts'
 
 type Ctx = Pick<ActionContext, 'bot' | 'agent' | 'signal' | 'log' | 'player' | 'caller'>
 
@@ -34,7 +34,7 @@ const KEEP = /_(sword|pickaxe|axe|shovel)$|^(bread|cooked_)/
 const key = (p: Pos) => `${p.x},${p.y},${p.z}`
 const FACINGS = ['north', 'south', 'east', 'west'] as const
 
-interface Design { bp: Blueprint, roles: ReturnType<typeof resolveRoles>, cells: WorldCell[] }
+interface Design { bp: Blueprint, roles: ReturnType<typeof resolveRoles>, cells: WorldCell[], clear: { bp: Blueprint, cells: WorldCell[] } }
 const designs = new Map<string, Design>()
 
 /** The job's blueprint, roles and world cells (kept for the last couple of jobs). */
@@ -45,7 +45,7 @@ function designFor (agent: Agent, job: GroupJob): Design | null {
   const bp = resolveDesign(agent, s.design, s.knobs)
   if (!bp) return null
   const turned = rotate(bp, s.facing as Facing)
-  d = { bp, roles: resolveRoles(turned, {}), cells: placeCells(turned, s.origin) }
+  d = { bp, roles: resolveRoles(turned, {}), cells: placeCells(turned, s.origin), clear: clearPlan(turned, s.origin) }
   if (designs.size >= 2) designs.delete(designs.keys().next().value!)
   designs.set(job.id, d)
   return d
@@ -59,6 +59,34 @@ function boardOf (agent: Pick<Agent, 'settings'>): { store: BoardStore, settings
   if (!g) return 'I am in no group (golem.yaml group:)'
   const raw = (agent.settings.group ?? {}) as { strips?: number, minWidth?: number }
   return { store: g.store, settings: { ...g.settings, strips: Number(raw.strips) || 4, minWidth: Number(raw.minWidth) || 10 } }
+}
+
+/** The units of a group build: the clear units (the site dug out top-down) and the build units. */
+function groupUnits (cells: WorldCell[], maxBlocks: number, o: { strips: number, minWidth: number }): BoardUnit[] {
+  const split = { strips: o.strips, minWidth: o.minWidth, ...xRange(cells) }
+  return withClearUnits(splitUnits(planSections(cells, { maxBlocks }), cells, split), clearCells(cells), split)
+}
+
+const xRange = (cells: readonly Pos[]) => ({ minX: Math.min(...cells.map(c => c.x)), maxX: Math.max(...cells.map(c => c.x)) })
+
+/**
+ * A job posted before clear units (an older spec) gets them now, on the board, by whichever bot
+ * loads it first: build units keep their state, a held build unit that now waits for clearing is
+ * let go. True when it changed the board.
+ */
+async function migrateJob (agent: Agent, b: Exclude<ReturnType<typeof boardOf>, string>, d: Design, job: GroupJob): Promise<boolean> {
+  if (!needsClearUnits(job)) return false
+  const split = { strips: b.settings.strips, minWidth: b.settings.minWidth, ...xRange(d.cells) }
+  const clear = clearCells(d.cells)
+  const changed = await upd<boolean>(b.store, bd => {
+    if (!bd.job || bd.job.id !== job.id || !needsClearUnits(bd.job)) return { board: bd, value: false }
+    return { board: { ...bd, job: migrateClearUnits(bd.job, clear, split) }, value: true }
+  })
+  if (changed) {
+    const j = b.store.read().job
+    agent.log.info('group build: added clear units to an older job', { id: job.id, clear: j?.units.filter(u => u.kind === 'clear').length, units: j?.units.length })
+  }
+  return changed
 }
 
 const ownerOnly = (ctx: Pick<ActionContext, 'agent' | 'player'>) => (ctx.player && !ctx.agent.isOwner(ctx.player) ? `only my owner gives group jobs, ${ctx.player}` : null)
@@ -96,8 +124,8 @@ const groupPost = defineAction({
     const turned = rotate(bp, p.facing)
     const cells = placeCells(turned, origin)
     const maxBlocks = 1400
-    const units = splitUnits(planSections(cells, { maxBlocks }), cells, { strips: b.settings.strips, minWidth: b.settings.minWidth })
-    const spec: GroupBuildSpec = { design: p.design, knobs, origin, facing: p.facing, maxBlocks, box: bounds(turned, origin) }
+    const units = groupUnits(cells, maxBlocks, b.settings)
+    const spec: GroupBuildSpec = { v: GROUP_SPEC_VERSION, design: p.design, knobs, origin, facing: p.facing, maxBlocks, box: bounds(turned, origin) }
     const now = Date.now()
     const r = await upd<ReturnType<typeof postJob>>(b.store, board => {
       const x = postJob(board, { id: `${p.design}-${now.toString(36)}`, kind: 'build', name: p.design, spec: spec as unknown as Record<string, unknown>, units, by: agent.username, ...(ctx.player ? { orderedBy: ctx.player } : {}), now, same: sameBuild })
@@ -143,10 +171,11 @@ const ownsFor = (ctx: Ctx, roles: Design['roles'], marks: Set<string>) => (p: Po
   return !!n && Object.values(roles).some(r => roleAccepts(r, n))
 }
 
-function unitJob (ctx: Ctx, d: Design, job: GroupJob, label: string, cells: WorldCell[]): CellsJob {
+function unitJob (ctx: Ctx, d: Design, job: GroupJob, label: string, cells: WorldCell[], clearing = false): CellsJob {
   const s = job.spec as unknown as GroupBuildSpec
   const marks = new Set(job.marks)
-  return { label, bp: d.bp, roles: d.roles, origin: s.origin, facing: s.facing as Facing, cells, marks, owns: ownsFor(ctx, d.roles, marks), attempts: 4, keep: KEEP }
+  // a clear unit's blueprint is the air cells, already turned (clearPlan): its facing is the job's
+  return { label, bp: clearing ? d.clear.bp : d.bp, roles: d.roles, origin: s.origin, facing: s.facing as Facing, cells, marks, owns: ownsFor(ctx, d.roles, marks), attempts: 4, keep: KEEP }
 }
 
 /** Renews a lease every renewMs while `work` runs; a refused renewal aborts the work. Returns 'lost' then. */
@@ -170,14 +199,15 @@ async function runUnit (ctx: Ctx, b: Exclude<ReturnType<typeof boardOf>, string>
   const { store, settings } = b
   const job = store.read().job
   if (!job) return 'lost'
-  const cells = d.cells.filter(c => inArea(unit.area, c))
-  const label = `unit ${unit.i + 1}/${job.units.length}`
+  const clearing = unit.kind === 'clear'
+  const cells = (clearing ? d.clear.cells : d.cells).filter(c => inArea(unit.area, c))
+  const label = `${clearing ? 'clear ' : ''}unit ${unit.i + 1}/${job.units.length}`
   const t0 = Date.now()
-  log.info('group build: unit', { unit: unit.i, level: unit.level, area: unit.area, cells: cells.length })
+  log.info('group build: unit', { unit: unit.i, kind: unit.kind ?? 'build', level: unit.level, area: unit.area, cells: cells.length })
   let before = 0
   const r = await underLease(ctx, settings.renewMs, () => upd<boolean>(store, bd => { const x = renewLease(bd, me, unit.i, Date.now(), settings.leaseMs); return { board: x.board, value: x.ok } }), async (signal) => {
     const c = { ...ctx, signal }
-    const j = unitJob(c, d, job, label, cells)
+    const j = unitJob(c, d, job, label, cells, clearing)
     before = todoCount(cellsLeft(c, j))
     try {
       return await buildCells(c, j)
@@ -193,7 +223,7 @@ async function runUnit (ctx: Ctx, b: Exclude<ReturnType<typeof boardOf>, string>
   let err = r
   if (err) {
     // a few blocks the server won't take don't hold the group: the final check tries them again
-    const left = todoCount(cellsLeft(ctx, unitJob(ctx, d, store.read().job ?? job, label, cells)))
+    const left = todoCount(cellsLeft(ctx, unitJob(ctx, d, store.read().job ?? job, label, cells, clearing)))
     if (!/protected area|too close to spawn|won't build|may not dig|creative inventory/.test(err) && left <= Math.max(16, Math.ceil(before * 0.02))) err = null
   }
   if (err) {
@@ -221,7 +251,9 @@ async function runFinal (ctx: Ctx, b: Exclude<ReturnType<typeof boardOf>, string
   const r = await underLease(ctx, settings.renewMs, () => upd<boolean>(store, bd => { const x = renewFinal(bd, me, Date.now(), settings.leaseMs); return { board: x.board, value: x.ok } }), async (signal) => {
     const c = { ...ctx, signal }
     let missingBefore = 0
-    for (const u of job0.units) {
+    // the design's cells, unit by unit (clear units cover the same cells' air: nothing more to check)
+    const built = job0.units.filter(u => u.kind !== 'clear')
+    for (const u of built) {
       checkAborted(signal)
       const job = store.read().job ?? job0
       const j = unitJob(c, d, job, `unit ${u.i + 1}/${job0.units.length} (final check)`, d.cells.filter(x => inArea(u.area, x)))
@@ -233,7 +265,7 @@ async function runFinal (ctx: Ctx, b: Exclude<ReturnType<typeof boardOf>, string
     }
     const job = store.read().job ?? job0
     let missing = 0
-    for (const u of job0.units) missing += solidCells([...cellsLeft(c, unitJob(c, d, job, '', d.cells.filter(x => inArea(u.area, x))), true).place]).length
+    for (const u of built) missing += solidCells([...cellsLeft(c, unitJob(c, d, job, '', d.cells.filter(x => inArea(u.area, x))), true).place]).length
     return { missingBefore, missing }
   })
   if (r === 'lost') return ok('another bot took over the final check')
@@ -268,6 +300,7 @@ const groupBuild = defineAction({
       if (job.status !== 'running') return ok(`the group ${job.name} is ${job.status}`)
       const d = designFor(agent, job)
       if (!d) return fail(`can't make the ${job.name} design`)
+      if (await migrateJob(agent, b, d, job)) continue
       if (flown !== job.id) { const s = job.spec as unknown as GroupBuildSpec; await flyToBuild(ctx, s.box, s.origin); flown = job.id }
       const claim = await upd<ReturnType<typeof claimUnit>>(b.store, bd => { const x = claimUnit(bd, me, Date.now(), { leaseMs: b.settings.leaseMs, score: spreadScore }); return { board: x.board, value: x } })
       if (claim.unit) {

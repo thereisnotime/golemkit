@@ -505,7 +505,8 @@ export async function buildStructure (ctx: BuildCtx, params: BuildParams): Promi
     const cols = new Set(cells.map(c => `${c.x},${c.z}`))
     planned.cells = cells
     planned.fills = planned.fills.filter(f => cols.has(`${f.x},${f.z}`))
-    if (!solidCells(cells).length) return ok(`nothing of the ${bp.name} to build there`)
+    // air cells alone still count: a big build's site clearing is only cells to dig out
+    if (!cells.length) return ok(`nothing of the ${bp.name} to build there`)
   }
   const at = (p: Pos) => blockName(bot, p)
   const own = ownBlocks(agent)

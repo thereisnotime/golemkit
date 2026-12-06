@@ -14,6 +14,7 @@ import { rotate, placeCells, bounds, solidCells, diffCells, resolveRoles, roleAc
 import { buildStructure, ownBlocks } from './construction.ts'
 import { isCreative, takeFromCreative, clearCreativeSlots, cruiseTo } from './creative.ts'
 import { planSections, creativeRestock } from './bigBuildPlan.ts'
+import { clearCells, clearBands } from './groupBuildPlan.ts'
 import {
   newJob, sameTarget, archive, nextJobSection, sectionOf, designOf, swapsFor, swapBlueprint, jobProgress,
   type BuildJob, type JobSection, type KnobValues
@@ -47,6 +48,17 @@ export function bigBuildPlan (bp: Blueprint, origin: Pos, facing: Facing, maxBlo
   const turned = rotate(bp, facing)
   const cells = placeCells(turned, origin)
   return { turned, cells, sections: planSections(cells, { maxBlocks }) }
+}
+
+/**
+ * The site clearing of a build (groupBuildPlan.clearCells): a blueprint of air cells (the design's
+ * air and the natural ground over the design, same size and facing as `turned`, no site prep)
+ * and its world cells. Built with buildCells like any section: construction's clear pass digs
+ * them, natural blocks and the bot's own only, never a player's.
+ */
+export function clearPlan (turned: Blueprint, origin: Pos): { bp: Blueprint, cells: WorldCell[] } {
+  const bp: Blueprint = { ...turned, site: 'here', cells: clearCells(turned.cells, turned.height - 1).map(c => ({ x: c.x, y: c.y, z: c.z, role: 'air' })) }
+  return { bp, cells: placeCells(bp, origin) }
 }
 
 export const blockAt = (ctx: Ctx, p: Pos) => ctx.bot.blockAt(vec(ctx.bot, p.x, p.y, p.z))?.name
@@ -167,7 +179,8 @@ function jobFor (ctx: Ctx, bp: Blueprint, origin: Pos, facing: Facing, o: BigBui
     log.info('big build: another job was active, stopping it', { id: reg.active.id })
     reg = archive(reg, { ...reg.active, status: 'stopped', stoppedAt: now, current: undefined })
   }
-  job = newJob({ name: bp.name, kind: o.kind, origin, facing, plan: plan0(), now, ...(o.generator ? { generator: o.generator } : {}), ...(o.knobs ? { knobs: o.knobs } : {}), meta })
+  // a new job digs its site out first (top-down) before the sections; a job from before keeps its plan
+  job = newJob({ name: bp.name, kind: o.kind, origin, facing, plan: plan0(), now, ...(o.generator ? { generator: o.generator } : {}), ...(o.knobs ? { knobs: o.knobs } : {}), meta: { ...meta, clearFirst: true } })
   saveJobs(agent, { ...reg, active: job })
   return job
 }
@@ -258,6 +271,23 @@ export async function buildBig (ctx: Ctx, bp: Blueprint, origin: Pos, facing: Fa
 
   const attempts = Math.max(1, o.attempts ?? 4)
   const runSection = (job: BuildJob, s: JobSection): Promise<string | null> => buildCells(ctx, cellsJob(job, s))
+
+  if (!upkeep && first.meta?.clearFirst && !first.meta.cleared) {
+    // the site first, top-down: the bot always digs at the open surface, never builds in a tunnel
+    // under a hillside. The world says what is left, so a resumed run skips the bands already dug.
+    const turned = rotate(bp, facing)
+    const clear = clearPlan(turned, origin)
+    const roles = resolveRoles(turned, {})
+    const marks = marksOf(first)
+    const bands = clearBands(clear.cells)
+    for (const [k, [y0, y1]] of bands.entries()) {
+      checkAborted(signal)
+      const cells = clear.cells.filter(c => c.y >= y0 && c.y <= y1)
+      const err = await buildCells(ctx, { label: `clearing ${k + 1}/${bands.length}`, bp: clear.bp, roles, origin, facing, cells, marks, owns: () => false, attempts: 2, ...(o.keep ? { keep: o.keep } : {}) })
+      if (err) log.info('big build: clearing left blocks', { band: k, error: err.slice(0, 160) })
+    }
+    updateJob(agent, id, j => ({ ...j, meta: { ...j.meta, cleared: true } }))
+  }
 
   if (!upkeep) {
     for (;;) {
