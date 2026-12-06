@@ -23,7 +23,11 @@ export interface TripSettings {
   needWeapon: boolean
   /** Health (of 20) below which it doesn't leave. Default 12. */
   minHealth: number
-  /** A food trip leaves with this much health when the bar is under 18 (health doesn't come back by waiting then). Default 6. */
+  /**
+   * A food trip leaves with this much health when the bar is under 18 (health doesn't come back by
+   * waiting then) and it carries food it could eat first. With nothing to eat either, no health
+   * check holds a food trip: health can only come back through the food the trip is for. Default 6.
+   */
   foodMinHealth: number
   /** Turn back when the food left (bar + carried) drops to this fraction of what it left with. Default 0.5. */
   turnBackAt: number
@@ -131,7 +135,10 @@ export function planTripPrep (kit: TripKit, s: TripSettings, kind: TripKind, wai
   if (after < s.minFood && kind !== 'food' && !fedEnough && !waive.includes('food')) { missing.push(after ? `food ${after} of ${s.minFood} items` : 'no food to take along'); lacks.push('food') }
   // under 18 food health doesn't regenerate: waiting at home for 12 health never ends, so a food trip
   // goes from foodMinHealth (Pax sat at 6 health and 12 food refusing every food trip, 28 Nov 2026)
-  const needHealth = kind === 'food' && kit.bar < 18 ? Math.min(s.minHealth, s.foodMinHealth) : s.minHealth
+  // With no food to take along either, health can't come back at all: the only way to heal is the
+  // food the trip is for, so any health floor is a gate that waits forever (Pax at 1 health and a
+  // bar under 18 refused "searching 250 blocks out for food" 11 times a day, 6 Dec 2026).
+  const needHealth = kind !== 'food' || kit.bar >= 18 ? s.minHealth : after > 0 ? Math.min(s.minHealth, s.foodMinHealth) : 0
   if (kit.health < needHealth && !waive.includes('health')) { missing.push(`health ${Math.round(kit.health)}/20 (needs ${needHealth})`); lacks.push('health') }
   const starving = kind === 'food' && kit.bar <= STARVING_BAR
   return {

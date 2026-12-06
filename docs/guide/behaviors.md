@@ -899,7 +899,7 @@ checks it. A missing weapon or food is declared as requirement goals (`weapon`, 
 [requirements planner](./requirements) gets them on the spot: a sword from planks it carries or
 the nearest tree it can reach, food from animals in sight or its farm. Only what is still missing
 after that keeps it home: no weapon (`trips.needWeapon`, on by default), fewer than `trips.minFood` items (4) or under `trips.minHealth`
-health (12; a food trip with the food bar under 18 needs only `trips.foodMinHealth`, 6, since health doesn't come back by waiting then); the behaviour backs off with the reason and what was tried, e.g. `not ready for a trip
+health (12; a food trip with the food bar under 18 needs only `trips.foodMinHealth`, 6, since health doesn't come back by waiting then, and none at all with no food to take along either, since only the food the trip is for can heal it); the behaviour backs off with the reason and what was tried, e.g. `not ready for a trip
 (looking for sheep 120 blocks out): no weapon (weapon: can't now: a weapon: no oak log in sight, and I don't go looking at night)`. Food trips don't need food
 along (getting some is the point), nor does any trip with a food bar of 16 or more when there is
 no food in reach to take (the bar is what it brings; a bot starting from nothing would otherwise

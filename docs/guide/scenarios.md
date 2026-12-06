@@ -163,6 +163,7 @@ its head, feet and under it, then dig or climb its way out.
 | `tools_from_scratch` | empty inventory by day, 3 to 6 trees of one species, stone underground only or a boulder; goal: stone pickaxe and stone sword or better |
 | `wood_behind_drop` | bare plateau 4 to 10 high, trees only below past the edge; goal: logs, planks or a wooden tool |
 | `food_animals` | food 4 to 8, 3 to 6 cows, pigs, sheep, chickens, wooden sword or not; goal: food 6 higher |
+| `food_far_hurt` | health 1 to 5, food 7 to 14, no food, the only herd (3 to 5 cows, pigs, sheep) 70 to 95 blocks out so it takes a food trip, stone sword or not; goal: food 4 higher |
 | `bed_needed` | evening; sheep and 10 to 12 planks (a table, the bed and a wooden sword), sheep with shears, or 12 string and planks; goal: a bed held or placed near home |
 
 A new generator goes into its category's file and the `GENERATORS` list; the unit tests check

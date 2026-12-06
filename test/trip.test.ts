@@ -233,3 +233,20 @@ test('planTripPrep: a food trip leaves from foodMinHealth when the bar is under 
   // other trips keep the normal rule
   assert.equal(planTripPrep(kit({ health: 6, bar: 12 }), S, 'wood').go, false)
 })
+
+test('planTripPrep: with nothing to eat and a bar under 18, no health floor holds a food trip (it would wait forever)', () => {
+  // Pax at 1 health, food bar under 18, no food: "searching 250 blocks out for food" refused all day
+  for (let health = 0.5; health <= 20; health += 0.5) {
+    for (let bar = 7; bar < 18; bar++) {
+      const p = planTripPrep(kit({ foodItems: 0, health, bar }), S, 'food')
+      assert.equal(p.go, true, `health ${health}, bar ${bar}`)
+      assert.ok(!p.lacks?.includes('health'))
+    }
+  }
+  // pantry food it can take along: it can eat and heal first, so foodMinHealth holds
+  assert.equal(planTripPrep(kit({ foodItems: 0, pantryItems: 8, health: 1, bar: 12 }), S, 'food').go, false)
+  // a full enough bar heals by waiting: minHealth holds
+  assert.equal(planTripPrep(kit({ foodItems: 0, health: 1, bar: 18 }), S, 'food').go, false)
+  // other trips keep their floor
+  assert.equal(planTripPrep(kit({ foodItems: 0, health: 1, bar: 12 }), S, 'wood', ['food']).go, false)
+})
