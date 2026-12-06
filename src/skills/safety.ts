@@ -10,13 +10,13 @@ import { safetyPlan, safetySettings, exitPoint, toDawnS, runRoom, newSafetyProgr
 import { homeThroughThreats } from './retreatPlan.ts'
 import { threatsAround, defenceOf, difficultyOf, bestCarriedWeapon, retreatOf } from './retreat.ts'
 import { recoverStep } from './retreatPlan.ts'
-import { fillerBlock, bestFood, roofAbove, shelteredHere } from './survival.ts'
+import { fillerBlock, bestFood, roofAbove, shelteredHere, sealHere, sealSpotNear } from './survival.ts'
 import { getHome, homeOffset, sameDimension, findStandable, dryLandOffsets } from './navigation.ts'
 import { creeperFuseLit, fightTarget, eatNow, fightFood, eyeReach } from './fight.ts'
 import { creeperSettingsOf, nearBase, litFor } from './creeper.ts'
 import { escorting } from './bodyguard.ts'
 import { pillarRefusalHere } from './hazard.ts'
-import { placeAt } from './world.ts'
+import { placeAt, digBlock } from './world.ts'
 import { runInline, sprintAway } from './escape.ts'
 import { hasRanged, weaponFlags } from './weapons.ts'
 
@@ -32,7 +32,6 @@ export function agentFor (bot: Bot): Agent | undefined { return agents.get(bot) 
 /** A fully drawn bow (or a crossbow): about 6 damage a shot, one shot every 1.2 s with aiming. */
 const BOW = { damage: 6, cooldownMs: 1200 }
 
-const HAND_DROPS = /^(dirt|grass_block|coarse_dirt|rooted_dirt|mud|clay|sand|red_sand|snow_block|podzol|mycelium|gravel)$/
 const SIDES = [[1, 0], [-1, 0], [0, 1], [0, -1]] as const
 const solid = (bot: Bot, p: any) => bot.blockAt(p)?.boundingBox === 'block'
 
@@ -148,6 +147,13 @@ export function readSituation (bot: Bot, agent: Agent, o: SituationOpts = {}): S
   const s = safetyOf(agent)
   // at a frozen night it is sealed in all the same (shelteredHere leaves such nights out for travel)
   const sealed = shelteredHere(bot, frozen, agent) || agent.currentAction?.name === 'bunker'
+  // can a dug shelter be sealed here (sealPlan.ts: snow layers, snow without a shovel, powder snow
+  // under the surface, a spot that failed); else the nearest ground that can, when it matters
+  const canDig = !!agent.canDig && !!agent.getAction?.('bunker')
+  const seal = canDig ? sealHere(bot) : null
+  const roofed = roofAbove(bot, 12) !== null
+  const diggable = !!floor && !onIce && !!seal?.ok
+  const digSpot = canDig && !onIce && !inWater && !(diggable && !roofed) && (dawn > 0 || raw.length > 0) ? sealSpotNear(bot, agent)?.dist ?? null : null
   return {
     health: bot.health,
     food: bot.food,
@@ -168,17 +174,19 @@ export function readSituation (bot: Bot, agent: Agent, o: SituationOpts = {}): S
     atHome: homeDist !== null && homeDist <= (o.homeRange ?? 8),
     bed: agent.getAction?.('sleep') && dawn > 0 ? (d => d === null ? null : { dist: d })(bedDist(bot)) : null,
     threats,
-    roofed: roofAbove(bot, 12) !== null,
+    roofed,
     sealed,
     onIce,
     inWater,
-    diggable: !!floor && floor.boundingBox === 'block' && !onIce && (blocks > 0 || HAND_DROPS.test(floor.name) || items.some(i => /_pickaxe$/.test(i.name))),
+    diggable,
+    digS: diggable ? seal!.digS : undefined,
+    digSpot,
     encloseBlocks: encloseCells(bot).length,
     protectedHere,
     exitDist: protectedHere ? exitPoint(me, homeHere, p => !!agent.protectedAreas?.isProtected({ x: p.x, y: me.y, z: p.z }), { maxDist: s.maxExitWalk, margin: 6 })?.dist ?? null : null,
     landDist: onIce || inWater ? landNear(bot)?.dist ?? null : null,
     runRoom: runRoomHere(bot, raw),
-    canDig: !!agent.canDig && !!agent.getAction?.('bunker'),
+    canDig,
     canPlace: agent.settings.canPlace !== false,
     headroom: freeAbove(bot),
     hazard: pillarRefusalHere(bot),
@@ -267,7 +275,12 @@ async function enclose (ctx: ActionContext): Promise<{ ok: boolean, note: string
     checkAborted(signal)
     const filler = fillerBlock(bot)
     if (!filler) break
-    try { await placeAt(bot, filler, cell, signal); placed++ } catch (e) { checkAborted(signal) }
+    try {
+      // a snow layer of 2 or more can't be placed into (one layer is replaced): dig it away first
+      const b = bot.blockAt(cell)
+      if (b?.name === 'snow' && Number((b.getProperties?.() as { layers?: unknown } | undefined)?.layers ?? 1) > 1) await digBlock(bot, b, signal)
+      await placeAt(bot, filler, cell, signal); placed++
+    } catch (e) { checkAborted(signal) }
   }
   const left = encloseCells(bot).length
   return left === 0 ? { ok: true, note: `walled in with ${placed} blocks` } : { ok: false, note: `walled in ${placed} of ${cells.length}, ${left} open` }

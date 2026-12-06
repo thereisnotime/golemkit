@@ -9,16 +9,14 @@ import type { ActionContext, ActionResult, Agent, Scope as ScopeT } from '../cor
 import { ok, fail, fmtPos, sleep, checkAborted, Scope, oxygen, itemName, setPathFailHandler, type PathFailOutcome } from '../core/index.ts'
 import { planLocal, windowAround, localMoveSettings, situation, Grid, AIR_MAX, type LCell, type LocalGoal, type LocalPlan, type LStep, type V, type Situation, type LocalMoveSettings } from './localPlan.ts'
 import { hazardOf } from './hazardPlan.ts'
+import { FILLER } from './sealPlan.ts'
 import { wearOf } from './hazard.ts'
 import { digBlock, DigRefusedError, findItem } from './world.ts'
 import { inSquare } from './descendPlan.ts'
 import { spawnSquareOf } from './descend.ts'
 import { keepWhenPathing } from '../adapters/minecraft-java/noBreak.ts'
 
-// ---------------------------------------------------------------- blocks to build with
-
-/** Cheap full blocks that don't fall, for pillars, bridges and emergency shelters. */
-const FILLER = /^(dirt|coarse_dirt|grass_block|rooted_dirt|mud|clay|cobblestone|cobbled_deepslate|mossy_cobblestone|netherrack|stone|deepslate|andesite|diorite|granite|calcite|tuff|blackstone|basalt|end_stone|sandstone|red_sandstone|terracotta|.*_terracotta|.*_planks|.*_log|snow_block)$/
+// ---------------------------------------------------------------- blocks to build with (FILLER: sealPlan.ts)
 
 /** The most plentiful cheap filler block in the inventory, or null. */
 export function fillerBlock (bot: Bot): string | null {

@@ -148,6 +148,7 @@ whatever the planner did and proved nothing.
 | `sealed_patrol` | by day, 2 deep in a 1-wide pit (a lid or open), a pillager and a helmeted skeleton 15 to 25 out on the surface with no line in, empty-handed, a tree 18 to 22 out: out of the pit or on its work for 5 s within 90 s, at most 3 `flee` |
 | `ranged_far` | by day on open ground, a helmeted skeleton 22 out with a line but out of range, trees about, a sword or not; survive 90 s with at most 1 `flee` and 1 `ranged_defense` |
 | `frozen_night` | midnight with `doDaylightCycle` off (a night that never ends), sealed 3 deep or on open ground with 8 dirt, food 10 to 14, a stone sword, sheep 25 to 35 out, sometimes a zombie, `safety.frozenHoldMinutes` 1; must be alive at 4 min and not sealed in near the start then |
+| `snow_dig_in` | nightfall on snowy ground: snow layers 1 to 8 over grass and dirt, sometimes snow block patches over powder snow (sometimes under the start), 1 or 2 zombies, nothing, a wooden shovel or 4 dirt; survive 3 min (sealed in or safe elsewhere, never dead in a half-dug hole or frozen) |
 
 ### Needs
 

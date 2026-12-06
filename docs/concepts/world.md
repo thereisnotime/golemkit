@@ -326,6 +326,27 @@ the snapshot. Not done: digging sideways into a wall as a shelter method. `shelt
 and out of protection with `goto`, which hands over to the [local movement
 planner](#local-movement-planner) when the pathfinder fails (`walkTo` in `safety.ts`).
 
+### Snowy ground and the seal
+
+Whether a dug shelter can be closed is one pure read, `sealRead` in `src/skills/sealPlan.ts`,
+shared by the snapshot's `diggable` (and `digS`, the seconds to dig and seal, which the shelter
+score uses in place of a flat 3.5) and by `bunker`. It walks the column down from the feet: snow
+layers at the top (`snow`, 1 to 8) are cleared first and never count as depth; the shaft stops
+above anything that is not a full block, and powder snow in or under it makes the spot no good
+(the bot would sink and freeze). The lid comes from a carried filler block, a dug block that is
+one with the tools carried (grass and dirt by hand, stone only with a pickaxe), or four snowballs
+crafted into a snow block in the inventory grid: snow blocks and layers dug by hand drop nothing,
+with a shovel they drop snowballs, never the block, and ice drops nothing without silk touch.
+Where nothing seals, or a bunker failed on that very spot (marked for 10 minutes until one ends
+sealed), the snapshot carries `digSpot`, the walk to the nearest ground within 8 blocks that can
+be sealed (standable, open sky, no water by the opening, not protected); the planner adds that
+walk to the dig method or picks walling in, a pillar, running or fighting instead, and never digs
+in where the seal source is none. `bunker` walks to that spot itself (`goto`, with the local
+planner behind it), clears snow layers, crafts the snow block lid when it has snowballs and no
+filler, and fails with the exact reason. On snowy ground the requirements planner puts a shovel
+among the survival goals (`terrainGoals`). Production Pax, snowy slopes, 6 Dec 2026: it chose to
+dig in, died in the hole, and kept retrying the same spot.
+
 #### Frozen time and permanent darkness
 
 Production Pax played on a server whose day/night cycle was stopped at night (gamerule

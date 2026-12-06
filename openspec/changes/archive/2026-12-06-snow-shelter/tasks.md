@@ -1,0 +1,5 @@
+- [x] sealPlan.ts: sealRead, dropOf, digSeconds, sealSpotOffsets, FILLER; tests for snow layers 1/8/thick, snow blocks with and without a shovel, powder snow under, ice, stone
+- [x] safety snapshot diggable/digS/digSpot from sealRead; planner walk to a sealable spot, never dig in with no seal source (tests)
+- [x] bunker: relocate, clear snow layers, powder snow stop, snowball lid, failed-spot memory; enclose clears thick snow layers
+- [x] requirements: shovel goal, terrainGoals on snowy ground, meet_needs (tests)
+- [x] scenario snow_dig_in; docs (world.md, scenarios.md)

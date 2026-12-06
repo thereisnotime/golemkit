@@ -311,7 +311,8 @@ export function requireWorld (bot: Bot, agent: Agent, s = requirementConfig(agen
     },
     avoid: [...avoidList(agent, now), ...(wo.avoid ?? [])],
     places: [...(() => { try { return rememberedFoodPlaces(agent, bot, s.radius, now) } catch { return [] } })(), ...(wo.places ?? [])],
-    starving: starvingNow(agent, bot, !!wo.relocate, now)
+    starving: starvingNow(agent, bot, !!wo.relocate, now),
+    snowy: near('snow', 6) || near('snow_block', 6) || near('powder_snow', 6)
   }
 }
 

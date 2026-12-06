@@ -325,4 +325,38 @@ const rangedFar: Generator = {
   }
 }
 
-export const SAFETY: Generator[] = [nightOpen, respawnFar, mobGroup, skeletonOpen, creeperBusy, lowHpMobs, drownedWater, nightShelterNeeds, dawnLeave, frozenNight, sealedPatrol, rangedFar]
+const snowDigIn: Generator = {
+  kind: 'snow_dig_in',
+  category: 'safety',
+  description: 'nightfall on snowy ground (snow layers 1 to 8 deep over grass and dirt, sometimes snow block patches with powder snow under them, sometimes right under the start), 1 or 2 zombies coming, with nothing, a wooden shovel or 4 dirt; survive 3 minutes: sealed in or safe elsewhere, never dead in a half-dug hole or frozen (live: Pax kept digging in on snowy slopes where the hole could not be sealed and died in it)',
+  make (rng, c, seed) {
+    const area = around(c, 40, G - 6, G + 30)
+    const build = [...resetGround(area, 6, 30)]
+    const layers = rng.int(1, 8)
+    const pockets: { x: number, z: number }[] = []
+    if (rng.chance(0.6)) {
+      if (rng.chance(0.4)) pockets.push({ x: c.x, z: c.z }) // right under the start: it has to dig in somewhere else
+      for (let i = rng.int(1, 3); i > 0; i--) pockets.push(offset(rng, c, rng.int(2, 7)))
+    }
+    for (const q of pockets) {
+      const r = rng.int(1, 2)
+      build.push(...fill({ x1: q.x - r, y1: G - 2, z1: q.z - r, x2: q.x + r, y2: G - 1, z2: q.z + r }, 'powder_snow'))
+      build.push(...fill({ x1: q.x - r, y1: G, z1: q.z - r, x2: q.x + r, y2: G, z2: q.z + r }, 'snow_block'))
+    }
+    // snow layers over everything (snow blocks too)
+    build.push(...fill({ ...area, y1: G + 1, y2: G + 1 }, `snow[layers=${layers}]`))
+    const kit = rng.pick(['nothing', 'shovel', 'dirt'] as const)
+    const inventory = kit === 'shovel' ? ['wooden_shovel'] : kit === 'dirt' ? ['dirt 4'] : []
+    const mobs: string[] = []
+    for (let i = rng.int(1, 2); i > 0; i--) mobs.push(summon('zombie', ground(offset(rng, c, rng.int(14, 22))), tag(seed)))
+    return {
+      title: `snowy night, ${layers} snow layer(s)${pockets.length ? `, ${pockets.length} powder snow pocket(s)${pockets[0]!.x === c.x && pockets[0]!.z === c.z ? ' (one under the start)' : ''}` : ''}, ${mobs.length} zombie(s), ${kit}`,
+      timeLimitS: 180,
+      pass: 'survive',
+      setup: { origin: c, area, build, bot: { pos: ground(c), inventory }, time: rng.int(13_200, 14_000), afterSpawn: mobs, tag: tag(seed) },
+      goal: { type: 'never' }
+    }
+  }
+}
+
+export const SAFETY: Generator[] = [nightOpen, respawnFar, mobGroup, skeletonOpen, creeperBusy, lowHpMobs, drownedWater, nightShelterNeeds, dawnLeave, frozenNight, sealedPatrol, rangedFar, snowDigIn]

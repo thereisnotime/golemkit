@@ -230,7 +230,8 @@ export interface GoalOptions {
 }
 
 /**
- * The goal library. Survival basics: weapon, food, bed, pickaxe, shelter (blocks to wall in);
+ * The goal library. Survival basics: weapon, food, bed, pickaxe, shelter (blocks to wall in),
+ * shovel (on snowy ground, terrainGoals);
  * tool tiers: stone_tools, iron_pickaxe, iron_tools, diamond_tools, bucket; gear: shield,
  * iron_armour. `<tier>_<kind>` (stone_sword) means that tier or better; any other item name is
  * that item. Null for nothing known.
@@ -242,6 +243,7 @@ export function goalNamed (name: string, o: GoalOptions = {}): Goal | null {
     case 'food': return { name, needs: [{ food: o.foodPoints ?? 20 }] }
     case 'bed': return { name, needs: [{ anyOf: BEDS, label: 'a bed' }] }
     case 'pickaxe': return { name, needs: [tool('pickaxe', 'wooden')] }
+    case 'shovel': return { name, needs: [tool('shovel', 'wooden')] }
     case 'shelter': return { name, needs: [{ anyOf: ['cobblestone', 'cobbled_deepslate', 'dirt', ...PLANKS], count: o.shelterBlocks ?? 16, label: 'blocks for a shelter' }] }
     case 'stone_tools': return { name, needs: [tool('pickaxe', 'stone'), tool('sword', 'stone'), tool('axe', 'stone')] }
     case 'iron_pickaxe': return { name, needs: [tool('pickaxe', 'iron')] }
@@ -258,9 +260,21 @@ export function goalNamed (name: string, o: GoalOptions = {}): Goal | null {
 
 /** The default goal list, in priority order: survival basics, then tool tiers, then gear. */
 export const DEFAULT_GOALS: readonly string[] = ['weapon', 'food', 'bed', 'pickaxe', 'shelter', 'stone_tools', 'iron_pickaxe', 'shield', 'iron_armour', 'iron_tools']
+/**
+ * The goal list for the ground it is on: on snowy ground a shovel joins the survival basics right
+ * after the shelter blocks (snow dug by hand drops nothing; with a shovel it is fast and drops
+ * snowballs, four make a snow block to seal a dug shelter with: sealPlan.ts). Lists without
+ * 'shelter' (a single goal, a tool tier run) are left as they are. Pure.
+ */
+export function terrainGoals (list: readonly string[], w: Pick<ReqWorld, 'snowy'>): string[] {
+  if (!w.snowy || list.includes('shovel') || !list.includes('shelter')) return [...list]
+  const at = list.indexOf('shelter') + 1
+  return [...list.slice(0, at), 'shovel', ...list.slice(at)]
+}
+
 /** Which band a goal is in (the driver scores by band). */
 export function goalBand (name: string): 'survival' | 'tools' | 'gear' {
-  if (['weapon', 'food', 'bed', 'pickaxe', 'shelter'].includes(name)) return 'survival'
+  if (['weapon', 'food', 'bed', 'pickaxe', 'shelter', 'shovel'].includes(name)) return 'survival'
   if (['shield', 'iron_armour'].includes(name)) return 'gear'
   return 'tools'
 }
@@ -308,6 +322,8 @@ export interface ReqWorld {
   avoid?: readonly string[]
   /** Places away from here where animals or ripe crops are known (remembered food spots, its farms, configured food places). */
   places?: readonly ReqPlace[]
+  /** Snowy ground around it (snow layers, snow blocks, powder snow): a shovel is a survival item (terrainGoals). */
+  snowy?: boolean
   /** Starving at home with no food to plan for this many minutes; whether starting over somewhere else can be carried out. */
   starving?: { minutes: number, canRelocate: boolean }
 }
