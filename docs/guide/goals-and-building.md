@@ -646,6 +646,28 @@ forever for a move event), so tall parts need no scaffolding. A slot the server 
 within 6 s stops the stocking with a note, and what was taken is counted from the inventory. No tools are made; a shovel for the path comes from the creative inventory too.
 Survival is unchanged.
 
+A creative builder also gets at cells nothing can reach from outside: footing under a finished
+floor, a cell walled in on every side. It tunnels in (`tunnelTo` in `src/skills/placement.ts`):
+of the spots within reach of the cell it picks the one that takes the fewest broken blocks to
+reach from open sky, digs from the outside in and flies in behind. Anything may go on the way
+in except a player's block, a protected block or bedrock. It then places or digs the cell
+(`digReached` for digging) and flies back out, putting every broken block back behind it
+(`restoreTunnel`). A design block put back facing the wrong way is corrected by the build's
+recheck. Each cell gets one tunnel per build.
+
+Water in a cell the design wants as air is soaked up with a sponge, which the bot then digs out
+again; lava gets cobblestone, also dug out. A cell still wet afterwards waits for a later pass,
+and the big-build recheck (`cellsLeft`) counts such cells as work left. Before a block goes into
+a cell holding a snow layer, the snow is dug (any builder that may dig), since a block clicked
+onto it does not take its place.
+
+Before each click the bot moves its body out of the target cell, centred in its own cell and
+above the target if it was hovering low, because the server refuses a block where the bot
+stands. Flights through tunnels and break-outs go to the middle of each cell. When a place is
+still refused, the failure gives the facts: the cell's block and state id, where the bot was,
+the block it clicked against, and any entities in the cell ("in the way: wolf, wolf"). The
+build log keeps 320 characters of each failure.
+
 Builds of tens of thousands of blocks (an [ice palace](./ice-palace)) go section by section through
 `buildBig` (`src/skills/bigBuild.ts`): bands of layers small enough for one stock of the
 creative inventory, the inventory cleared and refilled for each, the progress saved so it resumes

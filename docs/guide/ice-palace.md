@@ -39,6 +39,14 @@ blocks, quartz, quartz pillars and calcite for trims, quartz stairs, a diorite w
 lanterns and pearlescent froglights. No blocks that fall. The footing role takes any natural
 ground that is already there, so only dips get snow blocks.
 
+Every step you climb is a quartz stair on a block, not a 2-high block you jump. The corner
+towers' spirals and the keep's wall stairs face the way you walk onto each step from the one
+before, so you always come onto the low half, round the corners of a spiral too; the first
+step faces the next one and the top step is a full block to land on. Where the curtain wall
+runs diagonally, the inner ring would be a staircase of cells that touch only at corners, which
+you can't walk along; the cell inside each step is filled in, so the wall walk is joined all
+the way round.
+
 Top view (every other block, north up) and front view from the south:
 
 ```
@@ -178,7 +186,10 @@ need ~24000 blocks". In creative `buildBig`:
 It digs only natural blocks in the plan's cells (with `respectBuilds` on it never takes
 another player's block: a section leaves such a cell out, and with `build.watch` on cells a
 player was seen building are left alone even when they look natural), never outside the plan,
-never in protected areas. It uses no commands. Creative hunger, falls and mobs don't matter
+never in protected areas. Cells walled in by the build itself (footing under a floor) are
+reached through a tunnel that is closed again behind the bot, and water or lava in cells
+meant to be air is drained (see [creative mode](./goals-and-building#creative-mode)). It
+uses no commands. Creative hunger, falls and mobs don't matter
 (reflexes and safety already stand down in creative).
 
 ## Testing

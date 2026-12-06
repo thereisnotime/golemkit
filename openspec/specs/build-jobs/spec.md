@@ -30,11 +30,54 @@ changing operations for owners only.
 
 ### Requirement: Upkeep
 With `build.upkeep` on, the bot SHALL re-check the last finished job every `build.upkeepMinutes`
-and repair missing or wrong blocks, never removing player-made blocks, and record the counts.
+and repair missing or wrong blocks, never removing player-made blocks, and record the counts
+with a fingerprint of the design it checked against. Upkeep SHALL also run at once, without
+waiting out `build.upkeepMinutes`, when the design as the loaded code makes it no longer matches
+the fingerprint of the last pass, and once after each code load when the last pass left blocks
+it could not repair.
 
 #### Scenario: A block went missing
 - **WHEN** upkeep is due and a block of the finished build is gone
 - **THEN** the bot places it again and reports how many it checked, found missing and repaired
+
+#### Scenario: The design changed
+- **WHEN** new code changes a finished job's generated design and the bot is idle near it
+- **THEN** upkeep runs on the next tick and builds the change, and the next pass waits `build.upkeepMinutes` again
+
+#### Scenario: Leftovers after a fix
+- **WHEN** the last upkeep left 12 blocks and new code loads
+- **THEN** upkeep tries the job again at once, and only once for that code load
+
+### Requirement: Creative builders reach every cell
+A creative builder SHALL get at a buried cell (walled in on every side, a footing under a floor)
+by tunnelling: the stand spot in reach that takes the fewest broken blocks from open sky, never
+breaking a player's block, a protected block or bedrock. It SHALL place or dig the cell, then fly
+back out putting every broken block back; a design block put back in the wrong state is left to
+the build's recheck. It SHALL drain water from a cell meant to be air with a sponge and lava with
+cobblestone, each dug out again; move its body out of the target cell before clicking; and fly
+to the middle of each cell it passes. Any builder that may dig SHALL dig a snow layer out of a
+cell before putting a block there.
+
+#### Scenario: Footing under a floor
+- **WHEN** a footing cell is missing under a finished floor of the bot's own build
+- **THEN** the bot digs the cheapest way in from open sky, places the footing and puts back every block it broke on the way in
+
+#### Scenario: A player's block on the way
+- **WHEN** the only way in to a buried cell goes through a block a player was seen building
+- **THEN** the bot breaks nothing for it and the cell counts as out of reach
+
+#### Scenario: Flooded courtyard
+- **WHEN** a cell the design wants as air holds water
+- **THEN** the bot places a sponge there, digs the sponge out again and the cell is done once the water is gone
+
+### Requirement: Refused places say why
+When the server refuses a creative place, the failure SHALL give the cell's block and state id,
+where the bot was, the block it clicked against, and any entities standing in the cell, and the
+build's failure log lines SHALL keep up to 320 characters of it.
+
+#### Scenario: Wolves in the cell
+- **WHEN** a place is refused because two wolves sit in the target cell
+- **THEN** the logged failure ends with "in the way: wolf, wolf"
 
 ### Requirement: Player-made blocks
 With `build.watch` on, the bot SHALL record block changes in a job's area made by a player and

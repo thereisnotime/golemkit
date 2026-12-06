@@ -69,8 +69,15 @@ saw change fall back to the natural-block rule (`respectBuilds`).
 With `build.upkeep` on, every `build.upkeepMinutes` (30) the bot re-checks the last finished job
 against its blueprint and repairs missing or wrong blocks (creative only, when idle and within
 160 blocks; chunks not loaded are not counted). It never removes player-made blocks. It records
-the counts (checked, missing, repaired, left, player-made kept) and whispers an owner when it
-repaired something. `build_upkeep` runs it now.
+the counts (checked, missing, repaired, left, player-made kept) with a fingerprint of the design
+(`designPrint`: a hash of the blueprint's blocks, description and meta left out) and whispers an
+owner when it repaired something. `build_upkeep` runs it now.
+
+Two things make it go before the interval is up. When the design as the loaded code makes it no
+longer matches the last pass's fingerprint (a reload changed the generator), upkeep runs at once
+and builds the change. And when the last pass left blocks it couldn't repair, each code load gets
+one go at them straight away, since new code may be what fixes them. A pass cut short by a
+reload or another action carries on from its last section as soon as the bot is free.
 
 ## Migration
 
