@@ -284,9 +284,13 @@ export async function buildBig (ctx: Ctx, bp: Blueprint, origin: Pos, facing: Fa
     missingBefore += n
     if (n) redo.push(s.index)
   }
+  // an upkeep cut short (a reload, a stop) goes on after the section it got through, then wraps round
+  const cursor = upkeep ? job.upkeepCursor : undefined
+  if (cursor !== undefined) redo.sort((a, b) => Number(a <= cursor) - Number(b <= cursor) || a - b)
   for (const i of redo) {
     const err = await runSection(fresh() ?? job, plan[i]!)
     if (err) log.info('big build: recheck left blocks missing', { section: i, error: err })
+    if (upkeep) updateJob(agent, id, j => ({ ...j, upkeepCursor: i }))
   }
   const last = fresh() ?? job
   let missing = 0
@@ -294,7 +298,7 @@ export async function buildBig (ctx: Ctx, bp: Blueprint, origin: Pos, facing: Fa
   const kept = last.playerMade?.length ?? 0
   if (upkeep) {
     const repaired = Math.max(0, missingBefore - missing)
-    updateJob(agent, id, j => ({ ...j, upkeep: { at: Date.now(), checked, missing: missingBefore, repaired, left: missing, kept } }))
+    updateJob(agent, id, j => ({ ...j, upkeepCursor: undefined, upkeep: { at: Date.now(), checked, missing: missingBefore, repaired, left: missing, kept } }))
     return ok(`upkeep of the ${bp.name} at ${fmtPos(origin)}: checked ${checked} blocks, ${missingBefore} missing or wrong, repaired ${repaired}, ${missing} left${kept ? `, ${kept} player-made cells left alone` : ''}`, { checked, missing: missingBefore, repaired, left: missing, kept })
   }
   const finished = updateJob(agent, id, j => ({ ...j, status: 'done', finishedAt: Date.now(), current: undefined })) ?? last

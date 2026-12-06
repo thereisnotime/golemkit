@@ -60,6 +60,8 @@ export interface BuildJob {
   /** Cells ("x,y,z") a player was seen building: never removed. */
   playerMade?: string[]
   upkeep?: { at: number, checked: number, missing: number, repaired: number, left: number, kept: number }
+  /** The last section an upkeep in progress got through: one cut short (a reload, a stop) goes on after it. */
+  upkeepCursor?: number
   /** Last progress whisper. */
   reportedAt?: number
   reportedPct?: number
