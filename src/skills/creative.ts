@@ -138,6 +138,7 @@ export function mazeFlight (start: Pt, dest: Pt, free: (p: Pt) => boolean, margi
   const centre = (c: Pt) => ({ x: c.x + 0.5, y: c.y, z: c.z + 0.5 })
   const lo = { x: Math.min(s.x, d.x) - margin, y: Math.min(s.y, d.y) - margin, z: Math.min(s.z, d.z) - margin }
   const hi = { x: Math.max(s.x, d.x) + margin, y: Math.max(s.y, d.y) + margin, z: Math.max(s.z, d.z) + margin }
+  if (!free(centre(d))) return null // nowhere to arrive: don't search the whole box to find out
   const k = (c: Pt) => `${c.x},${c.y},${c.z}`
   const prev = new Map<string, Pt | null>([[k(s), null]])
   let frontier: Pt[] = [s]

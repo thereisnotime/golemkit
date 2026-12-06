@@ -134,6 +134,11 @@ async function standFor (bot: Bot, refPos: Vec3, target: Vec3, occupied: { x: nu
         if (await flyNear(bot, dest, signal) && distToBlock(eyeOf(bot), P(refPos)) <= PLACE_REACH) return true
       }
     }
+    // the best stand spot can't be flown to (inside the packed block itself): any free spot in reach
+    if (c) {
+      const alt = flySpot(bot, target, occupied)
+      if (await flyNear(bot, alt, signal) && distToBlock(eyeOf(bot), P(refPos)) <= PLACE_REACH) return true
+    }
     // no flight gets there: walking won't either (the flight search covers every free cell
     // round both ends), so don't spend a path budget on each stand spot
     if (c) memory?.failed.add(standKey(c))
@@ -190,12 +195,28 @@ async function breakOut (bot: Bot, signal: AbortSignal, may: (p: { x: number, y:
 
 /** A free point in the air beside a target (creative flying), outside the cells being filled. */
 function flySpot (bot: Bot, target: Vec3, occupied: { x: number, y: number, z: number }[]): Vec3 {
+  const freeAt = (p: Vec3) => [0, 1].every(dy => { const b = bot.blockAt(p.offset(0, dy, 0)); return !!b && b.boundingBox === 'empty' })
   for (const [dx, dz] of [[2, 0], [-2, 0], [0, 2], [0, -2], [2, 2], [-2, -2]] as const) {
     const p = target.offset(dx, -1, dz)
-    const free = [0, 1].every(dy => { const b = bot.blockAt(p.offset(0, dy, 0)); return !b || b.boundingBox === 'empty' })
-    if (free && !occupied.some(o => o.x === p.x && o.z === p.z)) return p.offset(0.5, 0, 0.5)
+    if (freeAt(p) && !occupied.some(o => o.x === p.x && o.z === p.z)) return p.offset(0.5, 0, 0.5)
   }
-  return target.offset(0.5, 2, 0.5)
+  // inside something solid (a packed tower): any free spot whose eyes are in reach of the block,
+  // nearest to the bot first; the server checks the distance, not the line of sight
+  const me = bot.entity.position
+  let best: Vec3 | null = null
+  let bestD = Infinity
+  for (let dx = -4; dx <= 4; dx++) {
+    for (let dy = -5; dy <= 3; dy++) {
+      for (let dz = -4; dz <= 4; dz++) {
+        const p = target.offset(dx, dy, dz)
+        if (p.offset(0.5, EYE, 0.5).distanceTo(target.offset(0.5, 0.5, 0.5)) > PLACE_REACH - 0.3) continue
+        if (occupied.some(o => o.x === p.x && o.y === p.y && o.z === p.z) || !freeAt(p)) continue
+        const d = p.distanceTo(me)
+        if (d < bestD) { bestD = d; best = p }
+      }
+    }
+  }
+  return best ? best.offset(0.5, 0, 0.5) : target.offset(0.5, 2, 0.5)
 }
 
 /** One click following a planner option. */
