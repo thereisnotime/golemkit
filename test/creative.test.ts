@@ -143,7 +143,7 @@ test('planFlight via the sky: a low start beside a tall build, the way in high u
     const x = Math.floor(p.x); const y = Math.floor(p.y); const z = Math.floor(p.z)
     if (y < 60) return false
     const inTower = x >= 5 && x <= 15 && z >= -5 && z <= 5
-    if (!inTower) return true
+    if (!inTower || y > 100) return true
     const hollow = x >= 7 && x <= 13 && z >= -3 && z <= 3 && y >= 90
     return hollow
   }
