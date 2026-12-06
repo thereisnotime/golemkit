@@ -119,3 +119,20 @@ test('maze flight: inside a closed hall, round a wall to the far side, legs only
   assert.ok(legs.length >= 2 && legs.length <= 5, `few legs: ${legs.length}`)
   assert.deepEqual(legs.at(-1), { x: 8.5, y: 64, z: 2.5 })
 })
+
+test('planFlight goes out to the sky and back in when both ends are under a wide roof', () => {
+  // a roof at y 70 over x -20..40, z -20..20, open beyond; walls nowhere: the maze box (8) can't reach the edge
+  // from start at x 0 or dest at x 20... unless it goes via the sky: the roof's west edge is 20 from start
+  const roof = (p: { x: number, y: number, z: number }) => {
+    const x = Math.floor(p.x); const y = Math.floor(p.y); const z = Math.floor(p.z)
+    if (y === 70 && x >= -9 && x <= 29 && z >= -30 && z <= 30) return false
+    // a wall between the two ends, under the roof
+    if (x === 10 && y < 70 && y >= 60) return false
+    return y >= 60
+  }
+  const body = (p: { x: number, y: number, z: number }) => [0, 0.9, 1.79].every(dy => roof({ x: p.x, y: p.y + dy, z: p.z }))
+  const legs = planFlight({ x: 0.5, y: 64, z: 0.5 }, { x: 20.5, y: 64, z: 0.5 }, body)
+  assert.ok(legs, 'a way via the sky')
+  assert.deepEqual(legs!.at(-1), { x: 20.5, y: 64, z: 0.5 })
+  assert.ok(legs!.some(p => p.y > 70), 'it goes over the roof')
+})

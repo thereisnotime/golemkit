@@ -124,7 +124,31 @@ export function planFlight (start: Pt, dest: Pt, free: (p: Pt) => boolean): Pt[]
     const over = { x: dest.x, y: top + climb, z: dest.z }
     if (legClear(start, up, free) && legClear(up, over, free) && legClear(over, dest, free)) return [up, over, dest]
   }
-  return mazeFlight(start, dest, free)
+  return mazeFlight(start, dest, free) ?? viaSky(start, dest, free)
+}
+
+/**
+ * Both ends under something (a builder beneath the part it already built, the spot it needs under
+ * an overhang) and the way out longer than the maze box: out to open sky from each end through
+ * free cells (escapePlan, nothing broken), up, across high, and down the other end's way in.
+ */
+function viaSky (start: Pt, dest: Pt, free: (p: Pt) => boolean, radius = 10, height = 24): Pt[] | null {
+  const mid = (c: Pt): Pt => ({ x: c.x + 0.5, y: c.y, z: c.z + 0.5 })
+  const fc = (c: Pt) => free(mid(c))
+  const sky = (c: Pt) => { for (let y = c.y; y <= c.y + height; y++) if (!fc({ ...c, y })) return false; return true }
+  const a = escapePlan(start, fc, () => false, sky, radius)
+  const b = escapePlan(dest, fc, () => false, sky, radius)
+  if (!a || !b) return null
+  const cellOf = (p: Pt) => ({ x: Math.floor(p.x), y: Math.floor(p.y), z: Math.floor(p.z) })
+  const A = a.path.at(-1) ?? cellOf(start)
+  const B = b.path.at(-1) ?? cellOf(dest)
+  for (let cruise = Math.max(A.y, B.y); cruise <= Math.min(A.y, B.y) + height; cruise++) {
+    const upA = mid({ ...A, y: cruise })
+    const upB = mid({ ...B, y: cruise })
+    if (!legClear(upA, upB, free)) continue
+    return [...a.path.map(mid), upA, upB, ...[...b.path].reverse().slice(1).map(mid), ...(b.path.length ? [mid(cellOf(dest))] : []), dest]
+  }
+  return null
 }
 
 /** Cells a maze flight searches at most. */
