@@ -750,17 +750,20 @@ export async function buildStructure (ctx: BuildCtx, params: BuildParams): Promi
     const triedClear = new Map<string, number>()
     while (pendingClear.length) {
       checkAborted(signal)
-      const exposed = pendingClear.filter(c => (triedClear.get(key(c)) ?? 0) < 2 &&
+      const exposed = pendingClear.filter(c => !triedClear.has(key(c)) &&
         [[0, 1, 0], [0, -1, 0], [1, 0, 0], [-1, 0, 0], [0, 0, 1], [0, 0, -1]].some(([dx, dy, dz]) => isReplaceable(at({ x: c.x + dx!, y: c.y + dy!, z: c.z + dz! }))))
       if (!exposed.length) break
       exposed.sort((a, b) => b.y - a.y || distTo(a) - distTo(b)) // top down, nearest first
+      log.info('build: clearing', { wave: exposed.length, left: pendingClear.length, dug })
       let progress = false
+      let misses = 0
       for (const c of exposed) {
         checkAborted(signal)
+        if (misses >= 6) break // six in a row out of reach: the rest waits for the main pass, not one long walk each
         if (isReplaceable(at(c))) continue
-        triedClear.set(key(c), (triedClear.get(key(c)) ?? 0) + 1)
+        triedClear.set(key(c), 1) // one try each: one it can't reach waits for the main pass, not another long walk
         const r = await placeCell(c, false).catch(e => { checkAborted(signal); log.debug('build: clear failed', { at: fmtPos(c), error: (e as Error).message }); return 'failed' as const })
-        if (r === 'done' && isReplaceable(at(c))) { dug++; progress = true }
+        if (r === 'done' && isReplaceable(at(c))) { dug++; progress = true; misses = 0 } else misses++
       }
       pendingClear = pendingClear.filter(c => !isReplaceable(at(c)))
       if (!progress) break
