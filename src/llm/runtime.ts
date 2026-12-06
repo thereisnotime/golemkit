@@ -18,6 +18,7 @@ import { GoalStore, registerGoalTools, continuationDecision, idleDelay, failureS
 import type { GoalTriggerReason } from './prompt.ts'
 import { summarizeEvents, windowEvents } from './contextWindow.ts'
 import { breakdown } from './requestSize.ts'
+import { accountFingerprint, quotaState, readQuotaPause, type QuotaPause } from './account.ts'
 
 export type RuntimeAgent = ToolAgent & Pick<Agent, 'isOwner' | 'storage' | 'definition'>
 
@@ -138,8 +139,8 @@ export class LlmRuntime {
   /** Why turns are paused (budget exhausted), or null. */
   paused: string | null = null
   private pauseAnnounced = false
-  /** Provider quota used up until this time (ms); no turns before it. */
-  private quotaUntil = 0
+  /** Provider quota used up on this account until this time (ms); no turns on that account before it. */
+  private quota: QuotaPause | null = null
   bridge: McpHttpBridge | null = null
   /** Set when provider.check() failed; turns are skipped. */
   unavailable: string | null = null
@@ -231,8 +232,19 @@ export class LlmRuntime {
   async start (): Promise<void> {
     void this.opts.proxyMetrics?.delta() // baseline for per-turn proxy metrics
     // A quota pause survives reconnects and restarts (no failing test turn, no repeated whisper).
-    try { const q = this.agent.storage.get<number | undefined>('llm.quotaUntil'); if (q && q > Date.now()) this.quotaUntil = q } catch {}
-    if (this.quotaUntil > Date.now()) this.scheduleQuotaResume(true)
+    // It belongs to the account it was hit on: another token or login starts with no pause.
+    let stored: ReturnType<typeof readQuotaPause> = null
+    try { stored = readQuotaPause(this.agent.storage.get('llm.quotaUntil')) } catch {}
+    const account = this.accountId()
+    const state = quotaState(stored, account, Date.now())
+    if (state === 'active') {
+      this.quota = { until: stored!.until, account }
+      this.scheduleQuotaResume(true)
+    } else if (stored) {
+      try { this.agent.storage.delete('llm.quotaUntil') } catch {}
+      if (state === 'other') this.log.info(`stale quota pause cleared: it was hit on account ${stored.account}, now using account ${account}`)
+      else if (state === 'unknown') this.log.info(`stale quota pause cleared: it was stored before accounts were tracked (now using account ${account})`)
+    }
     this.unavailable = await this.provider.check().catch(e => (e as Error).message)
     if (this.unavailable) this.log.warn(`provider ${this.provider.name} unavailable: ${this.unavailable}`, { provider: this.provider.name })
     if (this.provider.needsMcp || this.opts.mcp?.expose) {
@@ -288,8 +300,59 @@ export class LlmRuntime {
     if (this.unavailable) return `provider unavailable: ${this.unavailable}`
     const b = this.budget.blocked()
     if (b) return b
-    if (this.quotaUntil > Date.now()) return `provider quota used up until ${new Date(this.quotaUntil).toLocaleString('en-GB', { weekday: 'short', hour: '2-digit', minute: '2-digit' })}`
-    return null
+    return this.quotaBlock()
+  }
+
+  /** Fingerprint of the account the provider bills to right now (re-read each call: tokens can change on disk). */
+  accountId (): string {
+    try {
+      const id = this.provider.accountId?.()
+      if (id) return id
+    } catch (e) { this.log.debug(`accountId: ${(e as Error).message}`) }
+    return accountFingerprint(this.provider.name)
+  }
+
+  /** The provider quota pause in force, if any: { until, account }. */
+  get quotaPause (): QuotaPause | null {
+    return this.quota ? { ...this.quota } : null
+  }
+
+  /**
+   * Why the provider quota blocks a turn now, or null. A pause hit on another account than the
+   * one in use (the token or login changed) is lifted here, without a restart.
+   */
+  private quotaBlock (): string | null {
+    const q = this.quota
+    if (!q) return null
+    if (q.until <= Date.now()) return null // the resume timer clears it
+    const account = this.accountId()
+    if (q.account !== account) {
+      this.liftQuota(`account changed from ${q.account} to ${account}`)
+      return null
+    }
+    return `provider quota used up until ${fmtWhen(q.until)}`
+  }
+
+  /**
+   * Lifts a provider quota pause (owner `!llm cmd=resume`, account change, reset time reached).
+   * Returns false when there was none.
+   */
+  liftQuota (why: string): boolean {
+    const had = this.quota !== null
+    this.quota = null
+    this.scope.clear(this.quotaTimer)
+    this.quotaTimer = null
+    try { this.agent.storage.delete('llm.quotaUntil') } catch {}
+    if (!had) return false
+    this.log.info(`provider quota pause lifted (${why}); LLM back on`)
+    if (this.paused?.startsWith('provider quota')) {
+      this.paused = null
+      this.pauseAnnounced = false
+    }
+    if (this.budget.blocked()) return true // still paused by the budget: no resume signal yet
+    try { this.opts.onResume?.() } catch (e) { this.log.warn(`onResume: ${(e as Error).message}`) }
+    if (this.goals.active) this.scheduleGoal('resume', undefined, 5000)
+    return true
   }
 
   // ---------------------------------------------------------------- inputs
@@ -499,21 +562,15 @@ export class LlmRuntime {
   /** While a provider quota is used up: announce the pause (NPC mode) and resume at the reset time. */
   private scheduleQuotaResume (announce: boolean): void {
     if (announce) {
-      const when = new Date(this.quotaUntil).toLocaleString('en-GB', { weekday: 'short', hour: '2-digit', minute: '2-digit' })
+      const when = fmtWhen(this.quota?.until ?? Date.now())
       // Only the NPC-mode signal here: the owner was already told when the quota ran out.
       try { (this.agent as unknown as { emit: (ev: string, ...a: unknown[]) => void }).emit('llmPaused', `provider quota used up until ${when}`) } catch {}
     }
     this.scope.clear(this.quotaTimer)
     this.quotaTimer = this.scope.timeout(() => {
       this.quotaTimer = null
-      this.quotaUntil = 0
-      try { this.agent.storage.delete('llm.quotaUntil') } catch {}
-      this.paused = null
-      this.pauseAnnounced = false
-      this.log.info('provider quota reset time reached; LLM back on')
-      try { this.opts.onResume?.() } catch (e) { this.log.warn(`onResume: ${(e as Error).message}`) }
-      if (this.goals.active) this.scheduleGoal('resume', undefined, 5000)
-    }, Math.max(1000, this.quotaUntil - Date.now() + 30_000))
+      this.liftQuota('reset time reached')
+    }, Math.max(1000, (this.quota?.until ?? 0) - Date.now() + 30_000))
   }
 
   /** Every few seconds: if a goal is active and nothing has happened for a while, nudge it (backoff grows with stalled turns). */
@@ -615,7 +672,7 @@ export class LlmRuntime {
   async runTurn (trigger: Trigger): Promise<TurnReport> {
     const chat = trigger.kind === 'chat' ? trigger : null
     if (this.unavailable) return { trigger, calls: [], skipped: this.unavailable }
-    const blocked = this.budget.blocked() ?? (this.quotaUntil > Date.now() ? `provider quota used up until ${new Date(this.quotaUntil).toLocaleString('en-GB', { weekday: 'short', hour: '2-digit', minute: '2-digit' })}` : null)
+    const blocked = this.budget.blocked() ?? this.quotaBlock()
     if (blocked) {
       // Pause: log once, tell the first person who talks to the bot once, then stay quiet until it lifts.
       if (!this.paused) {
@@ -682,6 +739,8 @@ export class LlmRuntime {
     const controller = new AbortController()
     this.current = controller
     const started = Date.now()
+    // The credential this turn runs on, so a quota error is pinned to the account that hit it.
+    const account = this.accountId()
     this.log.trace('prompt', { system, user: userMessage })
     const size = breakdown({ system, userMessage, tools: this.tools.list() })
     let result: TurnResult | undefined
@@ -723,11 +782,11 @@ export class LlmRuntime {
         // Subscription or API quota used up ("weekly limit", "usage limit ... resets 12pm"): every
         // further turn would fail the same way, so pause until the reset (or an hour if unknown).
         const until = quotaUntil(error)!
-        this.quotaUntil = until
-        try { this.agent.storage.set('llm.quotaUntil', until) } catch {}
+        this.quota = { until, account }
+        try { this.agent.storage.set('llm.quotaUntil', this.quota) } catch {}
         this.scheduleQuotaResume(false)
-        const when = new Date(until).toLocaleString('en-GB', { weekday: 'short', hour: '2-digit', minute: '2-digit' })
-        this.log.warn(`provider quota used up; LLM paused until ${when}`, { provider: this.provider.name, error: error.slice(0, 160) })
+        const when = fmtWhen(until)
+        this.log.warn(`provider quota used up: account ${account} out until ${when}; LLM paused`, { provider: this.provider.name, account, error: error.slice(0, 160) })
         try { this.opts.onPause?.(`provider quota: ${error.slice(0, 120)}`) } catch {}
         if (chat) this.notice(chat, `my LLM quota is used up until ${when}; my reflexes, behaviours and !commands still work`)
       } else {
@@ -814,6 +873,13 @@ export class LlmRuntime {
     return fmtSummary(this.snapshot()) + (this.paused ? `; paused: ${this.paused}` : '')
   }
 
+  /** One line for !llm: provider, the account fingerprint in use, and whether turns can run. */
+  status (): string {
+    const q = this.quota
+    const quota = q ? `; quota pause on account ${q.account} until ${fmtWhen(q.until)}` : ''
+    return `${this.provider.name}${this.provider.model ? ` (${this.provider.model})` : ''}, account ${this.accountId()}: ${this.blockedReason() ?? 'can think'}${quota}`
+  }
+
   /** Rate-limited out-of-band message (budget exhausted, provider errors): at most one per 5 minutes. */
   private notice (chat: Extract<Trigger, { kind: 'chat' }>, text: string): void {
     if (Date.now() - this.lastNotice < 300_000) return
@@ -831,6 +897,11 @@ function describe (t: Trigger): string {
   if (t.kind === 'tick') return `tick: ${t.reason}`
   if (t.kind === 'goal') return `goal: ${t.reason}`
   return `event: ${t.event}`
+}
+
+/** "Sun 12:00": when a quota pause ends, for logs and chat. */
+function fmtWhen (ms: number): string {
+  return new Date(ms).toLocaleString('en-GB', { weekday: 'short', hour: '2-digit', minute: '2-digit' })
 }
 
 /**

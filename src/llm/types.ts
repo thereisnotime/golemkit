@@ -70,6 +70,12 @@ export interface LlmProvider {
   /** Returns null when usable, or a human-readable reason it isn't (missing binary, key, login). */
   check (): Promise<string | null>
   run (turn: TurnInput): Promise<TurnResult>
+  /**
+   * Fingerprint of the account turns are billed to right now (src/llm/account.ts): a hash of the
+   * credential in use, or of the login profile. Read before every turn, so a token changed on disk
+   * shows up. Never the credential itself. Without it the runtime uses the provider name.
+   */
+  accountId? (): string
 }
 
 export class ProviderError extends Error {

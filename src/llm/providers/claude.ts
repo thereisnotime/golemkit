@@ -22,6 +22,7 @@
 import type { Options, SDKMessage } from '@anthropic-ai/claude-agent-sdk'
 import { join } from 'node:path'
 import { ProviderError, type LlmProvider, type TurnInput, type TurnResult, type Usage } from '../types.ts'
+import { accountFingerprint } from '../account.ts'
 import { isolatedEnv, readEnvFileVar, resolveProfile, resolveProxy, runProcess, scratchDir, tail, which, type Profile } from './proc.ts'
 
 export interface ClaudeSubscriptionOptions {
@@ -75,6 +76,12 @@ export class ClaudeSubscriptionProvider implements LlmProvider {
     const name = this.opts.oauthTokenVar
     if (!name) return undefined
     return (this.opts.oauthTokenFile ? readEnvFileVar(this.opts.oauthTokenFile, name) : undefined) ?? process.env[name]
+  }
+
+  /** The account in use: fingerprint of the token Claude Code gets, else of the login profile. */
+  accountId (): string {
+    const token = this.token() ?? process.env.CLAUDE_CODE_OAUTH_TOKEN
+    return accountFingerprint(this.name, token, this.profile.kind === 'user' ? process.env.CLAUDE_CONFIG_DIR ?? this.profile.home : this.profile.home)
   }
 
   private proxyUrl: string | null = null

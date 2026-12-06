@@ -2,6 +2,7 @@
 // (http://127.0.0.1:11434/v1), llama.cpp server, vLLM, LM Studio, OpenRouter, OpenAI.
 // Plain fetch, no SDK dependency.
 import { compactTranscript } from '../contextWindow.ts'
+import { accountFingerprint } from '../account.ts'
 import { ProviderError, type LlmProvider, type TurnInput, type TurnResult, type Usage } from '../types.ts'
 
 export interface OpenAICompatibleOptions {
@@ -36,6 +37,11 @@ export class OpenAICompatibleProvider implements LlmProvider {
     this.baseUrl = (opts.baseUrl || 'http://127.0.0.1:11434/v1').replace(/\/+$/, '')
     this.model = opts.model || 'qwen3:8b'
     this.billing = opts.billing ?? (/^https?:\/\/(127\.|localhost|\[::1\])/.test(this.baseUrl) ? 'local' : 'api')
+  }
+
+  /** The account in use: fingerprint of the API key, else of the endpoint. */
+  accountId (): string {
+    return accountFingerprint(this.name, this.opts.apiKey, this.baseUrl)
   }
 
   async check (): Promise<string | null> {

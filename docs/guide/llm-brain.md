@@ -377,6 +377,27 @@ on every trigger. The bot tells the owner once; the pause is kept in storage (`l
 reconnects and restarts don't send failing turns, and the brain switches itself back on at the reset
 time. Meanwhile the [behaviours brain](/guide/behaviors) runs in [NPC mode](./behaviors#npc-mode-when-the-llm-can-t-think).
 
+The pause belongs to the account it was hit on. Each provider reports an account fingerprint: the
+first 12 hex characters of the sha256 of the credential in use (the subscription token for
+`claude-subscription`, the API key for `anthropic` and `openai`), or of the login profile when there
+is no token (`codex`, a Claude login). The token itself is never stored or logged. The log says
+which account ran out:
+
+```
+McBuddy/llm provider quota used up: account ab12cd34ef56 out until Sun 12:00; LLM paused
+```
+
+Storage holds `{ until, account }`. At startup and before every turn the runtime compares that
+account with the one in use now; when they differ (the owner pointed `MC_CLAUDE_OAUTH_TOKEN_VAR` at
+another token, or edited the token in the env file, which is read again every turn), the pause is
+dropped and the brain is back on without a restart. A pause stored by an older version (a plain
+number, no account) can't be matched to an account and is cleared at startup with an info line.
+
+Owners can check and clear it from chat with `!llm` (never offered to the model, like `!reload`):
+
+- `!llm` (or `cmd=status`): provider, model, the account fingerprint, and why it can't think, if it can't.
+- `!llm cmd=resume`: lifts the quota pause now, for when you know the quota is back.
+
 ## Usage and cost tracking
 
 Every turn records input, output, cache-read and cache-write tokens, tool calls, duration,

@@ -14,6 +14,7 @@
 // `code_mode_host` makes our MCP tools unreachable), request_user_input (no-op in exec mode),
 // apply_patch, and the collaboration/sub-agent tools (sub-agents get the same tool set).
 import { ProviderError, type LlmProvider, type TurnInput, type TurnResult, type Usage } from '../types.ts'
+import { accountFingerprint } from '../account.ts'
 import { isolatedEnv, resolveProfile, resolveProxy, runProcess, scratchDir, tail, which, type Profile, type ProxyInfo } from './proc.ts'
 import { join } from 'node:path'
 
@@ -67,6 +68,11 @@ export class CodexProvider implements LlmProvider {
     const set: Record<string, string> = { ...extra }
     if (this.profile.kind === 'isolated') set.CODEX_HOME = join(this.profile.home, '.codex')
     return isolatedEnv(this.profile, { set, pass: this.profile.kind === 'user' ? ['CODEX_HOME'] : [] })
+  }
+
+  /** The account in use: fingerprint of the login profile (codex keeps its login in CODEX_HOME). */
+  accountId (): string {
+    return accountFingerprint(this.name, undefined, this.profile.kind === 'user' ? process.env.CODEX_HOME ?? this.profile.home : this.profile.home)
   }
 
   private bin (): string | null {

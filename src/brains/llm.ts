@@ -5,6 +5,7 @@
 // OpenAI-compatible endpoints. See docs/llm-brain.md.
 //
 //   brains: [commandBrain(), reflexes(), llmBrain({ provider: 'claude-subscription' })]
+import { z } from 'zod'
 import type { Agent, ChatMessage, ActionInfo, ActionResult, HelpEventInfo } from '../core/index.ts'
 import { defineBrain, defineAction, noParams, ok, fail, onDeathReport } from '../core/index.ts'
 import type { Price } from '../llm/pricing.ts'
@@ -116,6 +117,32 @@ export const llmUsageAction = defineAction({
   }
 })
 
+/**
+ * `!llm`: owners only, never an LLM tool (like `reload`). status: provider, account fingerprint and
+ * why turns can't run; resume: lift a provider quota pause now (the owner knows the quota is back,
+ * or switched accounts some other way).
+ */
+export const llmAction = defineAction({
+  name: 'llm',
+  description: 'Owners only: the LLM brain. status (default): provider, account fingerprint and whether it can think; resume: lift a provider quota pause now.',
+  params: z.object({
+    cmd: z.enum(['status', 'resume']).optional().describe('status (default) or resume')
+  }),
+  exclusive: false,
+  noTool: true,
+  run: ({ agent, caller }, { cmd = 'status' }) => {
+    if (caller.kind !== 'player' && caller.kind !== 'system') return fail('only owners can use llm')
+    if (caller.kind === 'player' && !agent.isOwner(caller.name)) return fail('only owners can use llm')
+    const rt = allRuntimes.get(agent)
+    if (!rt) return fail('no LLM brain on this bot')
+    if (cmd === 'status') return ok(rt.status())
+    const who = caller.kind === 'player' ? caller.name : caller.kind
+    if (!rt.liftQuota(`resumed by ${who}`)) return ok(`no provider quota pause to lift; ${rt.status()}`)
+    const still = rt.blockedReason()
+    return ok(still ? `quota pause lifted, but still blocked: ${still}` : 'quota pause lifted; LLM back on')
+  }
+})
+
 export const llmBrain = (opts: LlmBrainOptions = {}) => {
   // Brains can be shared by several agents (fleet `count`), so state is per agent.
   const runtimes = new Map<Agent, LlmRuntime>()
@@ -177,7 +204,7 @@ export const llmBrain = (opts: LlmBrainOptions = {}) => {
       })
       runtimes.set(agent, rt)
       allRuntimes.set(agent, rt)
-      for (const a of [llmUsageAction, goalStatusAction, goalCancelAction]) if (!agent.getAction(a.name)) agent.registerAction(a)
+      for (const a of [llmUsageAction, llmAction, goalStatusAction, goalCancelAction]) if (!agent.getAction(a.name)) agent.registerAction(a)
       await rt.start()
       scope.on(agent, 'chat', (msg: ChatMessage) => rt.onChat(msg))
       scope.on(agent, 'settingsChanged', () => rt.applySettings(fromSettings(agent)))

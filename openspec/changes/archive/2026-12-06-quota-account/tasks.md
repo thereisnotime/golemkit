@@ -1,0 +1,5 @@
+- [x] account.ts fingerprint and pause rules; tests
+- [x] accountId on claude-subscription, codex, anthropic, openai
+- [x] runtime: store { until, account }, startup migration, per-turn account check, account in the quota log
+- [x] `!llm` status/resume owner command; tests
+- [x] docs

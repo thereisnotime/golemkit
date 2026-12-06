@@ -2,6 +2,7 @@
 // Auth: ANTHROPIC_API_KEY (or whatever the SDK resolves: ANTHROPIC_AUTH_TOKEN, an
 // `ant auth login` profile). Tools + system prompt are static per bot and cached.
 import { resolveProxy } from './proc.ts'
+import { accountFingerprint } from '../account.ts'
 // The SDK is loaded on the first turn, not at startup: a bot that never calls the API doesn't pay its memory.
 import type Anthropic from '@anthropic-ai/sdk'
 import { compactTranscript } from '../contextWindow.ts'
@@ -49,6 +50,11 @@ export class AnthropicProvider implements LlmProvider {
     this.sdk ??= (await import('@anthropic-ai/sdk')).default
     this.client ??= new this.sdk({ apiKey: this.opts.apiKey, baseURL: this.opts.baseURL, maxRetries: 2 })
     return this.client
+  }
+
+  /** The account in use: fingerprint of the API key (or auth token) the client is built with. */
+  accountId (): string {
+    return accountFingerprint(this.name, this.opts.apiKey ?? process.env.ANTHROPIC_API_KEY ?? process.env.ANTHROPIC_AUTH_TOKEN)
   }
 
   async check (): Promise<string | null> {

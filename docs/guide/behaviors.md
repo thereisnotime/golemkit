@@ -1949,7 +1949,8 @@ npcMode:                 # profile key; false turns it off
     guard_area: { radius: 24 }
 ```
 
-A quota pause is kept in storage, so reconnects and restarts don't start failing turns, and the
+A quota pause is kept in storage, tied to the account it was hit on (switching tokens lifts it, so does
+an owner's `!llm cmd=resume`), so reconnects and restarts don't start failing turns, and the
 bot's `observe()` (`self.mode`) says it's in NPC mode. `!` commands work the whole time.
 
 In NPC mode owners can still steer the bot in plain chat ("pax guard me", "pax start farming"):
