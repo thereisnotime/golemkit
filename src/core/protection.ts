@@ -127,6 +127,14 @@ export class ProtectedAreas {
     return this.allowed.some(a => Math.abs(a.x - x) <= radius && Math.abs(a.y - y) <= radius && Math.abs(a.z - z) <= radius)
   }
 
+  /** Keeps only the zones `keep` accepts; returns how many went. */
+  prune (keep: (z: Zone) => boolean): number {
+    const before = this.zones.length
+    this.zones = this.zones.filter(keep)
+    if (this.zones.length !== before) this.save()
+    return before - this.zones.length
+  }
+
   clear (): void {
     this.zones = []
     this.allowed = []

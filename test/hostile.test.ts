@@ -68,3 +68,14 @@ test('a door top half in an air cell of a blueprint with that door is not "playe
   assert.equal(cellState({ role: 'air' }, 'spruce_door', roles, true), 'done')
   assert.equal(cellState({ role: 'air' }, 'spruce_door', {}, true), 'blocked', 'no door in this blueprint: not ours')
 })
+
+test('prune keeps only the zones it is told to', async () => {
+  const { ProtectedAreas } = await import('../src/core/protection.ts')
+  const pa = new ProtectedAreas(join(tmpdir(), `mcb-prune-${process.pid}.json`))
+  pa.clear()
+  pa.add({ x: 0, y: 64, z: 0 }, { confirmed: true })
+  pa.add({ x: 500, y: 64, z: 500 }, { confirmed: true })
+  assert.equal(pa.prune(z => Math.abs(z.x) < 50), 1)
+  assert.equal(pa.isProtected({ x: 500, y: 64, z: 500 }), false)
+  assert.equal(pa.isProtected({ x: 0, y: 64, z: 0 }), true)
+})
