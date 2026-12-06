@@ -10,7 +10,7 @@ import type { Logger } from '../core/index.ts'
 import { goals, checkAborted, sleep } from '../core/index.ts'
 import { vec, findItem, isPlaceFace, isReplaceable, gotoWithin, digBlock, answeredWithin } from './world.ts'
 import { equipFor } from './toolkit.ts'
-import { isCreative, flyNear, planFlight, escapePlan } from './creative.ts'
+import { isCreative, flyNear, planFlight, escapePlan, lastFlight } from './creative.ts'
 import {
   planPlacement, checkCell, rankStands, standCandidatesIn, standKey, distToBlock, blockNameFor, familyOf, DIR_VEC, EYE,
   type BlockState, type CellCheck, type Dir, type PlacementOption, type StandCandidate, type Facing
@@ -140,7 +140,7 @@ async function standFor (bot: Bot, refPos: Vec3, target: Vec3, occupied: { x: nu
     if (log && (standMisses = (standMisses + 1) % 10) === 1) {
       const f = (p: Vec3) => [0, 1].map(dy => bot.blockAt(p.offset(0, dy, 0).floored())?.name ?? '?').join('/')
       const m = bot.entity.position
-      log.info('placement: no way to fly in reach', { me: `${m.x.toFixed(1)} ${m.y.toFixed(1)} ${m.z.toFixed(1)}`, meAt: f(m), target: `${target.x} ${target.y} ${target.z}`, stand: c ? `${c.x} ${c.y} ${c.z}` : 'none', standAt: c ? f(vec(bot, c.x, c.y, c.z)) : '', alt: `${alt.x.toFixed(1)} ${alt.y} ${alt.z.toFixed(1)}`, altAt: f(alt), flightToAlt: !!planFlight(m, alt, p => [0, 1].every(dy => bot.blockAt(vec(bot, p.x, p.y + dy, p.z).floored())?.boundingBox === 'empty')) })
+      log.info('placement: no way to fly in reach', { me: `${m.x.toFixed(1)} ${m.y.toFixed(1)} ${m.z.toFixed(1)}`, meAt: f(m), target: `${target.x} ${target.y} ${target.z}`, stand: c ? `${c.x} ${c.y} ${c.z}` : 'none', standAt: c ? f(vec(bot, c.x, c.y, c.z)) : '', alt: `${alt.x.toFixed(1)} ${alt.y} ${alt.z.toFixed(1)}`, altAt: f(alt), flightToAlt: !!planFlight(m, alt, p => [0, 1].every(dy => bot.blockAt(vec(bot, p.x, p.y + dy, p.z).floored())?.boundingBox === 'empty')), lastFlight })
     }
     // no flight gets there: walking won't either (the flight search covers every free cell
     // round both ends), so don't spend a path budget on each stand spot

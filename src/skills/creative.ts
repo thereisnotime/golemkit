@@ -233,12 +233,25 @@ export async function flyNear (bot: Bot, dest: Vec3, signal: AbortSignal): Promi
   for (const l of legs) { len += Math.hypot(l.x - at.x, l.y - at.y, l.z - at.z); at = l }
   const deadline = Date.now() + Math.min(45_000, 3000 + len * 250)
   try { bot.creative?.startFlying?.() } catch {}
-  for (const leg of legs) {
-    if (!await flyLeg(bot, start.clone().set(leg.x, leg.y, leg.z), signal, deadline)) break
+  let pulledBack = 0
+  const onForced = () => { pulledBack++ }
+  bot.on('forcedMove', onForced)
+  let blockedLeg = -1
+  try {
+    for (let i = 0; i < legs.length; i++) {
+      if (!await flyLeg(bot, start.clone().set(legs[i]!.x, legs[i]!.y, legs[i]!.z), signal, deadline)) { blockedLeg = i; break }
+    }
+    await sleep(100, signal) // a physics tick to send the position
+  } finally {
+    bot.removeListener('forcedMove', onForced)
   }
-  await sleep(100, signal) // a physics tick to send the position
-  return bot.entity.position.distanceTo(dest) < 1.5
+  const ok = bot.entity.position.distanceTo(dest) < 1.5
+  if (!ok) lastFlight = { from: `${start.x.toFixed(1)} ${start.y.toFixed(1)} ${start.z.toFixed(1)}`, to: `${dest.x.toFixed(1)} ${dest.y.toFixed(1)} ${dest.z.toFixed(1)}`, now: `${bot.entity.position.x.toFixed(1)} ${bot.entity.position.y.toFixed(1)} ${bot.entity.position.z.toFixed(1)}`, legs: legs.length, blockedLeg, pulledBack, timedOut: Date.now() > deadline, flying: !!(bot.entity as any).isFlying || bot.physics.gravity === 0 }
+  return ok
 }
+
+/** Why the last failed flight failed (diagnostics). */
+export let lastFlight: Record<string, unknown> | null = null
 
 /**
  * Empties inventory slots through the creative inventory (creative only): what a creative player
