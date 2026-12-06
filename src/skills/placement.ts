@@ -94,6 +94,15 @@ const bodyIn = (bot: Bot, pos: Pt): boolean => {
   return p.x + 0.3 > pos.x && p.x - 0.3 < pos.x + 1 && p.z + 0.3 > pos.z && p.z - 0.3 < pos.z + 1 && p.y + 1.8 > pos.y && p.y < pos.y + 1
 }
 
+/** Where the bot was, what it clicked and what stands in the cell: why a place was refused. */
+function refusalFacts (bot: Bot, pos: Vec3, refPos: Vec3): string {
+  const m = bot.entity.position
+  const near = Object.values(bot.entities).filter(e => e !== bot.entity && e.position &&
+    Math.abs(e.position.x - (pos.x + 0.5)) < 1.3 && Math.abs(e.position.z - (pos.z + 0.5)) < 1.3 && e.position.y > pos.y - 2 && e.position.y < pos.y + 1)
+    .map(e => e.username ?? e.name ?? e.type)
+  return `me at ${m.x.toFixed(1)} ${m.y.toFixed(1)} ${m.z.toFixed(1)}, against ${bot.blockAt(refPos)?.name ?? '?'} at ${refPos.x} ${refPos.y} ${refPos.z}${near.length ? `, in the way: ${near.join(', ')}` : ''}`
+}
+
 /** The middle of a cell at its floor, unrounded (vec() floors: a corner puts the body across four cells). */
 const centreOf = (bot: Bot, c: Pt): Vec3 => bot.entity.position.clone().set(c.x + 0.5, c.y, c.z + 0.5)
 
@@ -430,7 +439,7 @@ async function placeState (bot: Bot, item: string, pos: Vec3, state: BlockState 
     } catch (e) {
       // placeBlock waits for a block update and sometimes times out although it worked
       await sleep(300, signal)
-      if (isReplaceable(bot.blockAt(pos)?.name)) { const m = bot.entity.position; lastError = new Error(`could not place ${item}: ${(e as Error).message} (me at ${m.x.toFixed(1)} ${m.y.toFixed(1)} ${m.z.toFixed(1)})`); continue }
+      if (isReplaceable(bot.blockAt(pos)?.name)) { lastError = new Error(`could not place ${item}: ${(e as Error).message} (${refusalFacts(bot, pos, refPos)})`); continue }
     }
     await sleep(100, signal)
     last = read()
