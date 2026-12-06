@@ -24,6 +24,7 @@ import { isCreative, takeFromCreative } from './creative.ts'
 import { agentLibrary, libraryDirs } from './blueprint-library.ts'
 import { chooseMethod, creativeSettings, cellBlocks, planCommands, runCommands, handPause, BUILD_METHODS, type BuildMethod } from './creative-build.ts'
 import { baseAnchored } from '../core/baseAnchored.ts'
+import { propPath, fallsDown } from './propPlan.ts'
 
 // the build in progress is at the base
 baseAnchored({ keys: ['build.active'] })
@@ -682,6 +683,41 @@ export async function buildStructure (ctx: BuildCtx, params: BuildParams): Promi
     }
   }
 
+  /**
+   * A block with nothing to place it against (it hangs from blocks above it, or touches the rest
+   * only along an edge): a short chain of temporary blocks of the same item from something solid
+   * to beside it (propPlan), the block, then the chain dug out again. Only through cells that are
+   * empty, not part of this build and not a player's; only when the bot may dig and has the
+   * blocks (creative always has them); never with blocks that fall.
+   */
+  const propped = async (c: WorldCell): Promise<'done' | 'later'> => {
+    const r = roles[c.role]
+    const pick = r ? pickItem(bot, r, c.state) : null
+    if (!pick || !agent.canDig || fallsDown(pick.item)) return 'later'
+    const chain = propPath(c, p => !isReplaceable(at(p)),
+      p => isReplaceable(at(p)) && !solidKeys.has(key(p)) && !foreign(p) && !agent.protectedAreas.isProtected(p))
+    if (!chain?.length) return 'later'
+    if (!creative && (inventoryCounts(bot)[pick.item] ?? 0) < chain.length + 1) return 'later'
+    log.debug('build: propping a block that hangs', { at: fmtPos(c), item: pick.item, props: chain.length })
+    const put: Pos[] = []
+    try {
+      for (const p of chain) {
+        await placeBlockState(bot, pick.item, vec(bot, p.x, p.y, p.z), undefined, signal, { canDig: agent.canDig, log, stands })
+        own.add(p) // the bot's own: the build job's watcher must not take it for a player's
+        put.push(p)
+      }
+      return await placeCell(c, true)
+    } finally {
+      // out again, the cell beside the block first
+      for (const p of put.reverse()) {
+        const b = bot.blockAt(vec(bot, p.x, p.y, p.z))
+        if (!b || isReplaceable(b.name)) continue
+        await reachToDig(bot, b.position, signal, log, stands).catch(e => { checkAborted(signal) })
+        await digBlock(bot, b, signal).catch(e => { checkAborted(signal); errors.push(`left a temporary ${b.name} at ${fmtPos(p)}`) })
+      }
+    }
+  }
+
   try {
     // 1. site preparation: fill dips under the floor (clutter in the footprint is dug as cells come up)
     if (planned.fills.length) {
@@ -785,7 +821,8 @@ export async function buildStructure (ctx: BuildCtx, params: BuildParams): Promi
     // whatever never got a proper neighbour goes in plain (the quality pass reports the state)
     for (const d of deferred) {
       checkAborted(signal)
-      const r = await placeCell(d, true).catch(e => { checkAborted(signal); noteFail(d, e); return 'failed' as const })
+      let r = await placeCell(d, true).catch(e => { checkAborted(signal); noteFail(d, e); return 'failed' as const })
+      if (r === 'later') r = await propped(d).catch(e => { checkAborted(signal); noteFail(d, e); return 'failed' as const })
       if (r === 'done') { placed++; relaxed++ }
       // still nothing to click (a ladder or wall torch whose wall isn't there): say so, instead of a bare "stopped"
       else if (r === 'later') errors.push(`nothing to place ${roles[d.role]?.item ?? d.role} against at ${fmtPos(d)} (the block it hangs on is missing)`)
