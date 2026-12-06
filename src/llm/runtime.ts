@@ -370,8 +370,18 @@ export class LlmRuntime {
 
   onChat (msg: ChatMessage): void {
     this.memory.push({ kind: msg.whisper ? 'whisper' : 'chat', from: msg.from, text: msg.message })
-    // Another brain (intents) already handles this message: keep it in memory for context only.
-    if (msg.claimedBy) return
+    // Another brain (intents) already handles this message: keep it in memory for context only. It
+    // still opens the conversation: the owner talked to the bot and got an answer, so a follow-up
+    // without the name is for us (Gex answered "what are you doing" through intents, then ignored
+    // "i told you where to build it, why are you scouting").
+    if (msg.claimedBy) {
+      const t = this.opts.triggers ?? {}
+      if ((t.ownersOnly ?? true) && !this.agent.isOwner(msg.from)) return
+      const listen = t.listen ?? (t.allChat ? 'all' : 'conversation')
+      const tr = chatTrigger(msg, this.agent.username, { commandPrefix: process.env.MC_PREFIX ?? '!', ...t, listen })
+      if (tr && !(tr.kind === 'chat' && tr.addressed === false)) this.lastPlayerTurn.set(msg.from, Date.now())
+      return
+    }
     this.route(msg)
   }
 
