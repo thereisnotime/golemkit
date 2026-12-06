@@ -200,6 +200,8 @@ function ringOf (shape: Shape, r: number, m = 1): { dx: number, dz: number }[] |
 }
 
 const STAIRS_N = 'quartz_stairs[facing=north,half=bottom]'
+/** A bottom quartz stair climbed toward (dx, dz), one step along x or z. */
+const stairTo = (dx: number, dz: number): string => `quartz_stairs[facing=${Math.abs(dx) >= Math.abs(dz) ? (dx > 0 ? 'east' : 'west') : (dz > 0 ? 'south' : 'north')},half=bottom]`
 const PILLAR = 'quartz_pillar[axis=y]'
 
 // ------------------------------------------------------------------ the design
@@ -408,7 +410,7 @@ export function designIcePalace (raw: Partial<PalaceOptions> & { scale?: number 
     cone(tx, tz, y0 + height, r + 1, spire, true)
   }
   /**
-   * Spiral steps round the inside wall of a hollow tower: 2-high blocks (each touches the one before,
+   * Spiral steps round the inside wall of a hollow tower: quartz stairs on a block (each touches the one before,
    * so it builds bottom-up), timed so the step at `walkY` is beside a doorway on the inner wall
    * line (`lineDoors`), or the nearest timing that leaves every doorway onto the walk (`walkDoors`)
    * a cell to stand in at walk level, a door at the foot onto open standing ground outside, up to a
@@ -455,7 +457,10 @@ export function designIcePalace (raw: Partial<PalaceOptions> & { scale?: number 
     }
     for (let i = 1; i <= top; i++) {
       const c = ring[(start + i) % L]!
-      for (const y of [y0 + i - 1, y0 + i - 2]) if (y >= y0) g.set(tx + c.dx, y, tz + c.dz, 'packed_ice')
+      const n = ring[(start + i + 1) % L]!
+      if (y0 + i - 2 >= y0) g.set(tx + c.dx, y0 + i - 2, tz + c.dz, 'packed_ice')
+      // a stair you walk up, facing the next step; the top one is a full block to land on
+      g.set(tx + c.dx, y0 + i - 1, tz + c.dz, i === top ? 'packed_ice' : stairTo(n.dx - c.dx, n.dz - c.dz))
     }
     // a floor at the wall walk, so every doorway onto the walk leads in: everywhere but over the
     // steps that climb through it (a step's feet, head and the cell over the head stay open)
@@ -741,7 +746,7 @@ export function designIcePalace (raw: Partial<PalaceOptions> & { scale?: number 
   const t2Off = Math.max(Math.round(r2 - chK(r2) / 2), Math.ceil((2 * r2 - chK(r2) + 1) / 2))
   const t2Turret = (dx: number, dz: number) => [[1, 1], [1, -1], [-1, 1], [-1, -1]].some(([a, b]) => Math.abs(dx - a! * t2Off) + Math.abs(dz - b! * t2Off) <= 1)
   /**
-   * Mirrored flights of 2-high blocks round the inside wall of a tier, from beside its south door
+   * Mirrored flights of quartz stairs on blocks round the inside wall of a tier, from beside its south door
    * west and east, `steps` up (the last one level with the roof). The last four steps and the head
    * room over them stay clear of `above` (what stands on the roof); null when the half loop is too
    * short or something is in the way.
@@ -796,10 +801,13 @@ export function designIcePalace (raw: Partial<PalaceOptions> & { scale?: number 
     const y0 = B2
     cells.forEach((c, k) => {
       const i = k + 1
+      const n = cells[k + 1]
       for (const sx of [1, -1]) {
         const x = Math.round(cx + sx * c.dx)
         const z = Math.round(czk + c.dz)
-        for (const y of [y0 + i - 1, y0 + i - 2]) if (y >= y0) g.set(x, y, z, 'quartz_block')
+        if (y0 + i - 2 >= y0) g.set(x, y0 + i - 2, z, 'quartz_block')
+        // a stair you walk up, facing the next step; the top one is a full block to land on
+        g.set(x, y0 + i - 1, z, n ? stairTo(sx * (n.dx - c.dx), n.dz - c.dz) : 'quartz_block')
         wallSteps.push({ x, y: y0 + i, z, last: i === cells.length })
       }
     })
