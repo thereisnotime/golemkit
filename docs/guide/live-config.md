@@ -256,6 +256,11 @@ can't change their own.
 | `pickup.maxAirBreaks` | 0–20 | give up on a dropped item after running out of air this many times going for it (items on the bottom of a lake); pickup_items, collect_drops and recover_items then skip it. 0 = never give up (default 2) |
 | `pickup.unreachableMinutes` | 0.5–240 | a drop it gave up on stays skipped this long; air breaks older than this are forgotten (default 10) |
 | `pickup.matchRadius` | 0–8 | other drops within this many blocks of a given-up drop are skipped with it (default 2) |
+| `travel.maxAirBreaks` | 1–20 | a trip gives up after running low on air under water this many times (default 4) |
+| `travel.waterCostFactor` | 1–20 | water costs the pathfinder this many times more for the rest of a trip after each air break, so it goes round the lake (default 4) |
+| `travel.maxWaterCost` | 1–1000 | the most a block of water costs after air breaks (default 80) |
+| `travel.rememberMinutes` | 0–240 | how long a place where a trip ran out of air is remembered; 0 = forget at once (default 30) |
+| `travel.rememberRadius` | 0–256 | a trip starting within this many blocks of remembered air breaks starts with water that dear (default 48) |
 | `inventoryMemory.radius` | 4–256 | check_storage: chests within this many blocks of home (default 48) |
 | `inventoryMemory.lowFood` | 0–1000 | tell the owners when the pantry holds fewer food items than this (default 8, 0 = never) |
 | `inventoryMemory.grumble` | on/off | grumble once in chat when its own chest is raided, moved or broken (default off) |

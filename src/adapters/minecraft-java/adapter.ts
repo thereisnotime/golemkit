@@ -15,7 +15,8 @@ import type { Logger } from '../../core/log.ts'
 import { getPath } from '../../core/toggles.ts'
 import type { PlatformContext, ServerPlatform } from './platform.ts'
 import { platformFor } from './platforms/index.ts'
-import { fmtPos, itemName, gameModeNote, isHostile } from './helpers.ts'
+import { fmtPos, itemName, gameModeNote, isHostile, bindTravelSettings } from './helpers.ts'
+import { travelWaterSettings } from '../../skills/travelWaterPlan.ts'
 import { watchRefusedDigs } from './refusals.ts'
 import { holdStill, fidget } from './humanize.ts'
 import { inDanger, deathStepExclusion } from './danger.ts'
@@ -117,6 +118,8 @@ export class MinecraftJavaAdapter implements GameAdapter {
       settings: () => getPath(agent.settings, 'respawn'),
       reconnect: (why) => { if (this.bot === bot) { try { bot.quit(why) } catch {} } }
     }))
+    // long trips across water: how fast water gets dearer after air breaks (settings.travel, travelWaterPlan.ts)
+    bindTravelSettings(bot, () => travelWaterSettings(getPath(agent.settings, 'travel')))
     bot.once('login', () => this.platform.onLogin?.(bot, { ...ctx, settings: agent.settings }))
 
     bot.once('spawn', () => {

@@ -351,5 +351,34 @@ const powderSnow: Generator = {
   }
 }
 
-export const MOVEMENT: Generator[] = [treeTop, shaft, iceIsland, pitWaterLid, protectedZone, ledgeDrop, cliffWater, gapJump, bridgeGap, pillarUp, ladderUp, powderSnow]
+const lakeCrossing: Generator = {
+  kind: 'lake_crossing',
+  category: 'movement',
+  description: 'a lake 8 to 20 wide and 3 to 8 deep between it and the goal, with dry land round one end, round both ends (the lake 9 to 23 across) or spanning the whole cell; some runs start on the lake bed a few blocks out (a dive that went wrong): get to the far shore without drowning, round the water where there is a way round',
+  make (rng, c, seed) {
+    const width = rng.int(8, 20)
+    const depth = rng.int(3, 8)
+    const r = 28
+    const area = around(c, r)
+    const { P, box } = lane(rng, c)
+    const shape = rng.pick(['round_one_end', 'round_both_ends', 'spans'] as const)
+    // the lake's extent sideways; the land beyond it is the way round
+    const near = shape === 'spans' ? r : rng.int(4, 11)
+    const far = shape === 'round_both_ends' ? rng.int(4, 11) : r
+    const [lo, hi] = rng.chance(0.5) ? [-near, far] : [-far, near]
+    const build = [...resetGround(area), ...fill(box(0, width - 1, lo, hi, G - depth + 1, G), 'water')]
+    const onBed = rng.chance(0.4)
+    const start = onBed ? P(rng.int(2, 5), rng.int(-2, 2), G - depth + 1) : P(-rng.int(3, 5), rng.int(-2, 2), G + 1)
+    const goal = P(width + rng.int(3, 5), rng.int(-2, 2), G + 1)
+    return {
+      title: `lake ${width} wide, ${depth} deep, ${shape.replace(/_/g, ' ')}${onBed ? ', starting on the bed' : ''}`,
+      timeLimitS: 180,
+      pass: 'reach',
+      setup: { origin: c, area, build, bot: { pos: start, inventory: [] }, time: 6000, afterSpawn: [], task: goto(goal), tag: tag(seed) },
+      goal: reach(goal)
+    }
+  }
+}
+
+export const MOVEMENT: Generator[] = [treeTop, shaft, iceIsland, pitWaterLid, protectedZone, ledgeDrop, cliffWater, gapJump, bridgeGap, pillarUp, ladderUp, powderSnow, lakeCrossing]
 export type { Rng }

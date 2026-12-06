@@ -129,6 +129,7 @@ stuck time (seconds spent within 1.5 blocks for 15 s or more while the goal was 
 | `pillar_up` | the goal on a sheer stone block 3 to 6 high (3x3 to 7x7), blocks in hand: pillar up beside it |
 | `ladder` | the goal on a deepslate brick block 5 to 12 high (too hard to dig by hand), a ladder or vines up one face |
 | `powder_snow` | spawned inside powder snow: a drift on the ground or a hollow sunk into it (1 to 4 deep, 3x3 to 13x13, solid or in strips with dry ground between) or a 1x1 shaft; nothing, blocks, or a shovel |
+| `lake_crossing` | a lake 8 to 20 wide, 3 to 8 deep, between it and the goal: land round one end, round both ends, or spanning the cell; 40% start on the lake bed a few blocks out. Proves travel's air breaks (water dearer after each, `settings.travel`) take it round the water instead of along the same lake bed again |
 
 An earlier `powder_snow` scenario put the snow between the bot and the goal and was dropped:
 mineflayer's physics treats powder snow as a full block, so the bot walked over it and the scenario
