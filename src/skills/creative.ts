@@ -3,7 +3,7 @@
 import type { Bot } from 'mineflayer'
 import type { Vec3 } from 'vec3'
 import { createRequire } from 'node:module'
-import { checkAborted, sleep } from '../core/index.ts'
+import { checkAborted, sleep, Scope } from '../core/index.ts'
 
 export function isCreative (bot: Bot): boolean {
   return bot.game?.gameMode === 'creative'
@@ -235,7 +235,8 @@ export async function flyNear (bot: Bot, dest: Vec3, signal: AbortSignal): Promi
   try { bot.creative?.startFlying?.() } catch {}
   let pulledBack = 0
   const onForced = () => { pulledBack++ }
-  bot.on('forcedMove', onForced)
+  const watch = new Scope('fly', signal)
+  if (typeof (bot as any).on === 'function') watch.on(bot, 'forcedMove', onForced)
   let blockedLeg = -1
   try {
     for (let i = 0; i < legs.length; i++) {
@@ -243,7 +244,7 @@ export async function flyNear (bot: Bot, dest: Vec3, signal: AbortSignal): Promi
     }
     await sleep(100, signal) // a physics tick to send the position
   } finally {
-    bot.removeListener('forcedMove', onForced)
+    watch.dispose()
   }
   const ok = bot.entity.position.distanceTo(dest) < 1.5
   if (!ok) lastFlight = { from: `${start.x.toFixed(1)} ${start.y.toFixed(1)} ${start.z.toFixed(1)}`, to: `${dest.x.toFixed(1)} ${dest.y.toFixed(1)} ${dest.z.toFixed(1)}`, now: `${bot.entity.position.x.toFixed(1)} ${bot.entity.position.y.toFixed(1)} ${bot.entity.position.z.toFixed(1)}`, legs: legs.length, blockedLeg, pulledBack, timedOut: Date.now() > deadline, flying: !!(bot.entity as any).isFlying || bot.physics.gravity === 0 }
