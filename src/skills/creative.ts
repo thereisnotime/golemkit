@@ -90,24 +90,57 @@ async function flyLeg (bot: Bot, to: Vec3, signal: AbortSignal, deadline: number
   }
 }
 
+/** Extra heights over the higher end tried for the way across, lowest first (a wall or a roof in the way). */
+const CLIMBS = [2, 6, 12, 20, 32] as const
+
+type Pt = { x: number, y: number, z: number }
+
+/** Every point along a straight leg, FLY_STEP apart, is free to fly through. */
+function legClear (from: Pt, to: Pt, free: (p: Pt) => boolean): boolean {
+  const d = Math.hypot(to.x - from.x, to.y - from.y, to.z - from.z)
+  const n = Math.max(1, Math.ceil(d / FLY_STEP))
+  for (let i = 1; i <= n; i++) {
+    const k = i / n
+    if (!free({ x: from.x + (to.x - from.x) * k, y: from.y + (to.y - from.y) * k, z: from.z + (to.z - from.z) * k })) return false
+  }
+  return true
+}
+
 /**
- * Flies to a point (creative only); false when it didn't get there. Goes up first, across, then
- * down, never into a block, and gives up after a time limit: mineflayer's creative.flyTo flies
- * straight through terrain (the server pulls the bot back) and then waits for a 'move' event
- * without a timeout, which hung a creative build for minutes.
+ * The legs of a short flight, checked before flying: straight there when that is free, else up,
+ * across and down at the lowest height in CLIMBS over the higher end where all three legs are
+ * free (over a wall or a roof between). Null when no height works (a closed room at either end).
+ */
+export function planFlight (start: Pt, dest: Pt, free: (p: Pt) => boolean): Pt[] | null {
+  if (legClear(start, dest, free)) return [dest]
+  const top = Math.max(start.y, dest.y)
+  for (const climb of CLIMBS) {
+    const up = { x: start.x, y: top + climb, z: start.z }
+    const over = { x: dest.x, y: top + climb, z: dest.z }
+    if (legClear(start, up, free) && legClear(up, over, free) && legClear(over, dest, free)) return [up, over, dest]
+  }
+  return null
+}
+
+/**
+ * Flies to a point (creative only); false when it didn't get there. The route is checked before
+ * it moves (planFlight): straight when free, else up over whatever is between, across and down,
+ * never into a block, with a time limit: mineflayer's creative.flyTo flies straight through
+ * terrain (the server pulls the bot back) and then waits for a 'move' event without a timeout,
+ * which hung a creative build for minutes.
  */
 export async function flyNear (bot: Bot, dest: Vec3, signal: AbortSignal): Promise<boolean> {
   checkAborted(signal)
   const start = bot.entity.position.clone()
-  const flat = Math.hypot(dest.x - start.x, dest.z - start.z)
-  const deadline = Date.now() + Math.min(30_000, 3000 + start.distanceTo(dest) * 250)
+  const legs = planFlight(start, dest, p => flyable(bot, start.clone().set(p.x, p.y, p.z)))
+  if (!legs) return false
+  let len = 0
+  let at: Pt = start
+  for (const l of legs) { len += Math.hypot(l.x - at.x, l.y - at.y, l.z - at.z); at = l }
+  const deadline = Date.now() + Math.min(45_000, 3000 + len * 250)
   try { bot.creative?.startFlying?.() } catch {}
-  const high = Math.max(start.y, dest.y) + (flat > 3 ? 2 : 0)
-  const legs = flat > 3
-    ? [start.clone().set(start.x, high, start.z), dest.clone().set(dest.x, high, dest.z), dest.clone()]
-    : [dest.clone()]
   for (const leg of legs) {
-    if (!await flyLeg(bot, leg, signal, deadline)) break
+    if (!await flyLeg(bot, start.clone().set(leg.x, leg.y, leg.z), signal, deadline)) break
   }
   await sleep(100, signal) // a physics tick to send the position
   return bot.entity.position.distanceTo(dest) < 1.5

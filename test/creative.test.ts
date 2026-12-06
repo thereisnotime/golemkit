@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
 import { Vec3 } from 'vec3'
-import { flyNear, takeFromCreative } from '../src/skills/creative.ts'
+import { flyNear, planFlight, takeFromCreative } from '../src/skills/creative.ts'
 
 const require = createRequire(import.meta.url)
 const Registry = require('prismarine-registry')
@@ -43,6 +43,30 @@ test('creative: a flight into a wall gives up quickly instead of hanging', async
   assert.ok(Date.now() - t0 < 10_000)
   const p = bot.entity.position.floored()
   assert.notEqual(bot.blockAt(p).boundingBox, 'block', 'never ends up inside the wall')
+})
+
+test('creative: over a wall taller than the usual climb, never through it', async () => {
+  const bot = fakeCreativeBot()
+  const dest = new Vec3(14.5, 64, 0.5)
+  const ok = await flyNear(bot, dest, new AbortController().signal)
+  assert.equal(ok, true)
+  assert.ok(bot.entity.position.distanceTo(dest) < 0.01)
+})
+
+test('flight plan: straight when free, lowest climb over a wall, none out of a closed room', () => {
+  const wall = (p: { x: number, y: number, z: number }) => !(Math.floor(p.y) <= 63 || (Math.floor(p.x) === 10 && Math.floor(p.y) <= 80))
+  assert.deepEqual(planFlight({ x: 0.5, y: 64, z: 0.5 }, { x: 6.5, y: 64, z: 0.5 }, wall), [{ x: 6.5, y: 64, z: 0.5 }])
+  const over = planFlight({ x: 0.5, y: 64, z: 0.5 }, { x: 14.5, y: 64, z: 0.5 }, wall)
+  assert.equal(over?.length, 3)
+  assert.equal(over![0]!.y, 84, 'the lowest height in the list that clears the wall (64 + 20)')
+  // a room with walls and a roof round the start: no way out by air
+  const room = (p: { x: number, y: number, z: number }) => {
+    const [x, y, z] = [Math.floor(p.x), Math.floor(p.y), Math.floor(p.z)]
+    if (y <= 63) return false
+    const shell = Math.abs(x) <= 3 && Math.abs(z) <= 3 && y <= 68 && (Math.abs(x) === 3 || Math.abs(z) === 3 || y === 68)
+    return !shell
+  }
+  assert.equal(planFlight({ x: 0.5, y: 64, z: 0.5 }, { x: 10.5, y: 64, z: 0.5 }, room), null)
 })
 
 test('creative: a preempted flight stops', async () => {
