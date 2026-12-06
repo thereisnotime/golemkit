@@ -8,7 +8,7 @@ import type { Bot } from 'mineflayer'
 import type { Vec3 } from 'vec3'
 import type { Logger } from '../core/index.ts'
 import { goals, checkAborted, sleep } from '../core/index.ts'
-import { vec, findItem, isPlaceFace, isReplaceable, gotoWithin, digBlock } from './world.ts'
+import { vec, findItem, isPlaceFace, isReplaceable, gotoWithin, digBlock, within } from './world.ts'
 import { equipFor } from './toolkit.ts'
 import { isCreative, flyNear, planFlight, escapePlan } from './creative.ts'
 import {
@@ -198,11 +198,11 @@ async function clickOption (bot: Bot, pos: Vec3, opt: PlacementOption, signal: A
     await bot.look(yaw, opt.pitch ?? 0, true)
     await sleep(150, signal)
     if (placeWith) await placeWith.call(bot, ref, face, { delta, forceLook: 'ignore', swingArm: 'right' })
-    else await bot.placeBlock(ref, face)
+    else await within(bot.placeBlock(ref, face), 8000, 'placing')
   } else if (placeWith) {
     await placeWith.call(bot, ref, face, { delta, forceLook: true, swingArm: 'right' })
   } else {
-    await bot.placeBlock(ref, face)
+    await within(bot.placeBlock(ref, face), 8000, 'placing')
   }
 }
 
@@ -259,7 +259,7 @@ export async function placeBlockState (bot: Bot, item: string, pos: Vec3, state:
     }
     const it = findItem(bot, item)
     if (!it) throw new Error(`no ${item} in inventory`)
-    await bot.equip(it, 'hand')
+    await within(bot.equip(it, 'hand'), 5000, `holding ${it.name}`)
     checkAborted(signal)
     attempts++
     via = opt.why
@@ -307,7 +307,7 @@ export async function toggleBlock (bot: Bot, pos: Vec3, signal: AbortSignal): Pr
   const b = bot.blockAt(pos)
   if (!b) return
   await gotoWithin(bot, new goals.GoalLookAtBlock(b.position, bot.world), signal, 15_000).catch(() => { checkAborted(signal) })
-  await bot.activateBlock(b)
+  await within(bot.activateBlock(b), 5000, 'using a block')
   await sleep(250, signal)
 }
 

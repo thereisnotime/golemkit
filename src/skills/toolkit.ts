@@ -273,12 +273,12 @@ export async function equipFor (bot: Bot, block: Block): Promise<void> {
     const name = bestToolIn(items.map(i => itemName(i)), kind)
     const tool = name ? items.find(i => itemName(i) === name) : undefined
     if (tool) {
-      if ((bot.heldItem ? itemName(bot.heldItem) : '') !== name) await bot.equip(tool, 'hand').catch(() => {})
+      if ((bot.heldItem ? itemName(bot.heldItem) : '') !== name) await Promise.race([bot.equip(tool, 'hand').catch(() => {}), new Promise(resolve => setTimeout(resolve, 5000))])
       return
     }
   }
   const tool = (bot.pathfinder as any)?.bestHarvestTool?.(block)
-  if (tool && bot.heldItem?.type !== tool.type) await bot.equip(tool, 'hand').catch(() => {})
+  if (tool && bot.heldItem?.type !== tool.type) await Promise.race([bot.equip(tool, 'hand').catch(() => {}), new Promise(resolve => setTimeout(resolve, 5000))])
 }
 
 /** The tool kind a block wants, from its material ("mineable/pickaxe" -> pickaxe). */

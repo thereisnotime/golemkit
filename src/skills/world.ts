@@ -196,13 +196,23 @@ export class DigRefusedError extends Error {
 /** Items a creative player can't break blocks with: the server puts the block straight back. */
 export const CREATIVE_NO_BREAK = /_sword$|^trident$|^mace$|^debug_stick$/
 
+/** A promise that rejects after `ms` (the server never answering must not freeze an action). */
+export async function within<T> (p: Promise<T>, ms: number, what: string): Promise<T> {
+  let timer: NodeJS.Timeout | undefined
+  try {
+    return await Promise.race([p, new Promise<never>((_resolve, reject) => { timer = setTimeout(() => reject(new Error(`${what}: no answer from the server in ${Math.round(ms / 1000)} s`)), ms) })])
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
 export async function digBlock (bot: Bot, block: Block, signal: AbortSignal, settleMs = 250, face?: Vec3): Promise<void> {
   const pos = block.position
   // creative: a sword in hand doesn't break anything (seen live: every dig "refused", the build
   // then stopped as if in a protected area); put it away first
   if (bot.game?.gameMode === 'creative' && bot.heldItem && CREATIVE_NO_BREAK.test(bot.heldItem.name)) {
     const other = bot.inventory.items().find(i => !CREATIVE_NO_BREAK.test(i.name) && !/_(helmet|chestplate|leggings|boots)$/.test(i.name))
-    await (other ? bot.equip(other, 'hand') : bot.unequip('hand')).catch(() => {})
+    await Promise.race([(other ? bot.equip(other, 'hand') : bot.unequip('hand')).catch(() => {}), sleep(3000, signal)])
   }
   let refused: number | null = null
   const onChange = (d: any) => {
@@ -219,7 +229,18 @@ export async function digBlock (bot: Bot, block: Block, signal: AbortSignal, set
     signal.addEventListener('abort', onAbort, { once: true })
     try {
       // a face given: dig through it even when the block is covered (the server checks reach, not sight)
-      await (face ? bot.dig(block, true, face) : bot.dig(block, true))
+      // the server may never confirm (a ghost block, a protected spot it ignores): give up after the
+      // dig time and a margin instead of waiting for ever (seen live: builders frozen for 30+ min)
+      const limit = (bot.game?.gameMode === 'creative' ? 0 : bot.digTime(block)) + 5000
+      let timer: NodeJS.Timeout | undefined
+      try {
+        await Promise.race([
+          face ? bot.dig(block, true, face) : bot.dig(block, true),
+          new Promise((_resolve, reject) => { timer = setTimeout(() => { try { bot.stopDigging() } catch {} reject(new Error(`the server didn't confirm breaking ${block.name}`)) }, limit) })
+        ])
+      } finally {
+        clearTimeout(timer)
+      }
     } finally {
       signal.removeEventListener('abort', onAbort)
     }
