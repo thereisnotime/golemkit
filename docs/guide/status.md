@@ -69,6 +69,9 @@ several servers), relative to where the bot was started, written atomically ever
 `NOT RUNNING, last update ... ago`, and when the bot stops it writes a last `offline` status.
 The exit code is 1 when no status matches the name.
 
+`just ctl Pax status` asks the running bot for the same snapshot over its
+[control socket](./control) instead of reading the file.
+
 ## In game
 
 `!status` (aliases `!why`, `!stuck`) and the intents phrasings ("status", "what are you doing",

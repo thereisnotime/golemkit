@@ -22,6 +22,8 @@ kill -HUP <pid>                  the same, by hand
 Whispers work without the `!`. Only owners can reload, and the action is never offered to an
 LLM brain as a tool.
 
+To run other actions from a shell, use the [control socket](./control): `just ctl <bot> act <action>`.
+
 ## How it works
 
 Node can't unload an ES module, but it caches modules by URL. A reload imports the variant again

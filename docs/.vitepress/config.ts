@@ -73,6 +73,7 @@ export default withMermaid(defineConfig({
           { text: 'Profiles', link: '/guide/profiles' },
           { text: 'Feature toggles (live config)', link: '/guide/live-config' },
           { text: 'Hot reload', link: '/guide/hot-reload' },
+          { text: 'Operator control socket', link: '/guide/control' },
           { text: 'Instance directories', link: '/guide/instances' },
           { text: 'Autonomy', link: '/guide/autonomy' },
           { text: 'Scenarios and the test server', link: '/guide/scenarios' },

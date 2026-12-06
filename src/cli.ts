@@ -253,7 +253,12 @@ function signalReload (name: string | undefined): boolean {
 }
 
 async function main (): Promise<void> {
+  // ctl takes everything after `ctl <name>` raw, so `cmd /spreadplayers 114 -176 ...` needs no `--`
+  const argv = process.argv.slice(2)
+  const ctlArgs = argv[0] === 'ctl' ? argv.slice(1) : null
+  if (ctlArgs?.[0] === '--') ctlArgs.shift()
   const { positionals, values } = parseArgs({
+    args: ctlArgs ? ['ctl', ...ctlArgs.slice(0, 1)] : argv,
     allowPositionals: true,
     options: {
       username: { type: 'string', short: 'u' },
@@ -388,7 +393,9 @@ async function main (): Promise<void> {
       break
     }
     case 'ctl': {
-      if (!await controlCli(arg, positionals.slice(2))) process.exitCode = 1
+      const rest = (ctlArgs ?? []).slice(1)
+      if (rest[0] === '--') rest.shift()
+      if (!await controlCli(arg, rest)) process.exitCode = 1
       break
     }
     case 'reload': {

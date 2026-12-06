@@ -131,6 +131,7 @@ node src/cli.ts list
 node src/cli.ts actions <name>
 node src/cli.ts status [name] [--json] [-w|--watch]
 node src/cli.ts reload [name]
+node src/cli.ts ctl <instance-dir|bot> act <action> [json] | say <text> | cmd </command> | status | actions
 node src/cli.ts blueprints serve [--port 8787] [--host 127.0.0.1] [--bot NAME]
 
 logging flags (any command):
@@ -158,6 +159,12 @@ matches.
 `reload` sends SIGHUP to the process of every running bot that matches (found the same way as
 `status`, so it needs `status.file` on); the process loads the new code at the next quiet moment
 without leaving the server ([Hot reload](/guide/hot-reload)). Exit code 1 when nothing matches.
+
+`ctl` sends one request to a running bot's control socket (`<instance>/data/control.sock` or
+`data/bots/<name>/control.sock`) and prints the answer: `act` runs an action as the bot's first
+owner, `say` a chat line, `cmd` a server command with the bot's permissions. Everything after
+`ctl <name>` is taken as written, so `-176` needs no `--`. Exit code 1 when the bot refused or
+isn't running. See [Operator control socket](/guide/control).
 
 `blueprints serve` starts the read-only [blueprint viewer](/guide/blueprints#viewing-the-library)
 on 127.0.0.1:8787; here `--host` and `--port` are where it listens (`--host 0.0.0.0` for the LAN),

@@ -122,6 +122,13 @@ one line on what it does and why; `just status Pax` shows one in detail. In game
 "what are you doing" / "why are you idle" answers in chat, and a bot that is stuck for 10 minutes
 whispers its owners. See [Status and stuck alerts](./status).
 
+## Driving a running bot
+
+`just ctl <instance-dir|bot> act <action> [json] | say <text> | cmd </command> | status | actions`
+talks to the bot's local control socket: run an action as its owner, say something, or send a
+server command with its permissions, from a shell on the same machine. See
+[Operator control socket](./control).
+
 ## Stopping
 
 Ctrl-C stops all bots cleanly (storage is flushed). A second Ctrl-C exits immediately.
