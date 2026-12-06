@@ -472,6 +472,15 @@ can't change their own.
 | `building` | library / creative / ask | reuse a saved [blueprint](/guide/goals-and-building#blueprint-format), design a new one, or let the owner pick (see [Blueprint libraries](./blueprints#building-policy)) |
 | `build.creativeMethod` | auto / hand / commands | how a creative bot builds: hand = block by block like a player (auto means hand), commands = `/fill` and `/setblock` when it is op (each command shows to other ops as an admin message); survival always builds by hand (see [creative builds](./goals-and-building#creative-mode)) |
 | `build.handDelayMs` | 0–5000 | pause after each block in a creative hand build (default 150, jittered ±50) |
+| `palace.scale` | 0.35–1.5 | [ice palace](./ice-palace) size: 1 = the full design (61 x 61, spires to ~70 above the ground), smaller or bigger scales every size and height (default 1) |
+| `palace.ringStep` / `palace.rings` | 32–512 / 1–40 | ice palace scouting: blocks between candidate sites on a ring, rings before giving up (default 96 / 8) |
+| `palace.spawn` | { x, z, radius } | world spawn: no palace within radius of it (default 545 45, 300) |
+| `palace.avoid` | list of { name, x, z, radius } | more places to keep the palace away from (an old base, a village) |
+| `palace.avoidStores` | list of { name, file, radius } | other bots' `store.json` (relative to the data dir): their home and places are avoided; a missing file is skipped |
+| `palace.biomes` | names | biomes a site may be in (default the snowy ones) |
+| `palace.maxSpread` / `palace.maxLogs` / `palace.playerRadius` | 0–30 / 0–500 / 0–1000 | site: ground up and down, logs (trees), no other player this close (default 6 / 8 / 96) |
+| `palace.reportEveryPct` / `palace.reportMinMinutes` | 1–100 / 0–240 | progress whispers: every this many percent, at most one per this many minutes (default 10 / 10) |
+| `palace.sectionBlocks` | 100–3000 | big builds: most blocks per section, one creative stock and one saved step each (default 1400) |
 | `world.viewDistance` | tiny / short / normal / far, 2–32 | chunks around the bot the client asks for (default far, 12; the server caps it at its own view-distance); fewer = less memory, but trees, food and mobs further out are not seen (see [memory](./deployment#memory)) |
 | `world.spawnProtection` | 0–256 | the server's spawn-protection radius (default 16): crafting tables and furnaces go outside it (see [tool progression](./progression#where-the-crafting-table-and-furnace-go)); once a dig near world spawn is refused, the whole square around world spawn is no-break for pathing and `get_down`, so plans there walk and drop instead of digging |
 | `road.width` | 1–5 | lanes of a new [road](./roads.md) (even widths round up; default 3) |

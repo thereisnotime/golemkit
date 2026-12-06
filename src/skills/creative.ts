@@ -112,3 +112,65 @@ export async function flyNear (bot: Bot, dest: Vec3, signal: AbortSignal): Promi
   await sleep(100, signal) // a physics tick to send the position
   return bot.entity.position.distanceTo(dest) < 1.5
 }
+
+/**
+ * Empties inventory slots through the creative inventory (creative only): what a creative player
+ * does by throwing an item into the creative menu. Returns how many slots are empty afterwards.
+ */
+export async function clearCreativeSlots (bot: Bot, signal: AbortSignal, slots: readonly number[], slotTimeoutMs = SLOT_TIMEOUT_MS): Promise<number> {
+  let cleared = 0
+  for (const slot of slots) {
+    checkAborted(signal)
+    if (!bot.inventory.slots[slot]) { cleared++; continue }
+    let timer: NodeJS.Timeout | undefined
+    try {
+      await Promise.race([
+        bot.creative.setInventorySlot(slot, null),
+        new Promise((_resolve, reject) => { timer = setTimeout(() => reject(new Error(`the server didn't confirm clearing slot ${slot}`)), slotTimeoutMs) })
+      ])
+      if (!bot.inventory.slots[slot]) cleared++
+    } catch {
+      break
+    } finally {
+      clearTimeout(timer)
+    }
+  }
+  return cleared
+}
+
+/**
+ * A long flight (creative only): up to `cruiseY` (or as high as the way is free), across in legs
+ * of at most `leg` blocks (chunks ahead load as it goes; an unloaded or blocked leg gets a short
+ * wait and a second try), then down to the destination. False when it didn't get within 3 blocks.
+ */
+export async function cruiseTo (bot: Bot, dest: Vec3, signal: AbortSignal, o: { cruiseY?: number, leg?: number } = {}): Promise<boolean> {
+  checkAborted(signal)
+  try { bot.creative?.startFlying?.() } catch {}
+  const leg = Math.max(8, o.leg ?? 32)
+  const start = bot.entity.position.clone()
+  const cruise = Math.max(start.y, dest.y, o.cruiseY ?? Math.max(start.y, dest.y) + 24)
+  const up = start.clone().set(start.x, cruise, start.z)
+  await flyLeg(bot, up, signal, Date.now() + 20_000)
+  for (let tries = 0; tries < 400; tries++) {
+    checkAborted(signal)
+    const pos = bot.entity.position
+    const dx = dest.x - pos.x
+    const dz = dest.z - pos.z
+    const flat = Math.hypot(dx, dz)
+    if (flat < 1) break
+    const k = Math.min(1, leg / flat)
+    const next = pos.clone().set(pos.x + dx * k, pos.y, pos.z + dz * k)
+    if (!await flyLeg(bot, next, signal, Date.now() + 15_000)) {
+      // not loaded yet, or something tall: wait for chunks, then go higher once
+      await sleep(1500, signal)
+      if (!await flyLeg(bot, next, signal, Date.now() + 15_000)) {
+        const higher = bot.entity.position.clone()
+        higher.y += 16
+        if (!await flyLeg(bot, higher, signal, Date.now() + 10_000)) return false
+      }
+    }
+  }
+  await flyLeg(bot, dest.clone(), signal, Date.now() + 20_000)
+  await sleep(100, signal)
+  return bot.entity.position.distanceTo(dest) < 3
+}

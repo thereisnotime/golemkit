@@ -104,6 +104,12 @@ scenarios category="all" *args:
     @echo "{{BOLD}}{{BLUE}}==> scenarios {{category}} {{args}}{{NORMAL}}"
     node scripts/scenarios/run.ts {{category}} {{args}}
 
+# Ice palace on the local test server: survival refusal, scouting, the owner's yes, a scaled-down creative build, read back: just palace-test [scale] [x] [z]
+[group('scenarios')]
+palace-test *args:
+    @echo "{{BOLD}}{{BLUE}}==> ice palace test {{args}}{{NORMAL}}"
+    node scripts/palace-test.ts {{args}}
+
 # Forget learned NeoForge channels (relearned on next join)
 [group('debug')]
 reset-channels:

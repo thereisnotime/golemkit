@@ -47,6 +47,8 @@ export { recovery, lastOwnDeath } from './recover.ts'
 export { recoverDecision, tripCheck, recoveryReport } from './recoverPlan.ts'
 export { baseProjects, planBase, surveyBase, findBase } from './projects.ts'
 export { startOver } from './startOver.ts'
+export { icePalace, palaceState, palaceDesign } from './palace.ts'
+export { buildBig, bigBuildState } from './bigBuild.ts'
 
 import { crafting } from './crafting.ts'
 import { containers } from './containers.ts'

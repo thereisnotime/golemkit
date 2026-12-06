@@ -169,7 +169,17 @@ interface Plan {
   fills: Pos[]
 }
 
-interface PlanInput { template: string, x?: number, y?: number, z?: number, facing?: Facing, material?: string, theme?: string }
+interface PlanInput {
+  template: string
+  x?: number
+  y?: number
+  z?: number
+  facing?: Facing
+  material?: string
+  theme?: string
+  /** A blueprint made in code (a generated design) instead of one from the libraries. Not in the action schema. */
+  blueprint?: Blueprint
+}
 
 const DIR: Record<Facing, [number, number]> = { north: [0, -1], south: [0, 1], east: [1, 0], west: [-1, 0] }
 
@@ -201,7 +211,7 @@ function frontOpen (bp: Blueprint, origin: Pos, facing: Facing, column: (x: numb
 
 /** Works out where and how a structure goes. Returns a message string when it can't. */
 function planBuild ({ bot, agent, player }: Pick<ActionContext, 'bot' | 'agent' | 'player'>, p: PlanInput): Plan | string {
-  const { blueprints, errors } = allBlueprints(agent)
+  const { blueprints, errors } = p.blueprint ? { blueprints: new Map([[p.template, p.blueprint]]), errors: [] as string[] } : allBlueprints(agent)
   const bp = blueprints.get(p.template)
   if (!bp) return `unknown blueprint "${p.template}"; known: ${[...blueprints.keys()].join(', ') || 'none'}${errors.length ? ` (broken: ${errors.join('; ').slice(0, 200)})` : ''}`
   const me = bot.entity.position
