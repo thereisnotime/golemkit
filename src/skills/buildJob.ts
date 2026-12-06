@@ -401,6 +401,7 @@ function setupJobs (agent: Agent, bot: Bot, scope: Scope): void {
 
   // upkeep: the last finished job, every build.upkeepMinutes (and at once after its design changed), when idle, near and in creative
   const prints = new Map<string, string>()
+  const retried = new Set<string>() // jobs whose leftovers this code load has had a go at
   scope.interval(() => {
     const s = buildJobSettings(agent.settings.build)
     if (!s.upkeep || upkeepBusy || agent.currentAction || !agent.inSession) return
@@ -415,7 +416,7 @@ function setupJobs (agent: Agent, bot: Bot, scope: Scope): void {
       design = bp ? designPrint(bp) : ''
       prints.set(job.id, design)
     }
-    if (!upkeepDue(job, Date.now(), { enabled: true, everyMin: s.upkeepMinutes, design })) return
+    if (!upkeepDue(job, Date.now(), { enabled: true, everyMin: s.upkeepMinutes, design, retryLeft: !retried.has(job.id) })) return
     const box = job.meta?.box as Box | undefined
     const me = bot.entity?.position
     if (!box || !me || !isCreative(bot)) return
@@ -423,6 +424,7 @@ function setupJobs (agent: Agent, bot: Bot, scope: Scope): void {
     const cz = (box.min.z + box.max.z) / 2
     if (Math.hypot(me.x - cx, me.z - cz) > UPKEEP_RANGE) return
     upkeepBusy = true
+    retried.add(job.id)
     void agent.act('build_upkeep', { job: job.id }, { caller: { kind: 'brain', name: 'build-upkeep' }, priority: PRIORITY.idle })
       .then(r => {
         agent.log.info('build upkeep', { ok: r.ok, result: r.message.slice(0, 200) })

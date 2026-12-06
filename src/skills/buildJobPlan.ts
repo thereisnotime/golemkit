@@ -419,10 +419,11 @@ export function parseKnobText (text: string, knobs: Record<string, { default: st
 // ------------------------------------------------------------------ upkeep
 
 /** Upkeep is due: on, the job finished, and the last check (or the finish) at least `everyMin` ago. Pure. */
-export function upkeepDue (job: Pick<BuildJob, 'status' | 'finishedAt' | 'upkeep' | 'upkeepCursor'> | undefined, now: number, o: { enabled: boolean, everyMin: number, design?: string }): boolean {
+export function upkeepDue (job: Pick<BuildJob, 'status' | 'finishedAt' | 'upkeep' | 'upkeepCursor'> | undefined, now: number, o: { enabled: boolean, everyMin: number, design?: string, retryLeft?: boolean }): boolean {
   if (!o.enabled || !job || job.status !== 'done') return false
   if (job.upkeepCursor !== undefined) return true // a pass cut short (reload, another action) goes on as soon as the bot is free
   if (o.design && job.upkeep?.design !== o.design) return true // the design changed since the last pass: build the change now
+  if (o.retryLeft && (job.upkeep?.left ?? 0) > 0) return true // new code since a pass that left blocks: it may get them now
   const last = job.upkeep?.at ?? job.finishedAt ?? 0
   return now - last >= Math.max(1, o.everyMin) * 60_000
 }

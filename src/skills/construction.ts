@@ -16,7 +16,7 @@ import {
   type Blueprint, type Column, type Facing, type Pos, type ResolvedRole, type WorldCell, type BlockState
 } from './blueprint.ts'
 import { checkCell, fixFor, familyOf, summarize, skipReason, finishDespiteUnreachable, underForeignRoof, distToBlock, UNREACHABLE, EYE, type QualityRow } from './blockstate.ts'
-import { placeBlockState, toggleBlock, reachToDig, newStandMemory, NotPlaceableYet, PLACE_REACH, type StandMemory } from './placement.ts'
+import { placeBlockState, toggleBlock, reachToDig, digReached, newStandMemory, NotPlaceableYet, PLACE_REACH, type StandMemory } from './placement.ts'
 import { wantsForRoles, type RoleWants } from './materials.ts'
 import { gatherFromSources } from './materialSources.ts'
 import { takeItemsFromOwnChests } from './containers.ts'
@@ -673,11 +673,9 @@ export async function buildStructure (ctx: BuildCtx, params: BuildParams): Promi
     if (state === 'dig' || state === 'clear') {
       const b = bot.blockAt(vec(bot, c.x, c.y, c.z))
       if (b && !isReplaceable(b.name)) {
-        await reachToDig(bot, b.position, signal, log, stands)
-        await equipFor(bot, b)
         // creative breaks at once and a local server answers within a tick or two: a short settle
         // (digging a site out is thousands of these)
-        await digBlock(bot, b, signal, creative ? 100 : undefined)
+        await digReached(bot, b, signal, log, stands, creative ? 100 : undefined)
         dug++
       }
       if (!r) return 'done'
@@ -688,9 +686,7 @@ export async function buildStructure (ctx: BuildCtx, params: BuildParams): Promi
       if (!isReplaceable(above)) {
         const b = bot.blockAt(vec(bot, c.x, c.y + 1, c.z))
         if (!b || !agent.canDig || (respectsBuilds(agent) && !isNaturalBlock(b.name) && !own.has(b.position))) { errors.push(`no headroom for the door at ${fmtPos(c)} (${above})`); return 'failed' }
-        await reachToDig(bot, b.position, signal, log, stands)
-        await equipFor(bot, b)
-        await digBlock(bot, b, signal)
+        await digReached(bot, b, signal, log, stands)
         dug++
       }
       // Put the door in from outside so the bot doesn't shut itself in.

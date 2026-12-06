@@ -6,6 +6,7 @@
 // should be open is used once.
 import type { Bot } from 'mineflayer'
 import type { Vec3 } from 'vec3'
+import type { Block } from 'prismarine-block'
 import type { Logger } from '../core/index.ts'
 import { goals, checkAborted, sleep } from '../core/index.ts'
 import { vec, findItem, isPlaceFace, isReplaceable, gotoWithin, digBlock, answeredWithin } from './world.ts'
@@ -446,6 +447,20 @@ async function placeState (bot: Bot, item: string, pos: Vec3, state: BlockState 
  */
 export async function reachToDig (bot: Bot, pos: Vec3, signal: AbortSignal, log?: Logger, stands?: StandMemory): Promise<void> {
   if (!await standFor(bot, pos, pos, [], signal, log, stands)) throw new Error(`can't get within reach of ${pos.x} ${pos.y} ${pos.z}${flightNote()}`)
+}
+
+/**
+ * Gets in reach of a block and digs it: a buried one (creative) through a tunnel whose broken
+ * blocks are put back after (tunnelTo, restoreTunnel). Throws when it can't get in reach.
+ */
+export async function digReached (bot: Bot, b: Block, signal: AbortSignal, log?: Logger, stands?: StandMemory, settleMs?: number): Promise<void> {
+  try {
+    if (!await standFor(bot, b.position, b.position, [], signal, log, stands, true)) throw new Error(`can't get within reach of ${b.position.x} ${b.position.y} ${b.position.z}${flightNote()}`)
+    await equipFor(bot, b)
+    await digBlock(bot, b, signal, settleMs)
+  } finally {
+    if (stands?.dug) await restoreTunnel(bot, stands, signal, log).catch(() => {})
+  }
 }
 
 /** Uses a door, trapdoor or gate once (to open or close it). */
