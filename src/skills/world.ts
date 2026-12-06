@@ -231,7 +231,7 @@ export async function digBlock (bot: Bot, block: Block, signal: AbortSignal, set
       // a face given: dig through it even when the block is covered (the server checks reach, not sight)
       // the server may never confirm (a ghost block, a protected spot it ignores): give up after the
       // dig time and a margin instead of waiting for ever (seen live: builders frozen for 30+ min)
-      const limit = (bot.game?.gameMode === 'creative' ? 0 : bot.digTime(block)) + 5000
+      const limit = (bot.game?.gameMode === 'creative' ? 0 : (typeof bot.digTime === 'function' ? bot.digTime(block) : 0)) + 5000
       let timer: NodeJS.Timeout | undefined
       try {
         await Promise.race([
