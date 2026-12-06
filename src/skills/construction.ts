@@ -26,8 +26,8 @@ import { chooseMethod, creativeSettings, cellBlocks, planCommands, runCommands, 
 import { baseAnchored } from '../core/baseAnchored.ts'
 import { propPath, fallsDown } from './propPlan.ts'
 
-/** What a creative builder fills water or lava with before digging it out of a cell meant to be air. */
-const DRAIN_ITEM = 'cobblestone'
+/** What a creative builder puts into water (a sponge, wet once it soaks) or lava (cobblestone) and digs out again. */
+const DRAINED = /^(wet_)?sponge$|^cobblestone$/
 
 // the build in progress is at the base
 baseAnchored({ keys: ['build.active'] })
@@ -634,7 +634,9 @@ export async function buildStructure (ctx: BuildCtx, params: BuildParams): Promi
     },
     unbuilt: p => solidKeys.has(key(p)) && isReplaceable(at(p)),
     // shut in by its own build (creative): it may break its own blocks of this build to get out, never a player's
-    breakOut: p => agent.canDig && planKeys.has(key(p)) && mine(p) && !foreign(p)
+    breakOut: p => agent.canDig && planKeys.has(key(p)) && mine(p) && !foreign(p),
+    // a buried cell (creative): anything on the way in may go, but a player's or a protected block; it's put back after
+    tunnel: p => agent.canDig && !foreign(p) && !agent.protectedAreas.isProtected(p)
   })
   const noteFail = (c: Pos, e: unknown) => {
     const msg = (e as Error).message
@@ -650,11 +652,13 @@ export async function buildStructure (ctx: BuildCtx, params: BuildParams): Promi
   const placeCell = async (c: WorldCell, relax: boolean): Promise<'done' | 'skip' | 'later' | 'failed'> => {
     // water or lava where the design wants air (creative): a block into it, then dug out again
     if (creative && agent.canDig && (c.role === 'air' || c.passive) && /^(water|lava)$/.test(at(c) ?? '') && !foreign(c)) {
-      if (!findItem(bot, DRAIN_ITEM)) await takeFromCreative(bot, signal, { [DRAIN_ITEM]: 64 })
-      await placeBlockState(bot, DRAIN_ITEM, vec(bot, c.x, c.y, c.z), undefined, signal, { accepts: n => n === DRAIN_ITEM, canDig: true, log, stands })
+      // a sponge soaks up the water round it (up to 65 blocks); lava it doesn't take: a block, dug out again
+      const item = at(c) === 'water' ? 'sponge' : 'cobblestone'
+      if (!findItem(bot, item)) await takeFromCreative(bot, signal, { [item]: 64 })
+      await placeBlockState(bot, item, vec(bot, c.x, c.y, c.z), undefined, signal, { accepts: n => DRAINED.test(n), canDig: true, log, stands })
       own.add(c)
       const b = bot.blockAt(vec(bot, c.x, c.y, c.z))
-      if (b && b.name === DRAIN_ITEM) { await digBlock(bot, b, signal, 100); dug++ }
+      if (b && DRAINED.test(b.name)) { await digBlock(bot, b, signal, 100); dug++ }
       return /^(water|lava)$/.test(at(c) ?? '') ? 'later' : 'done'
     }
     const state = cellState(c, at(c), roles, agent.canDig, mine(c), foreign(c))

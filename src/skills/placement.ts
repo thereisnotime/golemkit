@@ -10,7 +10,7 @@ import type { Logger } from '../core/index.ts'
 import { goals, checkAborted, sleep } from '../core/index.ts'
 import { vec, findItem, isPlaceFace, isReplaceable, gotoWithin, digBlock, answeredWithin } from './world.ts'
 import { equipFor } from './toolkit.ts'
-import { isCreative, flyNear, planFlight, escapePlan, lastFlight } from './creative.ts'
+import { isCreative, flyNear, planFlight, escapePlan, lastFlight, takeFromCreative } from './creative.ts'
 import {
   planPlacement, checkCell, rankStands, standCandidatesIn, standKey, distToBlock, blockNameFor, familyOf, DIR_VEC, EYE,
   type BlockState, type CellCheck, type Dir, type PlacementOption, type StandCandidate, type Facing
@@ -77,7 +77,15 @@ export interface StandMemory {
   brokeOut?: Set<string>
   /** Breakouts that broke nothing (the way out was open, only long): after a few, no more in this build. */
   openBreakouts?: number
+  /** Blocks a creative builder may break to get at a buried cell (anything but a player's or a protected one); put back after. */
+  tunnel?: (p: { x: number, y: number, z: number }) => boolean
+  /** Targets a tunnel was dug for in this build: not again. */
+  tunnelled?: Set<string>
+  /** The tunnel dug for the cell being placed: its cells (inner first) and the blocks broken, to put back. */
+  dug?: { cells: Pt[], blocks: { x: number, y: number, z: number, name: string }[] }
 }
+
+type Pt = { x: number, y: number, z: number }
 
 /** Breakouts through open cells (nothing broken) one build may make before it stops trying. */
 const OPEN_BREAKOUTS_MAX = 3
@@ -113,7 +121,7 @@ function reachableFromHere (bot: Bot, refPos: Vec3, occupied: { x: number, y: nu
  * Each spot gets a short path budget; a spot that fails goes into `memory.failed` and isn't
  * tried again in this build. The last resort is a short walk towards the target.
  */
-async function standFor (bot: Bot, refPos: Vec3, target: Vec3, occupied: { x: number, y: number, z: number }[], signal: AbortSignal, log?: Logger, memory?: StandMemory): Promise<boolean> {
+async function standFor (bot: Bot, refPos: Vec3, target: Vec3, occupied: { x: number, y: number, z: number }[], signal: AbortSignal, log?: Logger, memory?: StandMemory, mayTunnel = false): Promise<boolean> {
   if (reachableFromHere(bot, refPos, occupied)) return true
   const me = bot.entity.position
   const ranked = rankStands(standCandidates(bot, target, memory?.inside), P(refPos), occupied, P(me), PLACE_REACH - 0.2,
@@ -137,6 +145,18 @@ async function standFor (bot: Bot, refPos: Vec3, target: Vec3, occupied: { x: nu
     // the best stand spot can't be flown to (inside the packed block itself): any free spot in reach
     const alt = flySpot(bot, target, occupied)
     if (c && await flyNear(bot, alt, signal) && distToBlock(eyeOf(bot), P(refPos)) <= PLACE_REACH) return true
+    // buried (footing under a floor, a cell walled in on every side): dig in through whatever isn't a
+    // player's, place, and put every broken block back on the way out (restoreTunnel)
+    if (mayTunnel && memory?.tunnel && !memory.dug) {
+      memory.tunnelled ??= new Set()
+      const tk = standKey(P(target))
+      if (!memory.tunnelled.has(tk)) {
+        memory.tunnelled.add(tk)
+        const t = await tunnelTo(bot, refPos, target, occupied, signal, memory.tunnel, log)
+        if (t) memory.dug = t
+        if (distToBlock(eyeOf(bot), P(refPos)) <= PLACE_REACH) return true
+      }
+    }
     if (log && (standMisses = (standMisses + 1) % 10) === 1) {
       const f = (p: Vec3) => [0, 1].map(dy => bot.blockAt(p.offset(0, dy, 0).floored())?.name ?? '?').join('/')
       const m = bot.entity.position
@@ -194,6 +214,75 @@ async function breakOut (bot: Bot, signal: AbortSignal, may: (p: { x: number, y:
     if (!await flyNear(bot, vec(bot, c.x + 0.5, c.y, c.z + 0.5), signal)) return null
   }
   return { breaks: plan.breaks.length }
+}
+
+/**
+ * Digs a way in to a buried cell (creative): the stand spot in reach of `refPos` that takes the
+ * fewest broken blocks to reach from open sky (escapePlan), dug from the outside in, flying in
+ * behind. Returns the cells (inner first) and the blocks broken, or null when there's no such way.
+ */
+async function tunnelTo (bot: Bot, refPos: Vec3, target: Vec3, occupied: Pt[], signal: AbortSignal, may: (p: Pt) => boolean, log?: Logger): Promise<{ cells: Pt[], blocks: { x: number, y: number, z: number, name: string }[] } | null> {
+  const at = (p: Pt) => bot.blockAt(vec(bot, p.x, p.y, p.z))
+  const same = (a: Pt, b: Pt) => a.x === b.x && a.y === b.y && a.z === b.z
+  const free = (p: Pt) => { const b = at(p); return !!b && b.boundingBox === 'empty' }
+  const breakable = (p: Pt) => { const b = at(p); return !!b && b.boundingBox !== 'empty' && b.name !== 'bedrock' && !same(p, target) && !occupied.some(o => same(o, p)) && may(p) }
+  const sky = (p: Pt) => { for (let y = p.y; y <= p.y + 24; y++) if (!free({ ...p, y })) return false; return true }
+  let best: { cells: Pt[], cost: number } | null = null
+  for (let dy = -1; dy <= 2; dy++) {
+    for (let dx = -1; dx <= 1; dx++) {
+      for (let dz = -1; dz <= 1; dz++) {
+        const st = { x: target.x + dx, y: target.y + dy, z: target.z + dz }
+        const body = [st, { ...st, y: st.y + 1 }]
+        if (body.some(q => same(q, target) || occupied.some(o => same(o, q)))) continue
+        if (distToBlock({ x: st.x + 0.5, y: st.y + EYE, z: st.z + 0.5 }, P(refPos)) > PLACE_REACH - 0.3) continue
+        let cost = 0
+        if (body.some(q => { if (free(q)) return false; cost++; return !breakable(q) })) continue
+        const plan = escapePlan(st, free, breakable, sky, 10)
+        if (!plan) continue
+        cost += plan.breaks.length
+        if (!best || cost < best.cost) best = { cells: [st, ...plan.path], cost }
+      }
+    }
+  }
+  if (!best) return null
+  log?.info('creative: digging in to a buried cell', { target: `${target.x} ${target.y} ${target.z}`, breaks: best.cost })
+  const cells = best.cells
+  const blocks: { x: number, y: number, z: number, name: string }[] = []
+  const outer = cells[cells.length - 1]!
+  if (!await flyNear(bot, vec(bot, outer.x + 0.5, outer.y, outer.z + 0.5), signal)) return null
+  for (let i = cells.length - 1; i >= 0; i--) {
+    const c = cells[i]!
+    for (const q of [{ ...c, y: c.y + 1 }, c]) {
+      const b = at(q)
+      if (b && b.boundingBox !== 'empty') { blocks.push({ ...q, name: b.name }); await digBlock(bot, b, signal, 100) }
+    }
+    if (!await flyNear(bot, vec(bot, c.x + 0.5, c.y, c.z + 0.5), signal)) break
+  }
+  return { cells, blocks }
+}
+
+/** Flies back out of a tunnel, putting each broken block back behind it (the build's recheck sets a design block's exact state). */
+async function restoreTunnel (bot: Bot, memory: StandMemory, signal: AbortSignal, log?: Logger): Promise<void> {
+  const t = memory.dug
+  memory.dug = undefined
+  if (!t) return
+  const inBody = (c: Pt, b: Pt) => b.x === c.x && b.z === c.z && (b.y === c.y || b.y === c.y + 1)
+  let back = 0
+  for (let i = 1; i <= t.cells.length; i++) {
+    checkAborted(signal)
+    const c = t.cells[i]
+    if (c) await flyNear(bot, vec(bot, c.x + 0.5, c.y, c.z + 0.5), signal)
+    else await flyNear(bot, bot.entity.position.offset(0, 3, 0), signal)
+    for (const b of t.blocks.filter(b => inBody(t.cells[i - 1]!, b))) {
+      try {
+        if (!isReplaceable(bot.blockAt(vec(bot, b.x, b.y, b.z))?.name)) continue
+        if (!findItem(bot, b.name)) await takeFromCreative(bot, signal, { [b.name]: 1 })
+        await placeBlockState(bot, b.name, vec(bot, b.x, b.y, b.z), undefined, signal, { canDig: false })
+        back++
+      } catch (e) { checkAborted(signal); log?.debug('creative: putting back a tunnel block', { name: b.name, error: (e as Error).message }) }
+    }
+  }
+  log?.info('creative: tunnel closed again', { broken: t.blocks.length, putBack: back })
 }
 
 /** A free point in the air beside a target (creative flying), outside the cells being filled. */
@@ -273,6 +362,14 @@ export interface PlaceStateOptions {
  * returns what the block looks like afterwards (ok false = still a wrong facing/half).
  */
 export async function placeBlockState (bot: Bot, item: string, pos: Vec3, state: BlockState | undefined, signal: AbortSignal, opts: PlaceStateOptions = {}): Promise<PlaceStateResult> {
+  try {
+    return await placeState(bot, item, pos, state, signal, opts)
+  } finally {
+    if (opts.stands?.dug) await restoreTunnel(bot, opts.stands, signal, opts.log).catch(() => {})
+  }
+}
+
+async function placeState (bot: Bot, item: string, pos: Vec3, state: BlockState | undefined, signal: AbortSignal, opts: PlaceStateOptions): Promise<PlaceStateResult> {
   const target = bot.blockAt(pos)
   if (!target) throw new Error('that spot is not loaded')
   if (!isReplaceable(target.name)) throw new Error(`${target.name} is already there`)
@@ -304,7 +401,7 @@ export async function placeBlockState (bot: Bot, item: string, pos: Vec3, state:
       // walking to a stand spot is the slow part: only for the first few options
       if (walks >= maxWalks) { unreachable(); continue }
       walks++
-      if (!await standFor(bot, refPos, pos, occupied, signal, opts.log, opts.stands)) { unreachable(); continue }
+      if (!await standFor(bot, refPos, pos, occupied, signal, opts.log, opts.stands, true)) { unreachable(); continue }
     }
     const it = findItem(bot, item)
     if (!it) throw new Error(`no ${item} in inventory`)
