@@ -26,6 +26,18 @@ test('the checks pass at every scale: held, lit, reachable, no melting ice, fits
   }
 })
 
+test('validation catches stairs you cannot walk up (live: the keep flights ended under the turrets)', () => {
+  const cells = Uint16Array.from(full.cells)
+  const step = full.palette.findIndex(k => /^quartz_stairs\[.*half=bottom/.test(k))
+  const ice = full.palette.indexOf('packed_ice')
+  const i = cells.findIndex((c, j) => c === step && Math.floor(j / (full.width * full.depth)) > full.hall.y + 2)
+  assert.ok(i >= 0, 'an interior flight step')
+  cells[i + 2 * full.width * full.depth] = ice // a block 2 over the step
+  const v = validatePalace({ ...full, cells })
+  assert.equal(v.blockedStairs, 1)
+  assert.match(v.problems.join(), /head room/)
+})
+
 test('validation catches what is wrong: too big for the site, floating blocks, dark rooms', () => {
   assert.match(validatePalace(full, { width: 50, depth: 70 }).problems.join(), /does not fit/)
   const d = designIcePalace({ scale: 0.4 })

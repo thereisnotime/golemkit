@@ -124,6 +124,9 @@ const FOOTING_ACCEPT = '^(snow_block|packed_ice|blue_ice|ice|dirt|coarse_dirt|gr
 
 const LIGHTS = new Set(['sea_lantern', 'pearlescent_froglight'])
 /** Light passes (glass, ice, stairs, walls) and mobs don't spawn on top. */
+/** Blocks a player walks through or over the top of (not head-high obstacles). */
+const SEE_THROUGH_WALK = /_stairs$|_slab$|_carpet$|^snow$/
+
 const SEE_THROUGH = new Set(['light_blue_stained_glass', 'white_stained_glass', 'ice', 'quartz_stairs', 'diorite_wall'])
 /** Blocks a light may replace when a surface needs light (full, opaque, part of the look). */
 const LIGHT_HOSTS = new Set(['packed_ice', 'blue_ice', 'snow_block', 'quartz_block', 'calcite', 'polished_diorite'])
@@ -526,7 +529,9 @@ export function designIcePalace (raw: Partial<PalaceOptions> & { scale?: number 
     }
   }
 
-  // interior stairs: two flights up the hall to the first roof (into the second tier)
+  // interior stairs: two flights up the hall to the first roof (into the second tier); their head
+  // room is carved at the very end, after the turrets and the rest that could land on a step
+  const flightSteps: { x: number, y: number, z: number }[] = []
   const flightX = Math.max(2, Math.round(r2 * 0.6))
   const zTop = czk - Math.round(h1 / 2) + 1
   for (const sx of [-1, 1]) {
@@ -535,7 +540,7 @@ export function designIcePalace (raw: Partial<PalaceOptions> & { scale?: number 
       const z = zTop + (h1 - 1 - k)
       for (let y = PW; y < PW + k; y++) g.set(x, y, z, (k - (y - PW)) === 1 && k % 4 === 0 ? 'sea_lantern' : 'quartz_block')
       g.set(x, PW + k, z, STAIRS_N)
-      for (let y = PW + k + 1; y <= PW + k + 3; y++) if (y >= PW + h1 - 1 || g.get(x, y, z) !== '') g.set(x, y, z, y <= PW + k + 2 ? 'air' : g.get(x, y, z))
+      flightSteps.push({ x, y: PW + k, z })
     }
   }
 
@@ -582,6 +587,9 @@ export function designIcePalace (raw: Partial<PalaceOptions> & { scale?: number 
     }
   }
   cone(cx, czk, crownY, Math.max(2, r3 - 1), o.spireHeight, true)
+
+  // head room over every step of the interior flights (2 cells: a player walks up them)
+  for (const p of flightSteps) { g.set(p.x, p.y + 1, p.z, 'air'); g.set(p.x, p.y + 2, p.z, 'air') }
 
   // 6. light every surface a mob could spawn on; then keep plain ice away from light
   const extraLights = lightUp(g, groundLayer, PALACE_MATERIALS, LIGHT_HOSTS, (x, _y, z) => ((x + z) % 2 ? 'pearlescent_froglight' : 'sea_lantern'))
@@ -651,6 +659,8 @@ export interface PalaceCheck {
   /** Plain ice in light 12+ (would melt into water). */
   meltingIce: number
   gravityBlocks: string[]
+  /** Stairs you walk up with no head room over them (live: the keep flights ended in the turrets). */
+  blockedStairs: number
 }
 
 /**
@@ -659,6 +669,22 @@ export interface PalaceCheck {
  * hall can be walked to from the foot of the staircase, no plain ice sits where it would melt,
  * no blocks that fall. Pure.
  */
+/** Bottom-half stairs (the ones you walk up) with something solid in the 2 cells over them. Pure. */
+export function stairsWithoutHeadRoom (d: PalaceDesign, v: View): number {
+  let n = 0
+  const solid = (x: number, y: number, z: number) => { const k = v.at(x, y, z); return k !== '' && k !== 'air' && !SEE_THROUGH_WALK.test(nameOf(k)) }
+  for (let y = 0; y < d.height - 2; y++) {
+    for (let z = 0; z < d.depth; z++) {
+      for (let x = 0; x < d.width; x++) {
+        const k = v.at(x, y, z)
+        if (!/_stairs\[.*half=bottom/.test(k)) continue
+        if (solid(x, y + 1, z) || solid(x, y + 2, z)) n++
+      }
+    }
+  }
+  return n
+}
+
 export function validatePalace (d: PalaceDesign, site?: { width: number, depth: number }): PalaceCheck {
   const v = viewOf(d, PALACE_MATERIALS)
   const problems: string[] = []
@@ -672,10 +698,12 @@ export function validatePalace (d: PalaceDesign, site?: { width: number, depth: 
   if (darkWalkable) problems.push(`${darkWalkable} cells you can walk to are dark`)
   const entranceReachable = walk.has((d.hall.y * d.depth + d.hall.z) * d.width + d.hall.x)
   if (!entranceReachable) problems.push('the keep hall cannot be walked to from the staircase')
+  const blockedStairs = stairsWithoutHeadRoom(d, v)
+  if (blockedStairs) problems.push(`${blockedStairs} stairs have no head room to walk up`)
   let meltingIce = 0
   for (let y = 0; y < d.height; y++) for (let z = 0; z < d.depth; z++) for (let x = 0; x < d.width; x++) if (v.at(x, y, z) === 'ice' && meltLight(v, light, x, y, z) >= 12) meltingIce++
   if (meltingIce) problems.push(`${meltingIce} ice blocks would melt`)
-  return { ok: !problems.length, problems, floating, darkSurfaces, walkable: walk.size, darkWalkable, entranceReachable, meltingIce, gravityBlocks }
+  return { ok: !problems.length, problems, floating, darkSurfaces, walkable: walk.size, darkWalkable, entranceReachable, meltingIce, gravityBlocks, blockedStairs }
 }
 
 // ------------------------------------------------------------------ counts and blueprint
