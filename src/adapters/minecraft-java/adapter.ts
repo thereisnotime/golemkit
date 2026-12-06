@@ -373,6 +373,16 @@ export class MinecraftJavaAdapter implements GameAdapter {
   command (line: string): Promise<void> {
     const bot = this.bot
     if (!bot) throw new Error('not connected')
+    // log what the server answers (system messages for 3 s): "Unknown or incomplete command",
+    // "You don't have permission", "Set own game mode to Creative Mode"... A silent refusal was
+    // invisible before (Gex sent /gamemode five times and nobody could tell why nothing changed).
+    const onMsg = (msg: { toString (): string }, position?: string) => {
+      if (position && position !== 'system' && position !== 'game_info') return
+      const text = String(msg).trim()
+      if (text) this.agent?.log?.info?.(`server reply to ${line.split(' ')[0]}: ${text.slice(0, 200)}`)
+    }
+    bot.on('message', onMsg as never)
+    setTimeout(() => bot.off('message', onMsg as never), 3000)
     bot.chat(line)
     return Promise.resolve()
   }
