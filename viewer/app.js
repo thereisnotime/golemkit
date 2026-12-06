@@ -3,6 +3,7 @@
 // palette entry. Every text from the API goes in through textContent, never as HTML.
 import * as THREE from 'three'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
+import { PointerLockControls } from 'three/addons/controls/PointerLockControls.js'
 
 const $ = (id) => document.getElementById(id)
 const el = (tag, props = {}, ...kids) => {
@@ -33,6 +34,8 @@ scene.background = new THREE.Color('#1a1f27')
 const camera = new THREE.PerspectiveCamera(45, 1, 0.1, 4000)
 const controls = new OrbitControls(camera, canvas)
 controls.enableDamping = true
+const fly = new PointerLockControls(camera, canvas) // mouse look in explore mode, only while the pointer is locked
+const locked = () => document.pointerLockElement === canvas // fly.isLocked flips only after its lock event
 scene.add(new THREE.HemisphereLight(0xffffff, 0x4a4a55, 1.6))
 const sun = new THREE.DirectionalLight(0xffffff, 1.6)
 sun.position.set(0.6, 1, 0.35)
@@ -142,31 +145,151 @@ function frame (m, keepView) {
   if (!keepView) {
     controls.target.set(0, h / 2.5, 0)
     camera.position.set(r * 1.1, h * 0.6 + r * 0.7, r * 1.4)
+    camera.lookAt(controls.target)
+    orbitDist = camera.position.distanceTo(controls.target)
   }
+  flyBase = Math.max(3, r * 0.4)
   camera.near = 0.1
   camera.far = r * 20 + 100
   camera.updateProjectionMatrix()
-  controls.update()
+  if (mode === 'orbit') controls.update()
+  showSpeed()
 }
 
-function loop () {
-  controls.update()
+let last = performance.now()
+function loop (now = performance.now()) {
+  const dt = Math.min(0.1, (now - last) / 1000) // seconds, capped so a background tab doesn't teleport
+  last = now
+  if (mode === 'orbit') controls.update()
+  else flyStep(dt)
   renderer.render(scene, camera)
   requestAnimationFrame(loop)
 }
+
+// ------------------------------------------------------------------ explore (noclip fly)
+
+const canFly = 'pointerLockElement' in document && matchMedia('(any-pointer: fine)').matches
+let mode = 'orbit' // 'orbit' | 'explore'
+let orbitDist = 10 // the orbit distance, so going back to orbit keeps the target where it was
+let flyBase = 6 // blocks per second, from the model size
+let flyMul = 1 // the wheel's share
+const held = new Set() // KeyboardEvent.code of the movement keys held down
+const KEYS = {
+  fwd: ['KeyW', 'ArrowUp'],
+  back: ['KeyS', 'ArrowDown'],
+  left: ['KeyA', 'ArrowLeft'],
+  right: ['KeyD', 'ArrowRight'],
+  up: ['Space', 'KeyE'],
+  down: ['KeyQ', 'KeyC'],
+  fast: ['ShiftLeft', 'ShiftRight']
+}
+const MOVE_KEYS = new Set(Object.values(KEYS).flat())
+const fwd = new THREE.Vector3()
+const side = new THREE.Vector3()
+const move = new THREE.Vector3()
+const axis = (a, b) => Number(KEYS[a].some(k => held.has(k))) - Number(KEYS[b].some(k => held.has(k)))
+
+function flyStep (dt) {
+  const ahead = axis('fwd', 'back')
+  const right = axis('right', 'left')
+  const up = axis('up', 'down')
+  if (!ahead && !right && !up) return
+  camera.getWorldDirection(fwd) // forward is where you look, up and down included
+  side.crossVectors(fwd, camera.up).normalize()
+  move.set(0, up, 0).addScaledVector(fwd, ahead).addScaledVector(side, right).normalize()
+  const fast = KEYS.fast.some(k => held.has(k)) ? 4 : 1
+  camera.position.addScaledVector(move, flyBase * flyMul * fast * dt)
+  if (locked()) pending = 'center'
+}
+
+function showSpeed () {
+  $('fly-speed').textContent = `${Math.round(flyBase * flyMul)} blocks/s`
+}
+
+function showMode () {
+  const explore = mode === 'explore'
+  const btn = $('mode')
+  btn.textContent = explore ? 'orbit (F)' : 'explore (F)'
+  btn.setAttribute('aria-pressed', String(explore))
+  $('fly-help').hidden = !explore
+  $('crosshair').hidden = !locked()
+  $('hint').textContent = !explore
+    ? 'drag to orbit, right-drag to pan, wheel to zoom; hover a block for its name and position'
+    : locked() ? 'Esc frees the mouse' : 'click the view to look around with the mouse'
+}
+
+function setMode (next) {
+  if (next === mode || (next === 'explore' && !canFly)) return
+  held.clear()
+  if (next === 'explore') {
+    // let the orbit's leftover drift finish now, or it would play out when orbit comes back
+    controls.enableDamping = false
+    controls.update()
+    controls.enableDamping = true
+    orbitDist = camera.position.distanceTo(controls.target)
+    controls.enabled = false
+  } else {
+    if (locked()) document.exitPointerLock()
+    // the orbit target goes straight ahead, at the old orbit distance, so the view doesn't jump
+    camera.getWorldDirection(fwd)
+    controls.target.copy(camera.position).addScaledVector(fwd, Math.max(2, orbitDist))
+    controls.enabled = true
+    controls.update()
+  }
+  mode = next
+  try { localStorage.setItem('viewer.mode', mode) } catch {}
+  showMode()
+}
+
+function capture () {
+  if (mode !== 'explore' || locked()) return
+  canvas.requestPointerLock()?.catch?.(() => {}) // newer browsers return a promise that rejects on a refused lock
+}
+
+/** True when a key press belongs to a form field (search, knobs, menus), not to the view. */
+const typing = (ev) => ev.target instanceof Element && ev.target.closest('input, select, textarea, [contenteditable]')
+
+window.addEventListener('keydown', (ev) => {
+  if (typing(ev) || ev.ctrlKey || ev.metaKey || ev.altKey) return
+  if (ev.code === 'KeyF' && !ev.repeat && canFly) {
+    ev.preventDefault()
+    setMode(mode === 'orbit' ? 'explore' : 'orbit')
+    capture()
+    return
+  }
+  if (mode === 'explore' && MOVE_KEYS.has(ev.code)) {
+    ev.preventDefault() // no page scrolling on arrows and space
+    held.add(ev.code)
+  }
+})
+window.addEventListener('keyup', (ev) => held.delete(ev.code))
+window.addEventListener('blur', () => held.clear())
+fly.addEventListener('lock', showMode)
+fly.addEventListener('unlock', () => { showMode(); $('tip').hidden = true })
+canvas.addEventListener('click', () => {
+  document.activeElement?.blur?.() // a focused menu or button would keep the keys otherwise
+  capture()
+})
+canvas.addEventListener('wheel', (ev) => {
+  if (mode !== 'explore') return
+  ev.preventDefault()
+  flyMul = Math.min(20, Math.max(0.1, flyMul * (ev.deltaY < 0 ? 1.2 : 1 / 1.2)))
+  showSpeed()
+}, { passive: false })
 
 // ------------------------------------------------------------------ hover
 
 const ray = new THREE.Raycaster()
 const pointer = new THREE.Vector2()
 let pending = null
-canvas.addEventListener('pointermove', (ev) => { pending = ev })
-canvas.addEventListener('pointerleave', () => { pending = null; $('tip').hidden = true })
+canvas.addEventListener('pointermove', (ev) => { pending = locked() ? 'center' : ev })
+canvas.addEventListener('pointerleave', () => { if (!locked()) { pending = null; $('tip').hidden = true } })
 setInterval(() => {
   if (!pending || !model) return
-  const ev = pending
-  pending = null
   const r = canvas.getBoundingClientRect()
+  // with the pointer locked the block under the crosshair, else the one under the mouse
+  const ev = pending === 'center' ? { clientX: r.left + r.width / 2, clientY: r.top + r.height / 2 } : pending
+  pending = null
   pointer.set(((ev.clientX - r.left) / r.width) * 2 - 1, -((ev.clientY - r.top) / r.height) * 2 + 1)
   ray.setFromCamera(pointer, camera)
   const hit = ray.intersectObjects(meshes.map(m => m.mesh), false)[0]
@@ -384,6 +507,11 @@ $('layer').addEventListener('input', (ev) => showLayers(Number(ev.target.value))
 $('facing').addEventListener('change', (ev) => current && select({ ...current, facing: ev.target.value }, true))
 $('wire').addEventListener('change', (ev) => { if (grid) grid.visible = ev.target.checked })
 $('reset').addEventListener('click', () => model && frame(model, false))
+$('mode').addEventListener('click', (ev) => {
+  ev.currentTarget.blur() // Space must fly up, not press the button again
+  setMode(mode === 'orbit' ? 'explore' : 'orbit')
+  capture()
+})
 window.addEventListener('hashchange', () => {
   const sel = fromHash()
   if (sel && (!current || hashFor(sel) !== hashFor(current))) select(sel)
@@ -391,6 +519,12 @@ window.addEventListener('hashchange', () => {
 
 async function start () {
   resize()
+  $('mode').hidden = !canFly
+  let saved = null
+  try { saved = localStorage.getItem('viewer.mode') } catch {}
+  if (saved === 'explore') setMode('explore')
+  showMode()
+  showSpeed()
   loop()
   try {
     const res = await fetch('/api/blueprints')

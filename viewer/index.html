@@ -53,11 +53,19 @@
     </select></label>
     <label><input id="wire" type="checkbox"> grid</label>
     <button id="reset" type="button" disabled>reset view</button>
+    <button id="mode" type="button" title="switch between orbit and explore (F)" aria-pressed="false" hidden>explore (F)</button>
   </div>
   <div id="stage">
     <canvas id="canvas"></canvas>
     <div id="tip" hidden></div>
     <div id="busy" hidden>loading...</div>
+    <div id="crosshair" hidden></div>
+    <div id="fly-help" hidden>
+      <div><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> or arrows: move</div>
+      <div><kbd>Space</kbd> or <kbd>E</kbd>: up, <kbd>Q</kbd> or <kbd>C</kbd>: down</div>
+      <div><kbd>Shift</kbd>: faster, wheel: speed <span id="fly-speed"></span></div>
+      <div><kbd>Esc</kbd>: free the mouse, <kbd>F</kbd>: back to orbit</div>
+    </div>
     <p id="hint" class="muted">drag to orbit, right-drag to pan, wheel to zoom; hover a block for its name and position</p>
   </div>
 </main>

@@ -485,6 +485,25 @@ generated design its knobs as a form (ice palace scale, wall block...) that gene
 The address keeps the selection (`#bp/box_house?facing=east`, `#gen/ice_palace?scale=0.5`), so a
 link opens the same view.
 
+**Explore mode.** The explore button in the toolbar, or `F`, switches from orbiting to flying
+through the build without collisions, starting from where the orbit camera was and looking the
+same way. Click the view to capture the mouse and look around with it; `Esc` frees it again.
+
+| key | |
+|---|---|
+| `W` `A` `S` `D` or the arrows | forward, left, back, right, relative to where you look (forward climbs or dives with the view) |
+| `Space` or `E` | up |
+| `Q` or `C` | down |
+| `Shift` (held) | four times faster |
+| wheel | speed up or down (shown in the help box) |
+| `F` | back to orbit, with the orbit centre straight ahead so the view stays put |
+
+The speed starts from the model's size (a hut is slow, the ice palace fast) and doesn't depend on
+the frame rate. Keys do nothing while you type in the search box or a knob field. Sprint is
+`Shift`, not `Ctrl`, because `Ctrl+W` would close the tab. The mode is remembered in the browser
+(localStorage); the address stays the selection. Without pointer lock or a mouse (phones,
+tablets) the button is hidden and the view stays orbit only.
+
 Colours come from a table keyed on block names (`blockLook` in `src/skills/blueprint-viewer.ts`):
 stone grey, packed ice light blue, snow white, each wood its planks or bark colour, dyed blocks
 their dye, and so on; the shape suffix (`_stairs`, `_slab`, `_wall`...) and decorative prefixes

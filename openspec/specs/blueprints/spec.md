@@ -49,7 +49,11 @@ Every blueprint in `blueprints/library/` SHALL carry `meta.license` (MIT, Apache
 - **THEN** its generator is called with `floors: 5` and `blueprint_list` shows `floors=3 (1-8) (settings.tower_gen)`
 
 ### Requirement: Blueprint viewer
-`just blueprint-viewer` (`node src/cli.ts blueprints serve`) SHALL start a read-only HTTP server, bound to 127.0.0.1 unless `--host` is given, that serves a browser UI listing the blueprint library (name, category, size class, style, feasibility, block count, author and license with a link) and the generated designs with their knobs, and showing the selected blueprint in 3D with a layer slider, facing, block hover and a materials list. Its JSON API SHALL be `/api/blueprints`, `/api/blueprints/<name>` (cells after role resolution, palette with colours, size, meta) and `/api/generated/<name>` with knob values in the query, checked against the knobs.
+`just blueprint-viewer` (`node src/cli.ts blueprints serve`) SHALL start a read-only HTTP server, bound to 127.0.0.1 unless `--host` is given, that serves a browser UI listing the blueprint library (name, category, size class, style, feasibility, block count, author and license with a link) and the generated designs with their knobs, and showing the selected blueprint in 3D with a layer slider, facing, block hover and a materials list, viewed either by orbiting it or, where the browser has pointer lock, in an explore mode that flies through it without collision (mouse look, WASD or arrows relative to the view, up and down keys, speed scaled to the model size). Its JSON API SHALL be `/api/blueprints`, `/api/blueprints/<name>` (cells after role resolution, palette with colours, size, meta) and `/api/generated/<name>` with knob values in the query, checked against the knobs.
+
+#### Scenario: Explore mode
+- **WHEN** the user presses F or the explore button and clicks the view
+- **THEN** the mouse turns the camera and the movement keys fly it from where the orbit camera was; F again returns to orbit around a point straight ahead, and the keys do nothing while a form field has focus
 
 #### Scenario: Ice palace at half size
 - **WHEN** a browser asks for `/api/generated/ice_palace?scale=0.5`
