@@ -39,7 +39,7 @@ import { clutchInputs, extinguishInputs, hasWaterBucket, burning } from '../../.
 import { totemSwap } from '../../../skills/techniques.ts'
 import { pvpAllowed } from '../../../skills/defense.ts'
 import { pvpCandidate, PVP_ACTIONS } from '../../../skills/pvp-actions.ts'
-import { mayReplace } from '../../../skills/reflexPlan.ts'
+import { mayReplace, combatReflexStep } from '../../../skills/reflexPlan.ts'
 import { airTrigger, airSettings } from '../../../skills/airPlan.ts'
 import { headInWater, oxygen } from '../air.ts'
 import { undergroundNow } from '../../../skills/mining.ts'
@@ -274,9 +274,13 @@ export const reflexes = (defaults: ReflexOptions = {}) => {
         const s = rangedSituation(bot)
         if (!s.active.length || !(s.underFire || s.aimed)) return
         if (climbingAway(s.active[0]!.e)) return
-        // the safety planner would hide (cover) or get away from them
+        // the safety planner would hide (cover) or get away from them: getting away goes by its
+        // escape route (ranged_defense never shelters or goes home), and its own pick keeps running
         const d = plan()
-        const mustHide = d.option === 'cover' || ESCAPES.has(d.option)
+        const step = combatReflexStep({ next: 'ranged_defense', plan: d.option, planRunning: plannerRunning(cur), current: cur || null })
+        if (step.do === 'leave') return
+        if (step.do === 'follow') { agent.log.debug(`reflex: ranged_defense held back, ${step.why}`); follow(cur); return }
+        const mustHide = d.option === 'cover'
         // a fight already running (defend, attack) goes for archers itself; only take over to hide
         if ((cur === 'defend' || cur === 'attack') && !mustHide) return
         // a melee mob on us: defend deals with it first (it ranks archers with a shot right after);
@@ -529,6 +533,10 @@ export const reflexes = (defaults: ReflexOptions = {}) => {
           const t = threats(bot, 8).find(e => e.name !== 'creeper' || !creeperOn())
           const d = t ? t.position.distanceTo(bot.entity.position) : Infinity
           if (t && isHostile(t) && !FLYING.has(t.name ?? '') && (d <= 4 || (t.name === 'creeper' && d <= 7)) && !climbingAway(t) && !stillLeft(leftMobs(bot), t.id, d, Date.now())) {
+            // only when the safety planner would fight too: not while its shelter or escape runs
+            const step = combatReflexStep({ next: 'defend', plan: plan().option, planRunning: plannerRunning(cur), current: cur || null })
+            if (step.do === 'follow') follow(cur)
+            if (step.do !== 'start') return
             void reflex('defend')
             return
           }

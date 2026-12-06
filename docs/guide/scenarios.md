@@ -138,6 +138,7 @@ whatever the planner did and proved nothing.
 |---|---|
 | `night_open` | nightfall on open ground, 1 or 2 zombies coming, empty-handed or 8 dirt; survive 3 min |
 | `respawn_far` | respawned with nothing at night, home (a hut) 55 to 70 blocks away; survive 3 min |
+| `respawn_mobs` | respawned with nothing at night, 2 to 4 mixed hostiles (always a skeleton and a zombie) 6 to 14 out, open ground or a walled yard, home 50 to 70 off or none; survive 3 min |
 | `mob_group` | 2 to 4 of zombie, husk, spider, zombie villager; no sword or wooden/stone/iron, sometimes leather armour |
 | `skeleton_open` | 1 or 2 skeletons 12 to 20 out, no shield, sword or not, cobblestone or not |
 | `creeper_busy` | walking 30 to 40 blocks when a creeper comes from 10 to 14 behind |
