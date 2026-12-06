@@ -522,4 +522,4 @@ const lavaFlee: Generator = {
   }
 }
 
-export const SAFETY: Generator[] = [] = [] = [nightOpen, respawnFar, mobGroup, skeletonOpen, creeperBusy, lowHpMobs, drownedWater, nightShelterNeeds, dawnLeave, frozenNight, sealedPatrol, rangedFar, snowDigIn, lavaFight, lavaFlee, respawnMobs, ] = [nightOpen, shootersCornered]
+export const SAFETY: Generator[] = [] = [nightOpen, respawnFar, mobGroup, skeletonOpen, creeperBusy, lowHpMobs, drownedWater, nightShelterNeeds, dawnLeave, frozenNight, sealedPatrol, rangedFar, snowDigIn, lavaFight, lavaFlee, respawnMobs, ] = [nightOpen, shootersCornered]
