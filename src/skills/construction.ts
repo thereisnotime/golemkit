@@ -753,6 +753,7 @@ export async function buildStructure (ctx: BuildCtx, params: BuildParams): Promi
     // reached, and each one cleared opens the next (a tower packed solid gets dug from its door)
     let pendingClear: WorldCell[] = clearing.filter(c => !isReplaceable(at(c)))
     const triedClear = new Map<string, number>()
+    let clearFails = 0
     while (pendingClear.length) {
       checkAborted(signal)
       const exposed = pendingClear.filter(c => !triedClear.has(key(c)) &&
@@ -773,7 +774,8 @@ export async function buildStructure (ctx: BuildCtx, params: BuildParams): Promi
         if (misses >= 6) break // six in a row out of reach: the rest waits for the main pass, not one long walk each
         if (isReplaceable(at(c))) continue
         triedClear.set(key(c), 1) // one try each: one it can't reach waits for the main pass, not another long walk
-        const r = await placeCell(c, false).catch(e => { checkAborted(signal); log.debug('build: clear failed', { at: fmtPos(c), error: (e as Error).message }); return 'failed' as const })
+        const r = await placeCell(c, false).catch(e => { checkAborted(signal); clearFails++; if (clearFails <= 5 || clearFails % 25 === 0) log.info('build: clear failed', { n: clearFails, at: fmtPos(c), block: at(c), error: (e as Error).message.slice(0, 160) }); return 'failed' as const })
+        if (r !== 'done' && r !== 'failed') { clearFails++; if (clearFails <= 5 || clearFails % 25 === 0) log.info('build: clear not done', { n: clearFails, at: fmtPos(c), block: at(c), result: r, state: cellState(c, at(c), roles, agent.canDig, mine(c), foreign(c)), mine: mine(c), foreign: foreign(c) }) }
         if (r === 'done' && isReplaceable(at(c))) { dug++; progress = true; misses = 0 } else misses++
       }
       pendingClear = pendingClear.filter(c => !isReplaceable(at(c)))
