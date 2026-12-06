@@ -156,6 +156,7 @@ its head, feet and under it, then dig or climb its way out.
 | `lava_flee` | at 4 to 7 health by day, 2 or 3 helmeted zombies 6 to 10 out on one side, lava on the way away from them (a pool 1 to 2 beside the straight line, or a stream across it 5 to 9 out); alive at 90 s, never on fire, never in lava (`noFire`) |
 | `frozen_night` | midnight with `doDaylightCycle` off (a night that never ends), sealed 3 deep or on open ground with 8 dirt, food 10 to 14, a stone sword, sheep 25 to 35 out, sometimes a zombie, `safety.frozenHoldMinutes` 1; must be alive at 4 min and not sealed in near the start then |
 | `snow_dig_in` | nightfall on snowy ground: snow layers 1 to 8 over grass and dirt, sometimes snow block patches over powder snow (sometimes under the start), 1 or 2 zombies, nothing, a wooden shovel or 4 dirt; survive 3 min (sealed in or safe elsewhere, never dead in a half-dug hole or frozen) |
+| `wall_in` | nightfall with 12 to 32 dirt or cobblestone, 1 or 2 zombies 14 to 22 out, standing against a wall on 1 to 3 sides, on a dirt path or farmland, beside a 1-wide drop on 1 or 2 sides (nothing to build against there), or on open ground, often off the middle of its block; survive 3 min, sheltered near the start at the end, at most 3 `shelter` runs (a way that failed is not tried again that night) |
 
 ### Needs
 

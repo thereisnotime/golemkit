@@ -359,6 +359,59 @@ const snowDigIn: Generator = {
   }
 }
 
+const wallIn: Generator = {
+  kind: 'wall_in',
+  category: 'safety',
+  description: 'nightfall with 12 to 32 dirt or cobblestone and 1 or 2 zombies 14 to 22 out, standing where walling in is cheap or impossible: against a wall on 1 to 3 sides, ' +
+    'on a dirt path or farmland block (lower than a full block), beside a 1-wide drop on 1 or 2 sides (those sides have nothing to build against), or on open ground; ' +
+    'often off the middle of its block; survive 3 minutes, sheltered near the start at the end, at most 3 shelter attempts ' +
+    '(live: Pax failed to wall itself in six times in an hour, "walled in 0 of 5, 5 open" twice on one spot)',
+  make (rng, c, seed) {
+    const area = around(c, 40, G - 6, G + 20)
+    const build = [...resetGround(area, 6, 20)]
+    const spot = rng.pick(['wall', 'wall', 'low_block', 'drop', 'open'] as const)
+    const sides = rng.shuffle([[1, 0], [-1, 0], [0, 1], [0, -1]] as const)
+    let note: string
+    if (spot === 'wall') {
+      const n = rng.int(1, 3)
+      const wall = rng.pick(['cobblestone', 'stone_bricks', 'oak_planks'])
+      for (const [dx, dz] of sides.slice(0, n)) build.push(...fill({ x1: c.x + dx, y1: G + 1, z1: c.z + dz, x2: c.x + dx, y2: G + 3, z2: c.z + dz }, wall))
+      note = `${wall} wall on ${n} side(s)`
+    } else if (spot === 'low_block') {
+      const b = rng.pick(['dirt_path', 'farmland'])
+      build.push(setblock({ x: c.x, y: G, z: c.z }, b))
+      note = `on ${b}`
+    } else if (spot === 'drop') {
+      const n = rng.int(1, 2)
+      const depth = rng.int(2, 4)
+      // a 1-wide trench along each side, 7 long: the side cell over it has no floor and no wall next to it
+      for (const [dx, dz] of sides.slice(0, n)) {
+        const [px, pz] = [dz, dx]
+        build.push(...fill({ x1: c.x + dx - px * 3, y1: G - depth + 1, z1: c.z + dz - pz * 3, x2: c.x + dx + px * 3, y2: G, z2: c.z + dz + pz * 3 }, 'air'))
+      }
+      note = `a ${depth} deep drop on ${n} side(s)`
+    } else note = 'open ground'
+    // the runner stands it at pos + 0.5: an offset of 0.38 puts its body 0.18 into the next column
+    const off = rng.chance(0.6) ? rng.pick([-0.38, 0.38]) : 0
+    const block = rng.pick(['dirt', 'cobblestone'])
+    const count = rng.int(12, 32)
+    const start = ground(c)
+    const mobs: string[] = []
+    for (let i = rng.int(1, 2); i > 0; i--) mobs.push(summon('zombie', ground(offset(rng, c, rng.int(14, 22))), tag(seed)))
+    return {
+      title: `nightfall, ${note}${off ? ', off the middle of its block' : ''}, ${count} ${block}, ${mobs.length} zombie(s)`,
+      timeLimitS: 180,
+      pass: 'survive',
+      setup: {
+        origin: c, area, build, bot: { pos: { x: start.x + off, y: start.y, z: start.z - off }, spawnpoint: start, inventory: [`${block} ${count}`] },
+        time: rng.int(13_200, 14_000), afterSpawn: mobs, tag: tag(seed), maxActions: { shelter: 3 }
+      },
+      goal: { type: 'never' },
+      endGoal: { type: 'sheltered', near: start, radius: 8 }
+    }
+  }
+}
+
 // ---- lava next to a fight or a flight (live: production Pax walked through a lava stream while
 // fighting a zombie during defend, burned and died, 06 Dec 2026 near 557 66 3). The lava sits in
 // the ground layer (y = G), flush with it, so it stays put; resetGround puts the grass back. ----
@@ -460,4 +513,4 @@ const lavaFlee: Generator = {
   }
 }
 
-export const SAFETY: Generator[] = [nightOpen, respawnFar, mobGroup, skeletonOpen, creeperBusy, lowHpMobs, drownedWater, nightShelterNeeds, dawnLeave, frozenNight, sealedPatrol, rangedFar, snowDigIn, lavaFight, lavaFlee]
+export const SAFETY: Generator[] = [nightOpen, respawnFar, mobGroup, skeletonOpen, creeperBusy, lowHpMobs, drownedWater, nightShelterNeeds, dawnLeave, frozenNight, sealedPatrol, rangedFar, snowDigIn, wallIn, lavaFight, lavaFlee]

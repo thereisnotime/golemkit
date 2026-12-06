@@ -8,7 +8,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
   safetyPlan, safetySettings, deathChance, swellChance, exitPoint, toDawnS, runRoom, SAFETY_DEFAULTS, SafetySchema,
-  threatens, alreadyDone, noteSafetyRun, ineffectiveOptions, newSafetyProgress, threatNames,
+  threatens, alreadyDone, noteSafetyRun, encloseOrder, ineffectiveOptions, newSafetyProgress, threatNames,
   type SafetySituation, type SafetyThreat, type SafetyProgress
 } from '../src/skills/safetyPlan.ts'
 import { safetyScore } from '../src/adapters/minecraft-java/behaviors/safety.ts'
@@ -141,6 +141,68 @@ test('frozen lake or water at night: gets to land first to dig in, or walls itse
   }
   const lost = safetyPlan(sit({ ...night, onIce: true, diggable: false, landDist: null, blocks: 0 }))
   assert.match(lost.refused.find(x => x.option === 'shelter')!.why, /ice/)
+})
+
+test('a shelter way that failed tonight is not picked again while another is left; a wall with nothing to build against is never picked', () => {
+  // live: Pax tried to wall itself in six times in an hour, "walled in 0 of 5, 5 open" twice at one spot
+  const r = rng(41)
+  const METHODS = ['dig', 'enclose', 'pillar'] as const
+  for (let i = 0; i < 600; i++) {
+    const threats: SafetyThreat[] = r() > 0.4 ? [{ name: pick(r, ['zombie', 'husk', 'spider']), dist: between(r, 4, 20) }] : []
+    const failed = METHODS.filter(() => r() > 0.6)
+    const stuck = r() > 0.6 ? 1 + Math.floor(r() * 4) : 0
+    const s = sit({
+      ...night, threats, blocks: pick(r, [0, 9, 16, 32]), encloseBlocks: 1 + Math.floor(r() * 9), encloseStuck: stuck, diggable: r() > 0.5, roofed: r() > 0.8,
+      digSpot: r() > 0.7 ? between(r, 2, 8) : null, headroom: 4, shelterFailed: failed, shelterFails: failed.length
+    })
+    const d = safetyPlan(s)
+    const ctx = JSON.stringify({ failed, stuck, blocks: s.blocks, need: s.encloseBlocks, diggable: s.diggable, digSpot: s.digSpot, threats: threats.length })
+    if (d.option !== 'shelter') continue
+    assert.ok(!failed.includes(d.params.method as never), 'picked a way that failed tonight: ' + ctx)
+    if (stuck) assert.notEqual(d.params.method, 'enclose', 'walls in with a side that has nothing to build against: ' + ctx)
+  }
+  // the incident: enclose failed, the ground can be dug: it digs in instead
+  const after = safetyPlan(sit({ ...night, blocks: 32, encloseBlocks: 5, diggable: true, shelterFailed: ['enclose'], shelterFails: 2 }))
+  assert.equal(after.option, 'shelter')
+  assert.equal(after.params.method, 'dig')
+  const none = safetyPlan(sit({ ...night, blocks: 32, encloseBlocks: 5, diggable: false, shelterFailed: ['enclose'], shelterFails: 1 }))
+  assert.match(none.refused.find(x => x.option === 'shelter')!.why, /enclose failed tonight/)
+})
+
+test('encloseOrder: every cell has a face or an earlier cell next to it; cells nothing reaches are stuck', () => {
+  const r = rng(42)
+  const k = (c: { x: number, y: number, z: number }) => `${c.x},${c.y},${c.z}`
+  for (let i = 0; i < 400; i++) {
+    // the 9 cells around a bot at 0 0 0, some open; the rest of a 5x5x5 box solid at random
+    const open = [[1, 0, 0], [-1, 0, 0], [0, 0, 1], [0, 0, -1], [1, 1, 0], [-1, 1, 0], [0, 1, 1], [0, 1, -1], [0, 2, 0]]
+      .filter(() => r() > 0.3).map(([x, y, z]) => ({ x: x!, y: y!, z: z! }))
+    const openKeys = new Set(open.map(k))
+    const solid = new Set<string>()
+    for (let x = -2; x <= 2; x++) for (let y = -1; y <= 3; y++) for (let z = -2; z <= 2; z++) {
+      const c = { x, y, z }
+      if (openKeys.has(k(c)) || (x === 0 && z === 0 && (y === 0 || y === 1))) continue
+      if (r() > 0.6) solid.add(k(c))
+    }
+    const face = (c: { x: number, y: number, z: number }) => solid.has(k(c))
+    const { order, stuck } = encloseOrder(open, face)
+    assert.equal(order.length + stuck.length, open.length)
+    const done = new Set<string>()
+    for (const c of order) {
+      const n = [[0, -1, 0], [0, 1, 0], [1, 0, 0], [-1, 0, 0], [0, 0, 1], [0, 0, -1]].map(([dx, dy, dz]) => ({ x: c.x + dx!, y: c.y + dy!, z: c.z + dz! }))
+      assert.ok(n.some(m => face(m) || done.has(k(m))), `cell ${k(c)} placed with nothing to place against`)
+      done.add(k(c))
+    }
+    for (const c of stuck) {
+      const n = [[0, -1, 0], [0, 1, 0], [1, 0, 0], [-1, 0, 0], [0, 0, 1], [0, 0, -1]].map(([dx, dy, dz]) => ({ x: c.x + dx!, y: c.y + dy!, z: c.z + dz! }))
+      assert.ok(!n.some(m => face(m) || done.has(k(m))), `cell ${k(c)} stuck though it touches something`)
+    }
+  }
+  // a side over a drop with only the head-height side above it touching a wall: placed after that one
+  const side = { x: 1, y: 0, z: 0 }
+  const head = { x: 1, y: 1, z: 0 }
+  const o = encloseOrder([side, head], c => c.x === 2 && c.y === 1 && c.z === 0)
+  assert.deepEqual(o.order, [head, side])
+  assert.deepEqual(encloseOrder([side], () => false).stuck, [side])
 })
 
 test('slow melee mobs in reach with a weapon: fight, do not turn your back (any health above a hit, 1-2 mobs)', () => {
