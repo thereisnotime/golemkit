@@ -38,14 +38,33 @@ export function respectsBuilds (agent: Pick<Agent, 'settings'>): boolean {
 }
 const OWN_MAX = 6000
 
+/** Blocks placed in the last minutes, per agent store, before build.own is saved (build jobs' watcher reads it). */
+const recentOwn = new WeakMap<object, Map<string, number>>()
+const RECENT_OWN_MS = 5 * 60_000
+
+/** True when this bot placed a block at p in the last few minutes (in memory, not yet saved maybe). */
+export function placedRecently (agent: Pick<Agent, 'storage'>, p: Pos, withinMs = RECENT_OWN_MS): boolean {
+  const at = recentOwn.get(agent.storage)?.get(`${p.x},${p.y},${p.z}`)
+  return at !== undefined && Date.now() - at <= withinMs
+}
+
 /** The blocks this bot placed itself (agent storage, keyed by position). */
 export function ownBlocks (agent: Pick<Agent, 'storage'>): { has: (p: Pos) => boolean, add: (p: Pos) => void, save: () => void } {
   const list = agent.storage.get<string[] | undefined>(OWN_KEY) ?? []
   const set = new Set(list)
   let dirty = false
+  let recent = recentOwn.get(agent.storage)
+  if (!recent) recentOwn.set(agent.storage, recent = new Map())
+  const fresh = recent
   return {
     has: p => set.has(`${p.x},${p.y},${p.z}`),
-    add: p => { const k = `${p.x},${p.y},${p.z}`; if (!set.has(k)) { set.add(k); dirty = true } },
+    add: p => {
+      const k = `${p.x},${p.y},${p.z}`
+      const now = Date.now()
+      fresh.set(k, now)
+      if (fresh.size > 4000) for (const [rk, t] of fresh) { if (now - t > RECENT_OWN_MS || fresh.size > 3000) fresh.delete(rk); else break }
+      if (!set.has(k)) { set.add(k); dirty = true }
+    },
     save: () => { if (dirty) { agent.storage.set(OWN_KEY, [...set].slice(-OWN_MAX)); dirty = false } }
   }
 }
@@ -150,6 +169,25 @@ export function blueprintDirs (agent?: Pick<Agent, 'settings' | 'dataDir'>): str
 
 /** Every blueprint this bot can build (the libraries, cached until a file changes, and the generated ones). */
 const allBlueprints = (agent: Pick<Agent, 'settings' | 'dataDir' | 'storage'>) => agentLibrary(agent)
+
+/** A blueprint by name from the libraries and generated designs, or undefined. */
+export function blueprintNamed (agent: Pick<Agent, 'settings' | 'dataDir' | 'storage'>, name: string): Blueprint | undefined {
+  return allBlueprints(agent).blueprints.get(name)
+}
+
+/**
+ * A route for build requests that should run as a big build job (buildJob.ts sets it): returns
+ * the result when it took the request, null to build as usual.
+ */
+type BigRoute = (ctx: BuildCtx, params: BuildParams & { replace?: boolean }) => Promise<ActionResult | null>
+let bigRoute: BigRoute | null = null
+export function setBigBuildRoute (fn: BigRoute | null): void { bigRoute = fn }
+
+/** Where build would put a blueprint (the spot and the door side), or why not. */
+export function buildSite (ctx: Pick<ActionContext, 'bot' | 'agent' | 'player'>, p: PlanInput): { origin: Pos, facing: Facing } | string {
+  const planned = planBuild(ctx, p)
+  return typeof planned === 'string' ? planned : { origin: planned.origin, facing: planned.facing }
+}
 
 /** Ground y below a column (for explicit x/z without y). */
 function groundY (bot: Bot, x: number, z: number): number | null {
@@ -339,6 +377,10 @@ export interface BuildParams extends PlanInput {
    * settings.respectBuilds says, and spots holding anything else are left out instead of failing the build.
    */
   autonomous?: boolean
+  /** Cells a player was seen building (build jobs): never dug, left out like other blocked spots. Not in the action schema. */
+  foreign?: (p: Pos) => boolean
+  /** Leave blocked spots out instead of refusing the whole build (big builds' sections). Not in the action schema. */
+  skipBlocked?: boolean
 }
 
 /**
@@ -472,15 +514,16 @@ export async function buildStructure (ctx: BuildCtx, params: BuildParams): Promi
   const ownerAsked = !!params.replace && !!ctx.player && agent.isOwner(ctx.player)
   if (respect && params.replace && !ownerAsked) return fail('replace=true is only for my owners: I don\'t dig up blocks I can\'t tell are mine otherwise')
   const mine = params.autonomous ? (p: Pos) => own.has(p) : (p: Pos) => own.has(p) || ((!respect || ownerAsked) && !agent.protectedAreas.isProtected(p))
-  let diff = diffCells(cells, at, roles, agent.canDig, mine)
+  const foreign = params.foreign ?? (() => false)
+  let diff = diffCells(cells, at, roles, agent.canDig, mine, foreign)
   let leftOut = ''
-  if (diff.blocked.length && params.autonomous) {
+  if (diff.blocked.length && (params.autonomous || params.skipBlocked)) {
     // on its own: someone else's blocks stay, the rest of the stage goes ahead
     const skip = new Set(diff.blocked.map(c => `${c.x},${c.y},${c.z}`))
     leftOut = `left ${diff.blocked.length} spot${diff.blocked.length === 1 ? '' : 's'} alone (blocks I didn't place, e.g. ${at(diff.blocked[0]!)} at ${fmtPos(diff.blocked[0]!)}); `
     cells = cells.filter(c => !skip.has(`${c.x},${c.y},${c.z}`))
     planned.cells = cells
-    diff = diffCells(cells, at, roles, agent.canDig, mine)
+    diff = diffCells(cells, at, roles, agent.canDig, mine, foreign)
   }
   if (diff.blocked.length) {
     const b = diff.blocked[0]!
@@ -521,7 +564,7 @@ export async function buildStructure (ctx: BuildCtx, params: BuildParams): Promi
     await travel(bot, { x: origin.x, y: origin.y, z: origin.z }, signal, { range: 3 }).catch(e => { checkAborted(signal); log.debug('travel back to site', { error: (e as Error).message }) })
     theme = params.theme ?? theme ?? pickTheme(inventoryCounts(bot)) ?? undefined
     roles = resolveRoles(bp, inventoryCounts(bot), params.material, theme)
-    diff = diffCells(cells, at, roles, agent.canDig, mine)
+    diff = diffCells(cells, at, roles, agent.canDig, mine, foreign)
     rows = materials([...diff.place, ...diff.dig], roles, inventoryCounts(bot))
   }
   const required = rows.filter(r => !r.optional)
@@ -592,7 +635,7 @@ export async function buildStructure (ctx: BuildCtx, params: BuildParams): Promi
 
   /** Places one cell (digging what's in the way first). 'later' = nothing to click for its state yet. */
   const placeCell = async (c: WorldCell, relax: boolean): Promise<'done' | 'skip' | 'later' | 'failed'> => {
-    const state = cellState(c, at(c), roles, agent.canDig, mine(c))
+    const state = cellState(c, at(c), roles, agent.canDig, mine(c), foreign(c))
     if (state === 'done') return 'done'
     if (state === 'blocked') { errors.push(`${at(c)} in the way at ${fmtPos(c)}`); return 'failed' }
     const r = c.role === 'air' || c.passive ? null : roles[c.role]!
@@ -692,7 +735,7 @@ export async function buildStructure (ctx: BuildCtx, params: BuildParams): Promi
       return `${retried.has(c) ? 'retry:' : ''}${kind === 'block' ? `block:${c.y}` : kind}`
     }
     const readyOf = (c: WorldCell) => {
-      if (c.role === 'air' || c.passive || cellState(c, at(c), roles, agent.canDig, mine(c)) !== 'place') return true
+      if (c.role === 'air' || c.passive || cellState(c, at(c), roles, agent.canDig, mine(c), foreign(c)) !== 'place') return true
       return [[0, -1, 0], [0, 1, 0], [1, 0, 0], [-1, 0, 0], [0, 0, 1], [0, 0, -1]].some(([dx, dy, dz]) => solidAt({ x: c.x + dx!, y: c.y + dy!, z: c.z + dz! }))
     }
     const distOf = (c: WorldCell) => bot.entity.position.distanceTo(vec(bot, c.x + 0.5, c.y, c.z + 0.5))
@@ -750,7 +793,7 @@ export async function buildStructure (ctx: BuildCtx, params: BuildParams): Promi
 
     // 3. quality check: every block and its state; fix what's off, once
     // (blocks that already failed twice for reach aren't tried a third time: they're reported)
-    fixed = await qualityFix(ctx, cells.filter(c => !isDoor(c)), roles, errors, stands, unreachable)
+    fixed = await qualityFix(ctx, cells.filter(c => !isDoor(c) && !foreign(c)), roles, errors, stands, unreachable)
 
     // 4. the door, from outside, then its own check
     for (const d of doors) {
@@ -758,7 +801,7 @@ export async function buildStructure (ctx: BuildCtx, params: BuildParams): Promi
       const r = await placeCell(d, false).catch(e => { checkAborted(signal); noteFail(d, e); return 'failed' as const })
       if (r === 'done') placed++
     }
-    fixed += await qualityFix(ctx, cells.filter(isDoor), roles, errors, stands, unreachable)
+    fixed += await qualityFix(ctx, cells.filter(c => isDoor(c) && !foreign(c)), roles, errors, stands, unreachable)
   } finally {
     unguard()
     if (pf && thinkBefore !== undefined) pf.thinkTimeout = thinkBefore
@@ -925,7 +968,10 @@ const build = defineAction({
     replace: z.boolean().default(false).describe('owners only: also dig up and replace blocks in the footprint that look player-made (e.g. an older build of ours being upgraded). Only when the owner asked to fix, upgrade or rebuild something there')
   }),
   longRunning: true,
-  run: (ctx, p) => buildStructure(ctx, p)
+  async run (ctx, p) {
+    const routed = bigRoute ? await bigRoute(ctx, p) : null
+    return routed ?? buildStructure(ctx, p)
+  }
 })
 
 const buildPlan = defineAction({

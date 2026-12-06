@@ -1,0 +1,84 @@
+---
+scope: minecraft
+---
+
+# Build jobs
+
+Every big build runs as a build job: the [ice palace](./ice-palace), and any blueprint of at
+least `build.jobMinBlocks` blocks (1500) that `build` puts up in creative, a big library
+blueprint or a generated design such as a fortress keep. The job is kept in storage
+(`build.jobs`): one active job (running or paused) and a short history of finished and stopped
+ones. Status, pause, edits and upkeep are the same commands for all of them. Base projects keep
+their own queue and `project` command (they are short sessions of a survival bot, not one long
+build).
+
+| file | what |
+|---|---|
+| `buildJobPlan.ts` | the job model, migration, progress and ETA, the owner's operations, re-planning a changed design, who changed a block (pure) |
+| `buildJobStore.ts` | the registry in storage, the designs a job can be re-made from, the runners per kind |
+| `bigBuild.ts` | builds a job section by section (creative), the final recheck, upkeep |
+| `buildJob.ts` | the actions, the `build` route, the area watcher and the upkeep timer |
+
+## A job
+
+A job has an id (`ice_palace-<time>`), the blueprint name, origin, facing, its sections (boxes
+of layers and columns, bottom-up), which are done or skipped, timings and blocks still missing
+per section, the generated design and its knob values (one entry per design version), block
+swaps, the cells players were seen building, and the last upkeep result.
+
+## Status
+
+`build_status [job]` (also `!build_status`): phase (building section 13/29, paused, finished),
+sections done/total, blocks placed/total and percent, blocks missing so far, the rate in blocks
+per minute over the last five sections and an ETA, player-made cells left alone, swaps and
+design changes, and the last upkeep. Without a job it shows the active one, else the last;
+`job` takes an id, a blueprint name, `last` or a history number (1 = newest). The plain
+`status` answer carries one line while a job is active ("build ice_palace 41% (12/29
+sections), ETA 3.2 h"); skills give it through `SkillDef.headline`. `palace_status` shows the
+palace's phase and its job.
+
+## Control
+
+`build_job <op> [args]` (owners for anything that changes the job):
+
+| op | what |
+|---|---|
+| `pause` | a real pause: saved, the running build is cancelled, nothing restarts it (a castle job or a resume after a preemption sees it) until `resume` |
+| `resume` | sets it running and starts it again (the palace through `palace_build`, a library job through `build_job_run`) |
+| `stop` | ends the job; what is built stays, the job goes to the history |
+| `skip <n>` | section n counts as finished without being built |
+| `redo <n>` | section n is built again (a finished job opens again) |
+| `sections` | the list: boxes, blocks, done/skipped/now, time taken |
+| `swap <old> <new>` | a block for another in the sections not built yet (built ones keep theirs, so upkeep does not "fix" them) |
+| `change <knob=value ...>` | a generated design made again with new knobs (`change scale=0.8`): finished sections stay on the old design, the new design's cells outside them are cut into new sections |
+
+`job=<id>` in args picks another job than the active one.
+
+## Player-made blocks
+
+With `build.watch` on, the bot watches the area of the active job and of the last finished one.
+A block change there is a player's when a player stood within reach and swung an arm just then
+(or stood within reach while the bot was too far to have done it), the block is not in the
+bot's own placement memory, and it is not the world's doing (water to ice, snow, grass, crops,
+leaves, falling sand). Those cells are saved with the job and never dug, also when they look
+natural (dirt, stone, snow, ice); the cell is forgotten when it is empty again. Cells it never
+saw change fall back to the natural-block rule (`respectBuilds`).
+
+## Upkeep
+
+With `build.upkeep` on, every `build.upkeepMinutes` (30) the bot re-checks the last finished job
+against its blueprint and repairs missing or wrong blocks (creative only, when idle and within
+160 blocks; chunks not loaded are not counted). It never removes player-made blocks. It records
+the counts (checked, missing, repaired, left, player-made kept) and whispers an owner when it
+repaired something. `build_upkeep` runs it now.
+
+## Migration
+
+The first read after the update turns the palace's old `palace.build` (and the site from
+`palace.state`) into the active job with the same sections done, so a palace in progress
+resumes at the same section. `palace.build` is left in storage but no longer written.
+
+## Toggles
+
+`build.upkeep`, `build.upkeepMinutes`, `build.watch`, `build.jobMinBlocks`, `build.sectionBlocks`
+(see [live config](./live-config)).

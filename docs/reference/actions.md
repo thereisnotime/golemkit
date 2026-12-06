@@ -10,7 +10,7 @@ scopeNote: "Generated from the skills: most are Minecraft; the journal and confi
 Every action is a chat command (`!name args`), an LLM tool and a typed call (`agent.act(name, params)`).
 Positional chat arguments follow the parameter order below; `key=value` works too.
 
-31 skills, 150 actions.
+32 skills, 154 actions.
 
 ## base_projects
 
@@ -80,29 +80,33 @@ Blueprint libraries: search, show, import schematics, capture builds, save desig
 
 ### `blueprint_list`
 
-List the blueprints in the libraries (shipped, user folders, and the ones I learned: captured, imported, designed) with size, blocks, tags and main materials.
+List the blueprints in the libraries (shipped, user folders, the ones I learned: captured, imported, designed, and generated designs with their knobs) with size, size class, style, survival feasibility, blocks, tags and main materials.
 
 *non-exclusive*
 
 | param | type | required | default | description |
 |---|---|---|---|---|
 | `library` | `shipped` \| `user` \| `learned` |  |  | only this library |
+| `category` | `house` \| `farm` \| `defence` \| `castle` \| `decoration` \| `infrastructure` |  |  | only this category |
 
 ### `blueprint_search`
 
-Search the blueprint libraries by text, tags, material and size; best match first, with why it matched.
+Search the blueprint libraries by text, tags, category, style, material, size and survival feasibility; best match first, with why it matched.
 
 *non-exclusive*
 
 | param | type | required | default | description |
 |---|---|---|---|---|
 | `text` | string |  |  | what is wanted, e.g. "small stone house" or "watchtower" |
-| `tags` | any |  |  | house, defence, farm, decoration, or your own (a list, or comma separated) |
+| `tags` | any |  |  | house, farm, defence, castle, decoration, infrastructure, or your own (a list, or comma separated) |
 | `material` | string |  |  | a block it should use, e.g. cobblestone, spruce |
 | `max_size` | integer (1..9007199254740991) |  |  | largest footprint side |
 | `max_height` | integer (1..9007199254740991) |  |  |  |
 | `max_blocks` | integer (1..9007199254740991) |  |  |  |
-| `size` | `small` \| `medium` \| `large` |  |  | small < 150 blocks, medium < 500, large |
+| `size` | `small` \| `medium` \| `large` \| `huge` |  |  | small < 150 blocks, medium < 600, large < 3000, huge; 20+ tall or wide is at least large |
+| `category` | `house` \| `farm` \| `defence` \| `castle` \| `decoration` \| `infrastructure` |  |  | only this category |
+| `style` | string |  |  | only this style: medieval, nordic, asian, desert, ice, nether, rustic, jungle... |
+| `feasibility` | `survival` \| `mostly` \| `creative` |  |  | survival: only what gather_materials can make and place as it is; mostly: also those needing a few special (decoration) blocks; creative: anything |
 | `library` | `shipped` \| `user` \| `learned` |  |  |  |
 | `limit` | integer (1..20) |  | `5` |  |
 
@@ -127,12 +131,15 @@ Decide which blueprint to build for a request, following the building policy (co
 | param | type | required | default | description |
 |---|---|---|---|---|
 | `text` | string | yes |  | the request, e.g. "a small house by the river" |
-| `tags` | any |  |  | house, defence, farm, decoration, or your own (a list, or comma separated) |
+| `tags` | any |  |  | house, farm, defence, castle, decoration, infrastructure, or your own (a list, or comma separated) |
 | `material` | string |  |  | a block it should use, e.g. cobblestone, spruce |
 | `max_size` | integer (1..9007199254740991) |  |  | largest footprint side |
 | `max_height` | integer (1..9007199254740991) |  |  |  |
 | `max_blocks` | integer (1..9007199254740991) |  |  |  |
-| `size` | `small` \| `medium` \| `large` |  |  | small < 150 blocks, medium < 500, large |
+| `size` | `small` \| `medium` \| `large` \| `huge` |  |  | small < 150 blocks, medium < 600, large < 3000, huge; 20+ tall or wide is at least large |
+| `category` | `house` \| `farm` \| `defence` \| `castle` \| `decoration` \| `infrastructure` |  |  | only this category |
+| `style` | string |  |  | only this style: medieval, nordic, asian, desert, ice, nether, rustic, jungle... |
+| `feasibility` | `survival` \| `mostly` \| `creative` |  |  | survival: only what gather_materials can make and place as it is; mostly: also those needing a few special (decoration) blocks; creative: anything |
 | `library` | `shipped` \| `user` \| `learned` |  |  |  |
 
 ### `blueprint_import`
@@ -151,7 +158,7 @@ Import a schematic file (Sponge/WorldEdit .schem, legacy MCEdit .schematic, Lite
 | `terrain` | boolean |  | `true` | false: ground cover the file carries from its surroundings (grass, paths, podzol, farmland) becomes dirt, plants, crops and leaves are left out |
 | `exact` | boolean |  | `false` | keep the exact wood of wooden blocks (default: any wood, following the build theme) |
 | `facing` | `north` \| `east` \| `south` \| `west` |  |  | the side its entrance is on as drawn; default the side of the first door |
-| `tags` | any |  |  | house, defence, farm, decoration, or your own (a list, or comma separated) |
+| `tags` | any |  |  | house, farm, defence, castle, decoration, infrastructure, or your own (a list, or comma separated) |
 | `description` | string |  |  |  |
 | `overwrite` | boolean |  | `false` |  |
 
@@ -179,7 +186,7 @@ Save a build in the world as a learned blueprint (owners only), so it can be bui
 | `exact` | boolean |  | `false` | keep the exact wood of wooden blocks (default: any wood, following the build theme) |
 | `facing` | `north` \| `east` \| `south` \| `west` |  |  | the side its entrance is on; default the side of the first door |
 | `description` | string |  |  |  |
-| `tags` | any |  |  | house, defence, farm, decoration, or your own (a list, or comma separated) |
+| `tags` | any |  |  | house, farm, defence, castle, decoration, infrastructure, or your own (a list, or comma separated) |
 | `overwrite` | boolean |  | `false` |  |
 
 ### `blueprint_design`
@@ -192,7 +199,7 @@ Check and save a blueprint you designed, as YAML (or JSON) in the blueprint form
 |---|---|---|---|---|
 | `yaml` | string |  |  | the blueprint as YAML or JSON text |
 | `blueprint` | object |  |  | the blueprint as an object instead of text |
-| `tags` | any |  |  | house, defence, farm, decoration, or your own (a list, or comma separated) |
+| `tags` | any |  |  | house, farm, defence, castle, decoration, infrastructure, or your own (a list, or comma separated) |
 | `save` | boolean |  | `true` | false: only check and preview |
 | `overwrite` | boolean |  | `false` | replace a learned blueprint of the same name |
 
@@ -246,6 +253,49 @@ Walk up to a player and toss them food from the inventory (the best food, 1-2 it
 |---|---|---|---|---|
 | `player` | string |  |  | who to feed; defaults to the requesting player |
 | `keepFood` | integer (0..64) |  | `4` | food items to keep for itself |
+
+## build_jobs
+
+Status and control of big build jobs (any big build: the ice palace, big blueprints), upkeep of finished ones and remembering blocks players add.
+
+### `build_status`
+
+Progress of a big build job (the ice palace, a big blueprint): phase, sections done/total, blocks placed/total and %, blocks missing so far, the current section, the rate (blocks per minute over recent sections) and an ETA; also upkeep results and player-made cells it leaves alone. Without job: the active one, else the last.
+
+*non-exclusive*
+
+| param | type | required | default | description |
+|---|---|---|---|---|
+| `job` | string |  |  | job id, blueprint name, "last", or a history number (1 = newest); default the active job |
+
+### `build_job`
+
+Controls the big build job (owners): pause (a real pause that lasts across restarts), resume, stop (keeps what is built), skip <section>, redo <section>, sections (the list with what is done), swap <old_block> <new_block> (in the sections not built yet), change <knob=value ...> (re-makes a generated design such as the ice palace with new knobs, e.g. scale=0.8, for the sections not built yet; what is built stays). args holds the section number, the two blocks or the knobs; add job=<id or name> for another job than the active one.
+
+*non-exclusive*
+
+| param | type | required | default | description |
+|---|---|---|---|---|
+| `op` | `pause` \| `resume` \| `stop` \| `skip` \| `redo` \| `sections` \| `swap` \| `change` | yes |  |  |
+| `args` | string |  |  | skip/redo: section number; swap: "<old> <new>"; change: "scale=0.8 useIce=false"; job=<id> picks another job |
+
+### `build_job_run`
+
+Runs (resumes) a build job by id. Used by build_job resume and change.
+
+*long-running · internal*
+
+| param | type | required | default | description |
+|---|---|---|---|---|
+| `id` | string | yes |  |  |
+
+### `build_upkeep`
+
+Checks the last finished big build against its blueprint now and repairs missing or wrong blocks (creative only), never removing blocks players put there; reports the counts. Runs by itself every build.upkeepMinutes when build.upkeep is on.
+
+| param | type | required | default | description |
+|---|---|---|---|---|
+| `job` | string |  |  | job id or name; default the last finished one |
 
 ## building
 
@@ -882,7 +932,7 @@ Builds or resumes the ice palace (creative only): at x y z (y = the ground level
 
 ### `palace_status`
 
-Where the ice palace stands: scouting, waiting for the owner, building (sections done) or finished.
+Where the ice palace stands: scouting, waiting for the owner, or its build job (the same as build_status for the palace: sections, blocks, rate, ETA).
 
 *non-exclusive*
 
@@ -1580,7 +1630,7 @@ Get out of a pit, shaft, cave or water up to open sky: the local planner digs, p
 
 ### `bunker`
 
-Hide from phantoms and other mobs: dig straight down 3 blocks, seal the hole above with a dug block, wait until morning (or until no hostiles are near), then climb out. Needs digging; not in protected areas.
+Hide from phantoms and other mobs: dig straight down 3 blocks, seal the hole above with a dug or carried block (or a snow block crafted from snowballs), wait until morning (or until no hostiles are near), then climb out. Clears snow layers first, never digs into or over powder snow, and moves to the nearest ground where the hole can be sealed. Needs digging; not in protected areas.
 
 *long-running*
 
@@ -1602,7 +1652,7 @@ Get air when drowning: swim up, break ice or a roof above the head, or swim to t
 
 ### `leave_hazard`
 
-Get out of powder snow, fire, a cobweb or another hazard block the bot is standing in, to the nearest safe spot (used by reflexes).
+Get out of powder snow, fire, a cobweb or another hazard block the bot is standing in, to the nearest safe spot; burning, into water close by or away from the fire or lava (used by reflexes).
 
 *internal*
 

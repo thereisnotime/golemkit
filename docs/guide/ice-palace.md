@@ -22,7 +22,7 @@ builds palaces adds it (the Gex instance does). The parts:
 | `palaceSitePlan.ts` | the site rules (pure): rings round a start, places to avoid, the verdict on a sampled square, `settings.palace`, the owner's answer |
 | `bigBuildPlan.ts` | big builds (pure): sections, the creative restock, progress and whispers |
 | `bigBuild.ts` | runs construction's `build` one section at a time, creative only, progress in storage |
-| `palace.ts` | the actions: `palace_plan`, `palace_scout`, `palace_answer`, `palace_build`, `palace_status` |
+| `palace.ts` | the actions: `palace_plan`, `palace_scout`, `palace_answer`, `palace_build`, `palace_status` (status, pause, swaps, design changes and upkeep are the generic [build job](./build-jobs) commands) |
 
 ## The design
 
@@ -169,13 +169,15 @@ need ~24000 blocks". In creative `buildBig`:
    blueprint passed in): the same ordering, placement planner, flying to high spots, quality
    check and fix; a section that stops short gets a fresh stock and another try while it keeps
    placing blocks;
-4. saves the finished sections (`palace.build` in storage), so a restart, a preemption or a
+4. saves the finished sections in its [build job](./build-jobs) (`build.jobs` in storage; the old
+   `palace.build` is migrated once), so a restart, a preemption or a
    disconnect resumes at the next section; whispers progress every `palace.reportEveryPct` percent
    at most once per `palace.reportMinMinutes` minutes, with the hours left at the pace so far;
 5. at the end reads every section back and builds the ones with blocks missing again.
 
 It digs only natural blocks in the plan's cells (with `respectBuilds` on it never takes
-another player's block, and the build refuses a footprint with one), never outside the plan,
+another player's block: a section leaves such a cell out, and with `build.watch` on cells a
+player was seen building are left alone even when they look natural), never outside the plan,
 never in protected areas. It uses no commands. Creative hunger, falls and mobs don't matter
 (reflexes and safety already stand down in creative).
 

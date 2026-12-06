@@ -392,3 +392,8 @@ test('fmtHp: alive below 1 health does not read as dead', async () => {
   assert.equal(fmtHp(0), '0')
   assert.equal(fmtHp(17.6), '18')
 })
+
+test('chat line carries a skill headline (a build job in progress) right after what it is doing', () => {
+  const line = chatLine(status({ state: 'working', blocker: null, why: 'building', doing: { action: 'palace_build', caller: 'player:Owner', priority: 50, since: NOW - 60_000, longRunning: true }, headlines: ['build ice_palace 41% (12/29 sections), ETA 3.2 h'] }))
+  assert.match(line, /^doing palace_build \(player:Owner, 60s\) \| build ice_palace 41% \(12\/29 sections\), ETA 3\.2 h \| why: building/)
+})

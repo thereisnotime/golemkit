@@ -1,0 +1,8 @@
+- [x] buildJobPlan: model, migration, progress/ETA, ops, swaps, re-plan on change, knob text, upkeep due, attribution, marks, settings; tests
+- [x] buildJobStore: registry with migration, updateJob, design and runner registries
+- [x] bigBuild on jobs: pause/stop between sections, timings, missing, swaps, designs, player-made cells, upkeep mode
+- [x] construction: foreign cells, skipBlocked, placedRecently, build route, blueprintNamed, buildSite; blueprint cellState foreign
+- [x] buildJob skill: build_status, build_job, build_job_run, build_upkeep, watcher, upkeep timer, headline
+- [x] palace on jobs; palace_status as alias; ice_palace design and runner
+- [x] core: SkillDef.headline in the status line; build.* toggles; docs; golden fixtures
+- [x] Gex: castle job respects pause and stop; upkeep and watch on

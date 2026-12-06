@@ -17,11 +17,14 @@ import { isNaturalBlock, type Facing } from './blueprint.ts'
 import { isCreative, cruiseTo } from './creative.ts'
 import { designIcePalace, validatePalace, palaceCounts, palaceBlueprint, palaceTopView, palaceFrontView, PREVIEW_LEGEND, type PalaceDesign } from './icePalacePlan.ts'
 import { ringPoints, judgeSite, samplePoints, siteRules, palaceSettings, avoidList, avoidFromStore, type Avoid, type Sample, type XZ, type PalaceSettings } from './palaceSitePlan.ts'
-import { buildBig, bigBuildState } from './bigBuild.ts'
+import { buildBig } from './bigBuild.ts'
 import { shouldReport, hoursLeft } from './bigBuildPlan.ts'
+import { fmtJobStatus, type BuildJob } from './buildJobPlan.ts'
+import { loadJobs, updateJob, registerJobDesign, registerJobRunner } from './buildJobStore.ts'
 
 const STATE_KEY = 'palace.state'
-const BUILD_KEY = 'palace.build'
+/** The palace's build job name (the generated design it is made from). */
+const DESIGN = 'ice_palace'
 /** An answer this soon after the last one is the same answer (the LLM and the chat brain both heard it). */
 const ANSWER_DEDUPE_MS = 15_000
 
@@ -160,12 +163,20 @@ async function scout (ctx: Ctx, s: PalaceSettings, st: PalaceState): Promise<{ o
   return { ok: false, message: msg }
 }
 
+/** The palace's build job: the active one, else the newest one in the history. */
+export function palaceJob (agent: Ctx['agent']): BuildJob | undefined {
+  const reg = loadJobs(agent)
+  return reg.active?.name === DESIGN ? reg.active : [...reg.history].reverse().find(j => j.name === DESIGN)
+}
+
 /** Builds (or resumes) the palace at a spot, whispering progress. */
 async function build (ctx: Ctx, s: PalaceSettings, spot: PalaceSpot): Promise<{ ok: boolean, message: string }> {
   const { bot, agent } = ctx
   const design = palaceDesign(s.scale)
   const bp = palaceBlueprint(design)
   const origin = { x: spot.x, y: spot.y - design.groundLayer - 1, z: spot.z }
+  const active = loadJobs(agent).active
+  if (active?.name === DESIGN && active.status === 'paused') return { ok: false, message: `the ice palace is paused at ${active.done.length}/${active.sections} sections; build_job resume goes on` }
   const st = palaceState(agent)
   if (!isCreative(bot)) {
     const n = palaceCounts(design).total
@@ -176,23 +187,26 @@ async function build (ctx: Ctx, s: PalaceSettings, spot: PalaceSpot): Promise<{ 
   st.site = spot
   setState(agent, st)
   const r = await buildBig(ctx, bp, origin, spot.facing, {
-    key: BUILD_KEY,
+    kind: 'palace',
+    generator: DESIGN,
+    knobs: { scale: s.scale },
+    meta: { site: spot },
     maxBlocks: s.sectionBlocks,
     keep: /_(sword|pickaxe|axe|shovel)$|^(bread|cooked_)/,
-    progress: (pct, bs) => {
+    progress: (pct, job) => {
       const now = Date.now()
-      if (!shouldReport(pct, now, { pct: bs.reportedPct, at: bs.reportedAt }, { stepPct: s.reportEveryPct, minGapMs: s.reportMinMinutes * 60_000 })) return
-      bs.reportedPct = pct
-      bs.reportedAt = now
-      agent.storage.set(BUILD_KEY, bs)
-      const left = hoursLeft(pct, bs.startedAt, now)
+      if (!shouldReport(pct, now, { pct: job.reportedPct, at: job.reportedAt }, { stepPct: s.reportEveryPct, minGapMs: s.reportMinMinutes * 60_000 })) return
+      updateJob(agent, job.id, j => ({ ...j, reportedPct: pct, reportedAt: now }))
+      const left = hoursLeft(pct, job.startedAt, now)
       if (pct < 100) tell(ctx, `ice palace ${pct}% done${left !== null ? `, about ${left} h to go` : ''}`)
     }
   })
   const after = palaceState(agent)
   after.phase = r.ok ? 'done' : 'building'
   setState(agent, after)
-  tell(ctx, r.ok ? `the ice palace is finished at ${fmtPos(spot)}. ${r.message}` : `ice palace paused: ${r.message.slice(0, 180)}`)
+  // a pause or stop the owner asked for needs no whisper: build_job already answered
+  const held = (r.data as { paused?: boolean, stopped?: boolean } | undefined)
+  if (!held?.paused && !held?.stopped) tell(ctx, r.ok ? `the ice palace is finished at ${fmtPos(spot)}. ${r.message}` : `ice palace paused: ${r.message.slice(0, 180)}`)
   return r
 }
 
@@ -294,17 +308,17 @@ const palaceBuild = defineAction({
 
 const palaceStatus = defineAction({
   name: 'palace_status',
-  description: 'Where the ice palace stands: scouting, waiting for the owner, building (sections done) or finished.',
+  description: 'Where the ice palace stands: scouting, waiting for the owner, or its build job (the same as build_status for the palace: sections, blocks, rate, ETA).',
   params: z.object({}),
   exclusive: false,
   run (ctx) {
     const st = palaceState(ctx.agent)
-    const b = bigBuildState(ctx.agent, BUILD_KEY)
+    const job = palaceJob(ctx.agent)
     const parts = [`phase ${st.phase}`]
     if (st.candidate && st.phase === 'awaiting') parts.push(`proposed ${describe(st.candidate)}`)
-    if (st.site) parts.push(`site ${fmtPos(st.site)}`)
-    if (b) parts.push(`${b.done.length}/${b.sections} sections built${b.finishedAt ? ', finished' : ''}`)
-    return ok(parts.join('; '), { state: st, build: b })
+    if (job) parts.push(fmtJobStatus(job, Date.now()))
+    else if (st.site) parts.push(`site ${fmtPos(st.site)}`)
+    return ok(parts.join('; '), { state: st, build: job })
   }
 })
 
@@ -316,7 +330,22 @@ export const icePalace = () => defineSkill({
   observe (agent) {
     const st = palaceState(agent)
     if (st.phase === 'idle') return {}
-    const b = bigBuildState(agent, BUILD_KEY)
-    return { palace: { phase: st.phase, ...(st.candidate && st.phase === 'awaiting' ? { proposed: fmtPos(st.candidate) } : {}), ...(st.site ? { site: fmtPos(st.site) } : {}), ...(b ? { sections: `${b.done.length}/${b.sections}` } : {}) } }
+    const b = palaceJob(agent)
+    return { palace: { phase: st.phase, ...(st.candidate && st.phase === 'awaiting' ? { proposed: fmtPos(st.candidate) } : {}), ...(st.site ? { site: fmtPos(st.site) } : {}), ...(b ? { sections: `${b.done.length}/${b.sections}`, job: b.status } : {}) } }
   }
+})
+
+// the palace as a job design (build_job change scale=0.8) and how a palace job resumes (build_job resume)
+registerJobDesign(DESIGN, {
+  make: (_agent, knobs) => palaceBlueprint(designIcePalace({ scale: Number(knobs.scale ?? 1) || 1, useIce: knobs.useIce !== false && knobs.useIce !== 'false' })),
+  knobs: {
+    scale: { description: 'every size and height, from the 61x61 default', default: 1, min: 0.35, max: 1.5 },
+    useIce: { description: 'plain ice in tower windows where no light can melt it', default: true, values: [true, false] }
+  }
+})
+registerJobRunner('palace', async (ctx, job) => {
+  const site = (job.meta?.site as PalaceSpot | undefined) ?? palaceState(ctx.agent).site
+  if (!site) return fail('the palace job has no site')
+  const r = await build(ctx, palaceSettings(ctx.agent.settings.palace), site)
+  return r.ok ? ok(r.message) : fail(r.message)
 })

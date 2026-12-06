@@ -217,7 +217,9 @@ export class StatusTracker {
       }
     } catch {}
     const notes: Record<string, string[]> = {}
+    const headlines: string[] = []
     for (const sk of this.agent.definition?.skills ?? []) {
+      try { const h = sk.headline?.(this.agent as never); if (h) headlines.push(h) } catch {}
       if (!sk.status) continue
       try { const ls = sk.status(this.agent as never); if (ls.length) notes[sk.name] = ls.slice(0, 8) } catch {}
     }
@@ -248,7 +250,8 @@ export class StatusTracker {
       lastDisconnect: this.lastDisconnect,
       lastEvent: this.lastEvent,
       rssMb,
-      ...(Object.keys(notes).length ? { notes } : {})
+      ...(Object.keys(notes).length ? { notes } : {}),
+      ...(headlines.length ? { headlines } : {})
     }
     return { ...s, summary: chatLine(s, now) }
   }

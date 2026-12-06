@@ -136,6 +136,8 @@ export interface BotStatus {
   rssMb: number | null
   /** Per skill, short lines it wants seen (SkillDef.status): base projects that are stuck, what they wait for. */
   notes?: Record<string, string[]>
+  /** Skills' one-line headlines (a build job's progress), shown in the chat status. */
+  headlines?: string[]
 }
 
 export interface AssessInput {
@@ -274,7 +276,8 @@ export function chatLine (s: Omit<BotStatus, 'summary'>, now = s.updatedAt): str
   const aim = [s.need ? `need ${s.need}` : '', s.goal ? `goal ${s.goal}` : ''].filter(Boolean).join(', ')
   const prog = s.progress.at ? `progress ${fmtDuration(now - s.progress.at)} ago${s.progress.what ? ` (${s.progress.what})` : ''}` : 'no progress yet'
   const hp = s.self && s.self.health !== null ? `hp ${fmtHp(s.self.health)}${s.self.food !== null ? ` food ${s.self.food}` : ''}` : ''
-  return clip([head, why, aim, prog, hp].filter(Boolean).join(' | '), 240)
+  const extra = s.headlines?.[0] ?? ''
+  return clip([head, extra, why, aim, prog, hp].filter(Boolean).join(' | '), 240)
 }
 
 /** Health for the status line: whole numbers, but alive below 1 shows as 0.1..0.9 (0 means dead). */

@@ -472,6 +472,11 @@ can't change their own.
 | `building` | library / creative / ask | reuse a saved [blueprint](/guide/goals-and-building#blueprint-format), design a new one, or let the owner pick (see [Blueprint libraries](./blueprints#building-policy)) |
 | `build.creativeMethod` | auto / hand / commands | how a creative bot builds: hand = block by block like a player (auto means hand), commands = `/fill` and `/setblock` when it is op (each command shows to other ops as an admin message); survival always builds by hand (see [creative builds](./goals-and-building#creative-mode)) |
 | `build.handDelayMs` | 0–5000 | pause after each block in a creative hand build (default 150, jittered ±50) |
+| `build.upkeep` | on/off | [build jobs](./build-jobs#upkeep): re-check the last finished big build every `build.upkeepMinutes` and repair missing or wrong blocks, never removing player-made ones; creative only, within 160 blocks (default off) |
+| `build.upkeepMinutes` | 1–1440 | minutes between upkeep checks (default 30) |
+| `build.watch` | on/off | [build jobs](./build-jobs#player-made-blocks): remember blocks players put in a job's area and never remove them, even when they look natural (default off) |
+| `build.jobMinBlocks` | 100–1000000 | a blueprint this big, built in creative with `build`, runs as a build job in sections (default 1500) |
+| `build.sectionBlocks` | 100–3000 | most blocks per section of a job `build` made (default 1400) |
 | `palace.scale` | 0.35–1.5 | [ice palace](./ice-palace) size: 1 = the full design (61 x 61, spires to ~70 above the ground), smaller or bigger scales every size and height (default 1) |
 | `palace.ringStep` / `palace.rings` | 32–512 / 1–40 | ice palace scouting: blocks between candidate sites on a ring, rings before giving up (default 96 / 8) |
 | `palace.spawn` | { x, z, radius } | world spawn: no palace within radius of it (default 545 45, 300) |

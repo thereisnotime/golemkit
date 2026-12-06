@@ -2827,6 +2827,10 @@
       "break_block",
       "build",
       "build_plan",
+      "build_status",
+      "build_job",
+      "build_job_run (internal)",
+      "build_upkeep",
       "build_road",
       "connect_buildings",
       "remove_road",
@@ -5104,6 +5108,70 @@
         "longRunning": false
       },
       {
+        "name": "build_status",
+        "description": "Progress of a big build job (the ice palace, a big blueprint): phase, sections done/total, blocks placed/total and %, blocks missing so far, the current section, the rate (blocks per minute over recent sections) and an ETA; also upkeep results and player-made cells it leaves alone. Without job: the active one, else the last.",
+        "inputSchema": {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "type": "object",
+          "properties": {
+            "job": {
+              "description": "job id, blueprint name, \"last\", or a history number (1 = newest); default the active job",
+              "type": "string"
+            }
+          }
+        },
+        "exclusive": false,
+        "longRunning": false
+      },
+      {
+        "name": "build_job",
+        "description": "Controls the big build job (owners): pause (a real pause that lasts across restarts), resume, stop (keeps what is built), skip <section>, redo <section>, sections (the list with what is done), swap <old_block> <new_block> (in the sections not built yet), change <knob=value ...> (re-makes a generated design such as the ice palace with new knobs, e.g. scale=0.8, for the sections not built yet; what is built stays). args holds the section number, the two blocks or the knobs; add job=<id or name> for another job than the active one.",
+        "inputSchema": {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "type": "object",
+          "properties": {
+            "op": {
+              "type": "string",
+              "enum": [
+                "pause",
+                "resume",
+                "stop",
+                "skip",
+                "redo",
+                "sections",
+                "swap",
+                "change"
+              ]
+            },
+            "args": {
+              "description": "skip/redo: section number; swap: \"<old> <new>\"; change: \"scale=0.8 useIce=false\"; job=<id> picks another job",
+              "type": "string"
+            }
+          },
+          "required": [
+            "op"
+          ]
+        },
+        "exclusive": false,
+        "longRunning": false
+      },
+      {
+        "name": "build_upkeep",
+        "description": "Checks the last finished big build against its blueprint now and repairs missing or wrong blocks (creative only), never removing blocks players put there; reports the counts. Runs by itself every build.upkeepMinutes when build.upkeep is on.",
+        "inputSchema": {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "type": "object",
+          "properties": {
+            "job": {
+              "description": "job id or name; default the last finished one",
+              "type": "string"
+            }
+          }
+        },
+        "exclusive": true,
+        "longRunning": false
+      },
+      {
         "name": "build_road",
         "description": "Plan and build a road with proper stairs between two places, like a person would: straight flights, stairs only on straight stretches (every stair facing up), flat landings at turns, switchbacks on steep slopes, a base filled down to the ground, head-room cut, wall railings where the drop beside it is 2 or more, never through buildings, trees or protected areas, joining existing roads at T-junctions. From the bot (or from_x/from_z, or `from` = a saved place or player) to x y z (or `to`). A point next to a door starts or ends straight out of that door. dry_run=true only plans and lists the materials. redo (a road id from road_list) builds a removed road again. Survival gathers stone bricks first; creative builds by hand or with commands.",
         "inputSchema": {
@@ -7074,7 +7142,7 @@
         "longRunning": false
       }
     ],
-    "help": "commands: !pos !hp !stop !say !config_list !config_get !config_set !config_reset !come !follow !goto !goto_player !look_at !jump !attack !guard !shelter !hunt !gear_up !pvp !attack_player !spare_player !hunt_player !pvp_list !eat !sleep !wake !pillar !climb_out !bunker !get_down !inventory !drop !equip !collect !recall_events !last_death !history !goto_death !protect !feed_player !wander !set_home !go_home !remember_place !forget_place !places !goto_place !flee !prepare_trip !craft !smelt !deposit !withdraw !list_container !check_chests !where_stored !place_chest !harvest !plant !till !find_food !start_farm !tend_farm !gather_seeds !forage !breed !repair_farm !plot_farm !fish !food_sources !find_target !bring_item !fetch_drops !chop_tree !place_block !break_block !build !build_plan !build_road !connect_buildings !remove_road !road_list !blueprint_list !blueprint_search !blueprint_show !blueprint_pick !blueprint_import !blueprint_capture !blueprint_design !blueprint_delete !blueprint_rename !gather_materials !upgrade_tools !dig_mine !obtain !pickup_items !we_status !we_select !we_set !we_replace !we_walls !we_outline !we_hollow !we_copy !we_cut !we_paste !we_rotate !we_flip !we_undo !we_redo !we_schem_list !we_schem_load !we_schem_save !we_raw !we_build !place_bed !set_spawn !shear !light_up !recover_items !projects !project !plan_base !work_on_base !check_base !secure_base !start_over !mods !mod_items !creative_get !status !reload !autonomy (!help <command> for details)"
+    "help": "commands: !pos !hp !stop !say !config_list !config_get !config_set !config_reset !come !follow !goto !goto_player !look_at !jump !attack !guard !shelter !hunt !gear_up !pvp !attack_player !spare_player !hunt_player !pvp_list !eat !sleep !wake !pillar !climb_out !bunker !get_down !inventory !drop !equip !collect !recall_events !last_death !history !goto_death !protect !feed_player !wander !set_home !go_home !remember_place !forget_place !places !goto_place !flee !prepare_trip !craft !smelt !deposit !withdraw !list_container !check_chests !where_stored !place_chest !harvest !plant !till !find_food !start_farm !tend_farm !gather_seeds !forage !breed !repair_farm !plot_farm !fish !food_sources !find_target !bring_item !fetch_drops !chop_tree !place_block !break_block !build !build_plan !build_status !build_job !build_upkeep !build_road !connect_buildings !remove_road !road_list !blueprint_list !blueprint_search !blueprint_show !blueprint_pick !blueprint_import !blueprint_capture !blueprint_design !blueprint_delete !blueprint_rename !gather_materials !upgrade_tools !dig_mine !obtain !pickup_items !we_status !we_select !we_set !we_replace !we_walls !we_outline !we_hollow !we_copy !we_cut !we_paste !we_rotate !we_flip !we_undo !we_redo !we_schem_list !we_schem_load !we_schem_save !we_raw !we_build !place_bed !set_spawn !shear !light_up !recover_items !projects !project !plan_base !work_on_base !check_base !secure_base !start_over !mods !mod_items !creative_get !status !reload !autonomy (!help <command> for details)"
   },
   "variant:villager": {
     "actions": [
@@ -7157,6 +7225,10 @@
       "break_block",
       "build",
       "build_plan",
+      "build_status",
+      "build_job",
+      "build_job_run (internal)",
+      "build_upkeep",
       "build_road",
       "connect_buildings",
       "remove_road",
@@ -9171,6 +9243,70 @@
         "longRunning": false
       },
       {
+        "name": "build_status",
+        "description": "Progress of a big build job (the ice palace, a big blueprint): phase, sections done/total, blocks placed/total and %, blocks missing so far, the current section, the rate (blocks per minute over recent sections) and an ETA; also upkeep results and player-made cells it leaves alone. Without job: the active one, else the last.",
+        "inputSchema": {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "type": "object",
+          "properties": {
+            "job": {
+              "description": "job id, blueprint name, \"last\", or a history number (1 = newest); default the active job",
+              "type": "string"
+            }
+          }
+        },
+        "exclusive": false,
+        "longRunning": false
+      },
+      {
+        "name": "build_job",
+        "description": "Controls the big build job (owners): pause (a real pause that lasts across restarts), resume, stop (keeps what is built), skip <section>, redo <section>, sections (the list with what is done), swap <old_block> <new_block> (in the sections not built yet), change <knob=value ...> (re-makes a generated design such as the ice palace with new knobs, e.g. scale=0.8, for the sections not built yet; what is built stays). args holds the section number, the two blocks or the knobs; add job=<id or name> for another job than the active one.",
+        "inputSchema": {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "type": "object",
+          "properties": {
+            "op": {
+              "type": "string",
+              "enum": [
+                "pause",
+                "resume",
+                "stop",
+                "skip",
+                "redo",
+                "sections",
+                "swap",
+                "change"
+              ]
+            },
+            "args": {
+              "description": "skip/redo: section number; swap: \"<old> <new>\"; change: \"scale=0.8 useIce=false\"; job=<id> picks another job",
+              "type": "string"
+            }
+          },
+          "required": [
+            "op"
+          ]
+        },
+        "exclusive": false,
+        "longRunning": false
+      },
+      {
+        "name": "build_upkeep",
+        "description": "Checks the last finished big build against its blueprint now and repairs missing or wrong blocks (creative only), never removing blocks players put there; reports the counts. Runs by itself every build.upkeepMinutes when build.upkeep is on.",
+        "inputSchema": {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "type": "object",
+          "properties": {
+            "job": {
+              "description": "job id or name; default the last finished one",
+              "type": "string"
+            }
+          }
+        },
+        "exclusive": true,
+        "longRunning": false
+      },
+      {
         "name": "build_road",
         "description": "Plan and build a road with proper stairs between two places, like a person would: straight flights, stairs only on straight stretches (every stair facing up), flat landings at turns, switchbacks on steep slopes, a base filled down to the ground, head-room cut, wall railings where the drop beside it is 2 or more, never through buildings, trees or protected areas, joining existing roads at T-junctions. From the bot (or from_x/from_z, or `from` = a saved place or player) to x y z (or `to`). A point next to a door starts or ends straight out of that door. dry_run=true only plans and lists the materials. redo (a road id from road_list) builds a removed road again. Survival gathers stone bricks first; creative builds by hand or with commands.",
         "inputSchema": {
@@ -11067,7 +11203,7 @@
         "longRunning": false
       }
     ],
-    "help": "commands: !pos !hp !stop !say !come !follow !goto !goto_player !look_at !jump !attack !guard !shelter !hunt !gear_up !pvp !attack_player !spare_player !hunt_player !pvp_list !eat !sleep !wake !pillar !climb_out !bunker !get_down !inventory !drop !equip !wander !set_home !go_home !remember_place !forget_place !places !goto_place !flee !prepare_trip !craft !smelt !deposit !withdraw !list_container !check_chests !where_stored !place_chest !harvest !plant !till !find_food !start_farm !tend_farm !gather_seeds !forage !breed !repair_farm !plot_farm !fish !food_sources !find_target !bring_item !fetch_drops !chop_tree !place_block !break_block !build !build_plan !build_road !connect_buildings !remove_road !road_list !blueprint_list !blueprint_search !blueprint_show !blueprint_pick !blueprint_import !blueprint_capture !blueprint_design !blueprint_delete !blueprint_rename !gather_materials !upgrade_tools !dig_mine !obtain !pickup_items !we_status !we_select !we_set !we_replace !we_walls !we_outline !we_hollow !we_copy !we_cut !we_paste !we_rotate !we_flip !we_undo !we_redo !we_schem_list !we_schem_load !we_schem_save !we_raw !we_build !place_bed !set_spawn !shear !light_up !recover_items !projects !project !plan_base !work_on_base !check_base !secure_base !start_over !status !reload !autonomy (!help <command> for details)"
+    "help": "commands: !pos !hp !stop !say !come !follow !goto !goto_player !look_at !jump !attack !guard !shelter !hunt !gear_up !pvp !attack_player !spare_player !hunt_player !pvp_list !eat !sleep !wake !pillar !climb_out !bunker !get_down !inventory !drop !equip !wander !set_home !go_home !remember_place !forget_place !places !goto_place !flee !prepare_trip !craft !smelt !deposit !withdraw !list_container !check_chests !where_stored !place_chest !harvest !plant !till !find_food !start_farm !tend_farm !gather_seeds !forage !breed !repair_farm !plot_farm !fish !food_sources !find_target !bring_item !fetch_drops !chop_tree !place_block !break_block !build !build_plan !build_status !build_job !build_upkeep !build_road !connect_buildings !remove_road !road_list !blueprint_list !blueprint_search !blueprint_show !blueprint_pick !blueprint_import !blueprint_capture !blueprint_design !blueprint_delete !blueprint_rename !gather_materials !upgrade_tools !dig_mine !obtain !pickup_items !we_status !we_select !we_set !we_replace !we_walls !we_outline !we_hollow !we_copy !we_cut !we_paste !we_rotate !we_flip !we_undo !we_redo !we_schem_list !we_schem_load !we_schem_save !we_raw !we_build !place_bed !set_spawn !shear !light_up !recover_items !projects !project !plan_base !work_on_base !check_base !secure_base !start_over !status !reload !autonomy (!help <command> for details)"
   },
   "profile:apprentice": {
     "actions": [
@@ -12928,6 +13064,10 @@
       "break_block",
       "build",
       "build_plan",
+      "build_status",
+      "build_job",
+      "build_job_run (internal)",
+      "build_upkeep",
       "build_road",
       "connect_buildings",
       "remove_road",
@@ -15205,6 +15345,70 @@
         "longRunning": false
       },
       {
+        "name": "build_status",
+        "description": "Progress of a big build job (the ice palace, a big blueprint): phase, sections done/total, blocks placed/total and %, blocks missing so far, the current section, the rate (blocks per minute over recent sections) and an ETA; also upkeep results and player-made cells it leaves alone. Without job: the active one, else the last.",
+        "inputSchema": {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "type": "object",
+          "properties": {
+            "job": {
+              "description": "job id, blueprint name, \"last\", or a history number (1 = newest); default the active job",
+              "type": "string"
+            }
+          }
+        },
+        "exclusive": false,
+        "longRunning": false
+      },
+      {
+        "name": "build_job",
+        "description": "Controls the big build job (owners): pause (a real pause that lasts across restarts), resume, stop (keeps what is built), skip <section>, redo <section>, sections (the list with what is done), swap <old_block> <new_block> (in the sections not built yet), change <knob=value ...> (re-makes a generated design such as the ice palace with new knobs, e.g. scale=0.8, for the sections not built yet; what is built stays). args holds the section number, the two blocks or the knobs; add job=<id or name> for another job than the active one.",
+        "inputSchema": {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "type": "object",
+          "properties": {
+            "op": {
+              "type": "string",
+              "enum": [
+                "pause",
+                "resume",
+                "stop",
+                "skip",
+                "redo",
+                "sections",
+                "swap",
+                "change"
+              ]
+            },
+            "args": {
+              "description": "skip/redo: section number; swap: \"<old> <new>\"; change: \"scale=0.8 useIce=false\"; job=<id> picks another job",
+              "type": "string"
+            }
+          },
+          "required": [
+            "op"
+          ]
+        },
+        "exclusive": false,
+        "longRunning": false
+      },
+      {
+        "name": "build_upkeep",
+        "description": "Checks the last finished big build against its blueprint now and repairs missing or wrong blocks (creative only), never removing blocks players put there; reports the counts. Runs by itself every build.upkeepMinutes when build.upkeep is on.",
+        "inputSchema": {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "type": "object",
+          "properties": {
+            "job": {
+              "description": "job id or name; default the last finished one",
+              "type": "string"
+            }
+          }
+        },
+        "exclusive": true,
+        "longRunning": false
+      },
+      {
         "name": "build_road",
         "description": "Plan and build a road with proper stairs between two places, like a person would: straight flights, stairs only on straight stretches (every stair facing up), flat landings at turns, switchbacks on steep slopes, a base filled down to the ground, head-room cut, wall railings where the drop beside it is 2 or more, never through buildings, trees or protected areas, joining existing roads at T-junctions. From the bot (or from_x/from_z, or `from` = a saved place or player) to x y z (or `to`). A point next to a door starts or ends straight out of that door. dry_run=true only plans and lists the materials. redo (a road id from road_list) builds a removed road again. Survival gathers stone bricks first; creative builds by hand or with commands.",
         "inputSchema": {
@@ -17175,6 +17379,6 @@
         "longRunning": false
       }
     ],
-    "help": "commands: !pos !hp !stop !say !config_list !config_get !config_set !config_reset !come !follow !goto !goto_player !look_at !jump !attack !guard !shelter !hunt !gear_up !pvp !attack_player !spare_player !hunt_player !pvp_list !eat !sleep !wake !pillar !climb_out !bunker !get_down !inventory !drop !equip !collect !recall_events !last_death !history !goto_death !protect !feed_player !wander !set_home !go_home !remember_place !forget_place !places !goto_place !flee !prepare_trip !craft !smelt !deposit !withdraw !list_container !check_chests !where_stored !place_chest !harvest !plant !till !find_food !start_farm !tend_farm !gather_seeds !forage !breed !repair_farm !plot_farm !fish !food_sources !find_target !bring_item !fetch_drops !chop_tree !place_block !break_block !build !build_plan !build_road !connect_buildings !remove_road !road_list !blueprint_list !blueprint_search !blueprint_show !blueprint_pick !blueprint_import !blueprint_capture !blueprint_design !blueprint_delete !blueprint_rename !gather_materials !upgrade_tools !dig_mine !obtain !pickup_items !we_status !we_select !we_set !we_replace !we_walls !we_outline !we_hollow !we_copy !we_cut !we_paste !we_rotate !we_flip !we_undo !we_redo !we_schem_list !we_schem_load !we_schem_save !we_raw !we_build !place_bed !set_spawn !shear !light_up !recover_items !projects !project !plan_base !work_on_base !check_base !secure_base !start_over !mods !mod_items !creative_get !status !reload !autonomy (!help <command> for details)"
+    "help": "commands: !pos !hp !stop !say !config_list !config_get !config_set !config_reset !come !follow !goto !goto_player !look_at !jump !attack !guard !shelter !hunt !gear_up !pvp !attack_player !spare_player !hunt_player !pvp_list !eat !sleep !wake !pillar !climb_out !bunker !get_down !inventory !drop !equip !collect !recall_events !last_death !history !goto_death !protect !feed_player !wander !set_home !go_home !remember_place !forget_place !places !goto_place !flee !prepare_trip !craft !smelt !deposit !withdraw !list_container !check_chests !where_stored !place_chest !harvest !plant !till !find_food !start_farm !tend_farm !gather_seeds !forage !breed !repair_farm !plot_farm !fish !food_sources !find_target !bring_item !fetch_drops !chop_tree !place_block !break_block !build !build_plan !build_status !build_job !build_upkeep !build_road !connect_buildings !remove_road !road_list !blueprint_list !blueprint_search !blueprint_show !blueprint_pick !blueprint_import !blueprint_capture !blueprint_design !blueprint_delete !blueprint_rename !gather_materials !upgrade_tools !dig_mine !obtain !pickup_items !we_status !we_select !we_set !we_replace !we_walls !we_outline !we_hollow !we_copy !we_cut !we_paste !we_rotate !we_flip !we_undo !we_redo !we_schem_list !we_schem_load !we_schem_save !we_raw !we_build !place_bed !set_spawn !shear !light_up !recover_items !projects !project !plan_base !work_on_base !check_base !secure_base !start_over !mods !mod_items !creative_get !status !reload !autonomy (!help <command> for details)"
   }
 }

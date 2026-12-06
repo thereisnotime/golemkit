@@ -1,0 +1,398 @@
+// Build jobs: status and control for any big build, not one command set per structure. Every big
+// build (the ice palace, a big library blueprint or generated design built with build in
+// creative) runs as a job (bigBuild.ts); here are build_status (progress, rate, ETA), build_job
+// (pause, resume, stop, skip, redo, sections, swap, change), build_upkeep (re-check a finished
+// build and repair it), the route that turns a big `build` into a job, the watcher that remembers
+// blocks players put in a job's area (settings.build.watch) and the upkeep timer
+// (settings.build.upkeep). The model and the rules are in buildJobPlan.ts (unit tests in
+// test/build-job-plan.test.ts); docs/guide/build-jobs.md.
+import type { Bot } from 'mineflayer'
+import type { Block } from 'prismarine-block'
+import type { Entity } from 'prismarine-entity'
+import type { ActionContext, ActionResult, Agent } from '../core/index.ts'
+import { defineSkill, defineAction, z, ok, fail, PRIORITY, type Scope } from '../core/index.ts'
+import { rotate, placeCells, bounds, solidCells, resolveRoles, roleAccepts, type Facing } from './blueprint.ts'
+import { buildSite, blueprintNamed, setBigBuildRoute, ownBlocks, placedRecently } from './construction.ts'
+import { generatedDesigns, knobValues } from './blueprint-library.ts'
+import { isCreative } from './creative.ts'
+import { buildBig, bigBuildPlan } from './bigBuild.ts'
+import {
+  findJob, upkeepJob, upkeepDue, applyJobOp, fmtJobStatus, fmtSections, jobHeadline, replanRemaining, parseKnobText,
+  attributeChange, updateMarks, inBox, buildJobSettings, type BuildJob, type JobOp, type BlockChange, type ChangeFacts, type XYZ
+} from './buildJobPlan.ts'
+import { palaceSettings } from './palaceSitePlan.ts'
+import { loadJobs, updateJob, jobById, resolveDesign, designKnobs, registerJobRunner, jobRunner } from './buildJobStore.ts'
+
+type Ctx = Pick<ActionContext, 'bot' | 'agent' | 'signal' | 'log' | 'player' | 'caller'>
+type Box = { min: XYZ, max: XYZ }
+
+/** Actions that run a job's build: a pause or stop cancels them. */
+const RUNNING = new Set(['palace_build', 'palace_answer', 'build_job_run', 'build_upkeep'])
+/** Upkeep only when the bot is this close to the build (it does not fly across the world for it). */
+const UPKEEP_RANGE = 160
+
+const ownerOnly = (ctx: Pick<ActionContext, 'agent' | 'player'>, what: string) => (ctx.player && !ctx.agent.isOwner(ctx.player) ? `only my owner ${what}, ${ctx.player}` : null)
+
+/** Section size for a job: what it was planned with, else the palace's or build's setting. */
+function maxBlocksOf (agent: Pick<Agent, 'settings'>, job: BuildJob): number {
+  const m = job.meta?.maxBlocks
+  if (typeof m === 'number') return m
+  return job.kind === 'palace' ? palaceSettings(agent.settings.palace).sectionBlocks : buildJobSettings(agent.settings.build).sectionBlocks
+}
+
+/** A job with its section boxes worked out (a migrated job has none until it runs), for showing only. */
+function withPlan (agent: Agent, job: BuildJob): BuildJob {
+  if (job.plan) return job
+  try {
+    const bp = resolveDesign(agent, job.generator ?? job.name, job.designs?.[0] ?? {})
+    if (!bp) return job
+    const plan = bigBuildPlan(bp, job.origin, job.facing as Facing, maxBlocksOf(agent, job)).sections
+    return plan.length === job.sections || !job.sections ? { ...job, plan } : job
+  } catch { return job }
+}
+
+/** One line for the chat status while a job is active. */
+export function buildHeadline (agent: Pick<Agent, 'storage'>): string | null {
+  const j = loadJobs(agent).active
+  return j ? jobHeadline(j, Date.now()) : null
+}
+
+/** The active job is paused (castle jobs and other behaviours must not restart it then). */
+export function buildJobPaused (agent: Pick<Agent, 'storage'>): boolean {
+  return loadJobs(agent).active?.status === 'paused'
+}
+
+/** The state of the newest job of a blueprint: its status and when it was stopped, or null. */
+export function buildJobState (agent: Pick<Agent, 'storage'>, name: string): Pick<BuildJob, 'id' | 'status' | 'stoppedAt' | 'pausedAt' | 'finishedAt'> | null {
+  const reg = loadJobs(agent)
+  const j = reg.active?.name === name ? reg.active : [...reg.history].reverse().find(x => x.name === name)
+  return j ? { id: j.id, status: j.status, ...(j.stoppedAt ? { stoppedAt: j.stoppedAt } : {}), ...(j.pausedAt ? { pausedAt: j.pausedAt } : {}), ...(j.finishedAt ? { finishedAt: j.finishedAt } : {}) } : null
+}
+
+function cancelRunning (agent: Agent, job: BuildJob): number {
+  return agent.cancelActions(i => RUNNING.has(i.name) || (job.kind === 'library' && i.name === 'build'), `build job ${job.status}`)
+}
+
+/** Starts a job's runner in the background (resume, change). */
+function startRunner (ctx: Ctx, job: BuildJob): string {
+  if (!jobRunner(job.kind)) return ` (nothing here knows how to run a ${job.kind} job: build it again to go on)`
+  void ctx.agent.act('build_job_run', { id: job.id }, { caller: ctx.caller, ...(ctx.player ? { player: ctx.player } : {}) }).catch(() => {})
+  return ''
+}
+
+// ------------------------------------------------------------------ actions
+
+const buildStatus = defineAction({
+  name: 'build_status',
+  description: 'Progress of a big build job (the ice palace, a big blueprint): phase, sections done/total, blocks placed/total and %, blocks missing so far, the current section, the rate (blocks per minute over recent sections) and an ETA; also upkeep results and player-made cells it leaves alone. Without job: the active one, else the last.',
+  params: z.object({ job: z.string().optional().describe('job id, blueprint name, "last", or a history number (1 = newest); default the active job') }),
+  exclusive: false,
+  run ({ agent }, p) {
+    const reg = loadJobs(agent)
+    const job = findJob(reg, p.job)
+    if (!job) return ok(p.job ? `no build job "${p.job}"` : 'no build jobs yet')
+    const j = withPlan(agent, job)
+    const others = reg.history.length + (reg.active ? 1 : 0) - 1
+    return ok(`${fmtJobStatus(j, Date.now())}${others > 0 && !p.job ? ` (${others} other job${others === 1 ? '' : 's'}: build_status <name>)` : ''}`, { job: { ...j, playerMade: j.playerMade?.length ?? 0 } })
+  }
+})
+
+const OPS = ['pause', 'resume', 'stop', 'skip', 'redo', 'sections', 'swap', 'change'] as const
+
+const buildJob = defineAction({
+  name: 'build_job',
+  description: 'Controls the big build job (owners): pause (a real pause that lasts across restarts), resume, stop (keeps what is built), skip <section>, redo <section>, sections (the list with what is done), swap <old_block> <new_block> (in the sections not built yet), change <knob=value ...> (re-makes a generated design such as the ice palace with new knobs, e.g. scale=0.8, for the sections not built yet; what is built stays). args holds the section number, the two blocks or the knobs; add job=<id or name> for another job than the active one.',
+  params: z.object({
+    op: z.enum(OPS),
+    args: z.string().optional().describe('skip/redo: section number; swap: "<old> <new>"; change: "scale=0.8 useIce=false"; job=<id> picks another job')
+  }),
+  exclusive: false,
+  async run (ctx, p) {
+    const { agent } = ctx
+    let args = p.args ?? ''
+    const jm = /\bjob=(\S+)/.exec(args)
+    if (jm) args = args.replace(jm[0], '').trim()
+    const reg = loadJobs(agent)
+    const job = findJob(reg, jm?.[1] ?? (p.op === 'redo' || p.op === 'resume' ? undefined : 'active'))
+    if (!job) return fail(jm ? `no build job "${jm[1]}"` : 'no build job is active')
+    if (p.op === 'sections') return ok(`${job.name}: ${fmtSections(withPlan(agent, job))}`)
+    const no = ownerOnly(ctx, 'changes my build jobs')
+    if (no) return fail(no)
+    const now = Date.now()
+    if (p.op === 'change') return change(ctx, job, args)
+    let op: JobOp
+    if (p.op === 'skip' || p.op === 'redo') {
+      const n = Number(args.split(/\s+/)[0])
+      if (!Number.isInteger(n)) return fail(`${p.op} needs a section number (build_job sections lists them)`)
+      op = { op: p.op, section: n }
+    } else if (p.op === 'swap') {
+      const [from, to] = args.split(/[\s,>]+|->/).filter(Boolean)
+      if (!from || !to) return fail('swap needs two blocks: swap packed_ice blue_ice')
+      op = { op: 'swap', from, to }
+    } else op = { op: p.op }
+    const plan = op.op === 'skip' || op.op === 'redo' || op.op === 'swap' ? withPlan(agent, job) : job
+    const r = applyJobOp(plan, op, now)
+    if ('error' in r) return fail(r.error)
+    const saved = updateJob(agent, job.id, () => r.job)
+    if (!saved) return fail('the job is gone')
+    let note = ''
+    if (op.op === 'pause' || op.op === 'stop') {
+      const n = cancelRunning(agent, saved)
+      if (n) note = '; stopped building'
+    }
+    if (op.op === 'resume' || (op.op === 'redo' && job.status === 'done')) {
+      const cur = loadJobs(agent).active
+      if (cur?.id !== saved.id) return ok(`${r.message}, but ${cur?.name} is the active job: pause or stop it first`)
+      note = startRunner(ctx, saved)
+    }
+    agent.log.info('build job', { op: p.op, id: saved.id, status: saved.status, by: ctx.player })
+    return ok(r.message + note, { id: saved.id, status: saved.status })
+  }
+})
+
+/** build_job change: the generated design again with new knobs, applied to the sections not built yet. */
+async function change (ctx: Ctx, job: BuildJob, text: string): Promise<ActionResult> {
+  const { agent } = ctx
+  const gen = job.generator ?? job.name
+  const knobs = designKnobs(gen)
+  if (!knobs) return fail(`the ${job.name} is not a generated design: it has no knobs to change (swap changes blocks)`)
+  const { values, problems } = parseKnobText(text, knobs)
+  if (problems.length) return fail(problems.join('; '))
+  const full = withPlan(agent, job)
+  if (!full.plan) return fail(`can't work out the ${job.name}'s sections yet; let it build one section first`)
+  const g = generatedDesigns().find(x => x.name === gen)
+  const base = job.designs?.at(-1) ?? (g ? knobValues(g.info, agent) : Object.fromEntries(Object.entries(knobs).map(([k, v]) => [k, v.default])))
+  const merged = { ...base, ...values }
+  const bp = resolveDesign(agent, gen, merged)
+  if (!bp) return fail(`the ${gen} design made nothing with ${text}`)
+  const turned = rotate(bp, job.facing as Facing)
+  const cells = placeCells(turned, job.origin)
+  const designs = [...(job.designs?.length ? job.designs : [base]), merged]
+  const re = replanRemaining(full, cells, designs.length - 1, { maxBlocks: maxBlocksOf(agent, job) })
+  const wasRunning = cancelRunning(agent, job) > 0
+  const remap = (rec: Record<string, unknown> | undefined) => rec ? Object.fromEntries(Object.entries(rec).flatMap(([k, v]) => { const n = re.renumber.get(Number(k)); return n === undefined ? [] : [[String(n), v]] })) : undefined
+  const oldBox = job.meta?.box as Box | undefined
+  const nb = bounds(turned, job.origin)
+  const box = oldBox ? { min: { x: Math.min(oldBox.min.x, nb.min.x), y: Math.min(oldBox.min.y, nb.min.y), z: Math.min(oldBox.min.z, nb.min.z) }, max: { x: Math.max(oldBox.max.x, nb.max.x), y: Math.max(oldBox.max.y, nb.max.y), z: Math.max(oldBox.max.z, nb.max.z) } } : nb
+  const todo = re.plan.length - re.done.length
+  const saved = updateJob(agent, job.id, j => ({
+    ...j,
+    plan: re.plan,
+    sections: re.plan.length,
+    done: re.done,
+    skipped: [],
+    swaps: [],
+    current: undefined,
+    designs,
+    generator: gen,
+    timings: remap(j.timings) as BuildJob['timings'],
+    missing: remap(j.missing) as BuildJob['missing'],
+    meta: { ...j.meta, box },
+    ...(j.status === 'done' && todo > 0 ? { status: 'running' as const, finishedAt: undefined } : {})
+  }))
+  if (!saved) return fail('the job is gone')
+  const kept = re.done.length
+  const blocks = re.plan.slice(kept).reduce((n, s) => n + s.blocks, 0)
+  const restart = wasRunning && saved.status === 'running' ? startRunner(ctx, saved) : ''
+  agent.log.info('build job: design changed', { id: job.id, knobs: merged, kept, todo })
+  return ok(`changed the ${job.name} (${Object.entries(values).map(([k, v]) => `${k}=${v}`).join(' ')}): ${kept} built sections stay, ${todo} sections (${blocks} blocks) to build with the new design${wasRunning ? (restart || ', building on') : saved.status === 'running' ? '; resume or build it again to go on' : ''}`, { kept, todo, blocks })
+}
+
+const buildJobRun = defineAction({
+  name: 'build_job_run',
+  description: 'Runs (resumes) a build job by id. Used by build_job resume and change.',
+  params: z.object({ id: z.string() }),
+  internal: true,
+  longRunning: true,
+  async run (ctx, p) {
+    const job = jobById(ctx.agent, p.id)
+    if (!job) return fail('no such build job')
+    if (job.status !== 'running') return fail(`the ${job.name} is ${job.status}`)
+    const run = jobRunner(job.kind)
+    if (!run) return fail(`no runner for ${job.kind} jobs`)
+    return run(ctx, job)
+  }
+})
+
+const buildUpkeep = defineAction({
+  name: 'build_upkeep',
+  description: 'Checks the last finished big build against its blueprint now and repairs missing or wrong blocks (creative only), never removing blocks players put there; reports the counts. Runs by itself every build.upkeepMinutes when build.upkeep is on.',
+  params: z.object({ job: z.string().optional().describe('job id or name; default the last finished one') }),
+  async run (ctx, p) {
+    const { agent } = ctx
+    const reg = loadJobs(agent)
+    const job = p.job ? findJob(reg, p.job) : upkeepJob(reg)
+    if (!job) return fail('no finished build job to look after')
+    if (job.status !== 'done') return fail(`the ${job.name} is ${job.status}, not finished`)
+    const bp = resolveDesign(agent, job.generator ?? job.name, job.designs?.[0] ?? {})
+    if (!bp) return fail(`can't find the ${job.name} blueprint any more`)
+    const r = await buildBig(ctx, bp, job.origin, job.facing as Facing, { kind: job.kind, mode: 'upkeep', jobId: job.id, maxBlocks: maxBlocksOf(agent, job), keep: /_(sword|pickaxe|axe|shovel)$|^(bread|cooked_)/ })
+    return r
+  }
+})
+
+// ------------------------------------------------------------------ build -> job
+
+setBigBuildRoute(async (ctx, p) => {
+  const { bot, agent } = ctx
+  if (!isCreative(bot) || p.material || p.theme || p.replace || p.only) return null
+  const s = buildJobSettings(agent.settings.build)
+  const bp = p.blueprint ?? blueprintNamed(agent, p.template)
+  if (!bp || solidCells(bp.cells).length < s.jobMinBlocks) return null
+  const site = buildSite(ctx, p)
+  if (typeof site === 'string') return null
+  const g = generatedDesigns().find(x => x.name === bp.name)
+  const knobs = g?.info.knobs && Object.keys(g.info.knobs).length ? knobValues(g.info, agent) : undefined
+  return buildBig(ctx, bp, site.origin, site.facing, { kind: 'library', maxBlocks: s.sectionBlocks, ...(g ? { generator: bp.name } : {}), ...(knobs ? { knobs } : {}) })
+})
+
+registerJobRunner('library', async (ctx, job) => {
+  const bp = resolveDesign(ctx.agent, job.generator ?? job.name, job.designs?.[0] ?? {})
+  if (!bp) return fail(`can't find the ${job.name} blueprint any more`)
+  return buildBig(ctx, bp, job.origin, job.facing as Facing, { kind: 'library', maxBlocks: maxBlocksOf(ctx.agent, job) })
+})
+
+// ------------------------------------------------------------------ watching and upkeep
+
+interface Watched { id: string, box: Box, rev: string, wants?: Map<string, (n: string) => boolean> }
+interface Pending { ch: BlockChange, facts: Omit<ChangeFacts, 'own' | 'planned'>, jobId: string }
+
+/** What the plan wants per cell of a job (solid cells), to tell the bot's planned blocks from others. */
+function plannedCells (agent: Agent, job: BuildJob): Map<string, (n: string) => boolean> {
+  const out = new Map<string, (n: string) => boolean>()
+  const designs = job.designs?.length ? job.designs : [{}]
+  for (const knobs of (designs.length > 1 ? designs : [designs[0]!])) {
+    const bp = resolveDesign(agent, job.generator ?? job.name, knobs)
+    if (!bp) continue
+    const turned = rotate(bp, job.facing as Facing)
+    const roles = resolveRoles(turned, {})
+    for (const c of solidCells(placeCells(turned, job.origin))) {
+      const r = roles[c.role]
+      if (r) out.set(`${c.x},${c.y},${c.z}`, n => roleAccepts(r, n))
+    }
+  }
+  return out
+}
+
+function setupJobs (agent: Agent, bot: Bot, scope: Scope): void {
+  const swings = new Map<string, number>()
+  let watched: Watched[] = []
+  let pending: Pending[] = []
+  let upkeepBusy = false
+
+  const refresh = () => {
+    const s = buildJobSettings(agent.settings.build)
+    if (!s.watch) { watched = []; return }
+    const reg = loadJobs(agent)
+    const jobs = [reg.active, upkeepJob(reg)].filter((j): j is BuildJob => !!j && !!j.meta?.box && j.status !== 'stopped')
+    watched = jobs.map(j => {
+      const rev = `${j.id}|${j.designs?.length ?? 0}`
+      const old = watched.find(w => w.rev === rev)
+      return old ?? { id: j.id, box: j.meta!.box as Box, rev }
+    })
+  }
+  refresh()
+  scope.interval(refresh, 15_000)
+
+  scope.on(bot, 'entitySwingArm', (e: Entity) => {
+    if (e?.type === 'player' && e.username && e.username !== bot.username) swings.set(e.username, Date.now())
+  })
+
+  scope.on(bot, 'blockUpdate', (oldB: Block | null, newB: Block | null) => {
+    if (!watched.length || !newB) return
+    const from = oldB?.name ?? 'air'
+    const to = newB.name
+    if (from === to) return
+    const pos = { x: newB.position.x, y: newB.position.y, z: newB.position.z }
+    const w = watched.find(x => inBox(x.box, pos))
+    if (!w) return
+    const now = Date.now()
+    const me = bot.entity?.position
+    const d = (q: { x: number, y: number, z: number }) => Math.hypot(q.x - (pos.x + 0.5), q.y + 1.6 - (pos.y + 0.5), q.z - (pos.z + 0.5))
+    const players = Object.values(bot.players ?? {})
+      .filter(pl => pl.username !== bot.username && pl.entity)
+      .map(pl => { const at = swings.get(pl.username); return { name: pl.username, dist: d(pl.entity!.position), ...(at !== undefined ? { swungAgoMs: now - at } : {}) } })
+      .filter(pl => pl.dist <= 12)
+    pending.push({ ch: { pos, from, to, at: now }, facts: { botDist: me ? d(me) : Infinity, players }, jobId: w.id })
+    if (pending.length > 2000) pending = pending.slice(-2000)
+  })
+
+  // a second later: the bot's own placement is in its memory by then
+  scope.interval(() => {
+    if (!pending.length) return
+    const now = Date.now()
+    const ready = pending.filter(p => now - p.ch.at >= 1200)
+    if (!ready.length) return
+    pending = pending.filter(p => now - p.ch.at < 1200)
+    const own = ownBlocks(agent)
+    const byJob = new Map<string, Pending[]>()
+    for (const p of ready) { const l = byJob.get(p.jobId) ?? []; l.push(p); byJob.set(p.jobId, l) }
+    for (const [id, list] of byJob) {
+      const w = watched.find(x => x.id === id)
+      const job = jobById(agent, id)
+      if (!w || !job) continue
+      if (!w.wants) { try { w.wants = plannedCells(agent, job) } catch { w.wants = new Map() } }
+      let marks = job.playerMade ?? []
+      let changed = false
+      let players = 0
+      for (const p of list) {
+        const k = `${p.ch.pos.x},${p.ch.pos.y},${p.ch.pos.z}`
+        const who = attributeChange(p.ch, { ...p.facts, own: own.has(p.ch.pos) || placedRecently(agent, p.ch.pos), planned: !!w.wants.get(k)?.(p.ch.to) })
+        const r = updateMarks(marks, p.ch, who)
+        if (r.changed) { marks = r.marks; changed = true; if (who === 'player') players++ }
+      }
+      if (changed) {
+        updateJob(agent, id, j => ({ ...j, playerMade: marks }))
+        if (players) agent.log.info('build job: player-made blocks noted', { id, added: players, total: marks.length })
+      }
+    }
+  }, 1000)
+
+  // upkeep: the last finished job, every build.upkeepMinutes, when idle, near and in creative
+  scope.interval(() => {
+    const s = buildJobSettings(agent.settings.build)
+    if (!s.upkeep || upkeepBusy || agent.currentAction || !agent.inSession) return
+    const reg = loadJobs(agent)
+    if (reg.active?.status === 'running') return
+    const job = upkeepJob(reg)
+    if (!job || !upkeepDue(job, Date.now(), { enabled: true, everyMin: s.upkeepMinutes })) return
+    const box = job.meta?.box as Box | undefined
+    const me = bot.entity?.position
+    if (!box || !me || !isCreative(bot)) return
+    const cx = (box.min.x + box.max.x) / 2
+    const cz = (box.min.z + box.max.z) / 2
+    if (Math.hypot(me.x - cx, me.z - cz) > UPKEEP_RANGE) return
+    upkeepBusy = true
+    void agent.act('build_upkeep', { job: job.id }, { caller: { kind: 'brain', name: 'build-upkeep' }, priority: PRIORITY.idle })
+      .then(r => {
+        agent.log.info('build upkeep', { ok: r.ok, result: r.message.slice(0, 200) })
+        const d = r.data as { repaired?: number, left?: number } | undefined
+        if (r.ok && ((d?.repaired ?? 0) > 0 || (d?.left ?? 0) > 0)) {
+          const online = agent.adapter.players?.() ?? []
+          const owner = online.find(p => agent.isOwner(p) && p !== agent.username)
+          if (owner) agent.whisper(owner, r.message.slice(0, 200))
+        }
+        if (!r.ok) updateJob(agent, job.id, j => ({ ...j, upkeep: { ...(j.upkeep ?? { checked: 0, missing: 0, repaired: 0, left: 0, kept: j.playerMade?.length ?? 0 }), at: Date.now() } }))
+      })
+      .catch(() => {})
+      .finally(() => { upkeepBusy = false })
+  }, 60_000)
+}
+
+export const buildJobs = () => defineSkill({
+  name: 'build_jobs',
+  capabilities: ['move', 'place'],
+  description: 'Status and control of big build jobs (any big build: the ice palace, big blueprints), upkeep of finished ones and remembering blocks players add.',
+  actions: [buildStatus, buildJob, buildJobRun, buildUpkeep],
+  setup (agent, bot, scope) { setupJobs(agent, bot as Bot, scope) },
+  headline: agent => buildHeadline(agent),
+  observe (agent) {
+    const j = loadJobs(agent).active
+    return j ? { buildJob: { name: j.name, status: j.status, sections: `${j.done.length}/${j.plan?.length ?? j.sections}`, ...(j.current !== undefined ? { current: j.current + 1 } : {}) } } : {}
+  },
+  status (agent) {
+    const line = buildHeadline(agent)
+    return line ? [line] : []
+  }
+})
+

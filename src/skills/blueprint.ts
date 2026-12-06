@@ -549,13 +549,15 @@ export type CellState = 'done' | 'place' | 'dig' | 'blocked' | 'clear'
  * What a cell needs, given the block there now: already right (any block the role accepts, so
  * mixed materials count), place into empty space, dig a natural block or one this bot placed
  * itself (`own`) first (only if digging is allowed), or blocked by something player-made.
+ * `foreign`: a player was seen putting this block there (build jobs watch their area), so it is
+ * never dug, even when it looks natural (dirt, snow, ice).
  */
-export function cellState (cell: { role: string, passive?: boolean }, current: string | undefined, roles: Record<string, ResolvedRole>, canDig: boolean, own = false): CellState {
+export function cellState (cell: { role: string, passive?: boolean }, current: string | undefined, roles: Record<string, ResolvedRole>, canDig: boolean, own = false, foreign = false): CellState {
   const name = current ?? 'air'
   if (cell.passive) {
     // the other half of a bed or door: right when it's there, otherwise it only has to be clear
     if (roles[cell.role] && roleAccepts(roles[cell.role]!, name)) return 'done'
-    return cellState({ role: 'air' }, current, roles, canDig, own)
+    return cellState({ role: 'air' }, current, roles, canDig, own, foreign)
   }
   if (cell.role === 'air') {
     if (isReplaceableName(name)) return 'done'
@@ -563,22 +565,22 @@ export function cellState (cell: { role: string, passive?: boolean }, current: s
     // air; when the blueprint itself has that door/bed, it's ours, not a player's block.
     if (/_door$|_bed$/.test(name) && Object.values(roles).some(r => roleAccepts(r, name))) return 'done'
     // natural clutter, or a block this bot placed itself (a misplaced one): it may go
-    if (isNaturalBlock(name) || own) return canDig ? 'clear' : 'blocked'
+    if (!foreign && (isNaturalBlock(name) || own)) return canDig ? 'clear' : 'blocked'
     return 'blocked'
   }
   const r = roles[cell.role]!
   if (roleAccepts(r, name)) return 'done'
   if (isReplaceableName(name)) return 'place'
-  if (isNaturalBlock(name) || own) return canDig ? 'dig' : 'blocked'
+  if (!foreign && (isNaturalBlock(name) || own)) return canDig ? 'dig' : 'blocked'
   return 'blocked'
 }
 
 export interface BuildDiff<T> { done: T[], place: T[], dig: T[], clear: T[], blocked: T[] }
 
 /** Sorts cells by what they need. Used for resume (skip what's done) and to refuse player builds. */
-export function diffCells<T extends { x: number, y: number, z: number, role: string, passive?: boolean }> (cells: T[], blockAt: (p: Pos) => string | undefined, roles: Record<string, ResolvedRole>, canDig: boolean, own?: (p: Pos) => boolean): BuildDiff<T> {
+export function diffCells<T extends { x: number, y: number, z: number, role: string, passive?: boolean }> (cells: T[], blockAt: (p: Pos) => string | undefined, roles: Record<string, ResolvedRole>, canDig: boolean, own?: (p: Pos) => boolean, foreign?: (p: Pos) => boolean): BuildDiff<T> {
   const out: BuildDiff<T> = { done: [], place: [], dig: [], clear: [], blocked: [] }
-  for (const c of cells) out[cellState(c, blockAt(c), roles, canDig, !!own?.(c))].push(c)
+  for (const c of cells) out[cellState(c, blockAt(c), roles, canDig, !!own?.(c), !!foreign?.(c))].push(c)
   return out
 }
 

@@ -47,8 +47,11 @@ export { recovery, lastOwnDeath } from './recover.ts'
 export { recoverDecision, tripCheck, recoveryReport } from './recoverPlan.ts'
 export { baseProjects, planBase, surveyBase, findBase } from './projects.ts'
 export { startOver } from './startOver.ts'
-export { icePalace, palaceState, palaceDesign } from './palace.ts'
-export { buildBig, bigBuildState } from './bigBuild.ts'
+export { icePalace, palaceState, palaceDesign, palaceJob } from './palace.ts'
+export { buildBig } from './bigBuild.ts'
+export { buildJobs, buildJobPaused, buildJobState, buildHeadline } from './buildJob.ts'
+export { loadJobs, activeJob, updateJob } from './buildJobStore.ts'
+export type { BuildJob, JobRegistry } from './buildJobPlan.ts'
 
 import { crafting } from './crafting.ts'
 import { containers } from './containers.ts'
@@ -69,8 +72,9 @@ import { lighting } from './lighting.ts'
 import { recovery } from './recover.ts'
 import { baseProjects } from './projects.ts'
 import { startOver } from './startOver.ts'
+import { buildJobs } from './buildJob.ts'
 
-/** Extra skills on top of standardSkills(): crafting, containers, farming, food, search, woodcutting, building, construction, roads, blueprint library, materials, progression, pickup, WorldEdit, spawn bed, lighting, recovering own drops, base projects, starting over. */
-export const extendedSkills = () => [crafting(), containers(), farming(), food(), search(), woodcutting(), building(), construction(), roads(), blueprintLibrary(), materialsSkill(), progressionSkill(), pickup(), worldedit(), spawnBed(), lighting(), recovery(), baseProjects(), startOver()]
+/** Extra skills on top of standardSkills(): crafting, containers, farming, food, search, woodcutting, building, construction, build jobs, roads, blueprint library, materials, progression, pickup, WorldEdit, spawn bed, lighting, recovering own drops, base projects, starting over. */
+export const extendedSkills = () => [crafting(), containers(), farming(), food(), search(), woodcutting(), building(), construction(), buildJobs(), roads(), blueprintLibrary(), materialsSkill(), progressionSkill(), pickup(), worldedit(), spawnBed(), lighting(), recovery(), baseProjects(), startOver()]
 export { modsSkill, installedMods } from './mods.ts'
 export { config } from './config.ts'
