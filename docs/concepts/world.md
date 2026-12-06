@@ -43,8 +43,13 @@ flowchart TD
 - It only reports arrival when the bot actually stands at the target.
 - It watches the bot's air: the pathfinder walks along lake beds and a sinking bot drowns, so
   below 12 of 20 air the walk stops, the bot gets air the way the [air reflex](#air) does (up,
-  through ice or a roof, or to the nearest opening), and the trip carries on (after the third
-  time it gives up with "kept running out of air under water").
+  through ice or a roof, or to the nearest opening), and the trip carries on with water dearer
+  (times `travel.waterCostFactor` per air break, at most `travel.maxWaterCost`), so the next legs
+  go round the lake where there is a way round. Air breaks are remembered by place for
+  `travel.rememberMinutes`: a trip starting within `travel.rememberRadius` of recent ones starts
+  with water that dear already (a retry from the same shore doesn't take the same dive). After
+  `travel.maxAirBreaks` on one trip it gives up with "kept running out of air under water" and
+  `goto` swims to dry land nearby (`src/skills/travelWaterPlan.ts`).
 - The pathfinder prefers dry ground: water costs 3 per block instead of 1, a block of water with
   water above it 2 more, one under a roof within 4 blocks 10 more, and one under ice 30 more
   (`waterStepCost` in `src/skills/airPlan.ts`, set up in the adapter for every movement:

@@ -6,6 +6,7 @@ import { ActionAbortedError, checkAborted } from '../../core/action.ts'
 import { fmtPos } from '../../core/format.ts'
 import { activeTrip, TripTurnBackError } from '../../core/trip.ts'
 import { getAir, type AirResult } from './air.ts'
+import { afterAirBreak, newTravelWaterMemory, recentAirBreaksNear, recordTravelAirBreak, waterCostAfter, TRAVEL_WATER_DEFAULTS, type TravelWaterMemory, type TravelWaterSettings } from '../../skills/travelWaterPlan.ts'
 
 export const { goals, Movements } = pf
 export type Goal = InstanceType<typeof pf.goals.GoalBlock> | any
@@ -229,8 +230,23 @@ async function surfaceLeg (bot: Bot, x: number, z: number, range: number, signal
 /** A travel leg went deep underground (caves, ravines): the caller should climb out or give up. */
 export class TravelUndergroundError extends Error {}
 
-/** travel kept sinking (lake beds) and had to surface three times: the caller should get to dry land, not try again from here. */
+/** travel kept sinking (lake beds) and had to surface travel.maxAirBreaks times: the caller should get to dry land, not try again from here. */
 export class TravelUnderwaterError extends Error {}
+
+/** settings.travel per bot (bound by the adapter) and where its trips recently ran out of air (skills/travelWaterPlan.ts). */
+const travelBindings = new WeakMap<Bot, () => TravelWaterSettings>()
+const travelMemory = new WeakMap<Bot, TravelWaterMemory>()
+
+/** Where travel reads settings.travel from (the adapter binds it at connect). */
+export function bindTravelSettings (bot: Bot, settings: () => TravelWaterSettings): void {
+  travelBindings.set(bot, settings)
+}
+
+function travelWaterOf (bot: Bot): { s: TravelWaterSettings, mem: TravelWaterMemory } {
+  let mem = travelMemory.get(bot)
+  if (!mem) { mem = newTravelWaterMemory(); travelMemory.set(bot, mem) }
+  return { s: travelBindings.get(bot)?.() ?? TRAVEL_WATER_DEFAULTS, mem }
+}
 
 export interface TravelOptions {
   /** Length of each leg in blocks (the pathfinder only plans through loaded chunks). Default 64. */
@@ -257,7 +273,8 @@ const AVOID_WATER_COST = 12
  */
 export async function travel (bot: Bot, target: { x: number, y?: number, z: number }, signal: AbortSignal, opts: TravelOptions = {}): Promise<void> {
   // The pathfinder walks along lake beds and the bot sinks; bots drowned mid-trip on mc02. When
-  // the air runs low the walk stops, the bot swims up, then carries on (three times at most).
+  // the air runs low the walk stops, the bot swims up, then carries on with water dearer
+  // (travelSurfacing, settings.travel).
   const mv = (bot.pathfinder as unknown as { movements?: { allowSprinting: boolean, liquidCost: number } } | undefined)?.movements
   const saved = mv ? { sprint: mv.allowSprinting, liquid: mv.liquidCost } : null
   if (mv && opts.walk) mv.allowSprinting = false
@@ -268,7 +285,7 @@ export async function travel (bot: Bot, target: { x: number, y?: number, z: numb
   const budgeted = trip && !trip.returning ? trip : null
   if (budgeted?.turnBack) throw new TripTurnBackError(budgeted.turnBack)
   try {
-    return await travelSurfacing(bot, target, budgeted ? AbortSignal.any([signal, budgeted.signal]) : signal, opts)
+    return await travelSurfacing(bot, target, budgeted ? AbortSignal.any([signal, budgeted.signal]) : signal, opts, mv)
   } catch (e) {
     if (!signal.aborted && budgeted?.turnBack && !budgeted.returning) throw new TripTurnBackError(budgeted.turnBack)
     throw e
@@ -277,8 +294,18 @@ export async function travel (bot: Bot, target: { x: number, y?: number, z: numb
   }
 }
 
-async function travelSurfacing (bot: Bot, target: { x: number, y?: number, z: number }, signal: AbortSignal, opts: TravelOptions): Promise<void> {
-  for (let surfaced = 0; ; surfaced++) {
+/**
+ * travelLegs with an eye on the air. Every air break makes water dearer for the rest of the trip
+ * (the next legs go round the lake where they can), is remembered by place (a trip starting near
+ * recent ones starts with water that dear), and after travel.maxAirBreaks it gives up
+ * (skills/travelWaterPlan.ts).
+ */
+async function travelSurfacing (bot: Bot, target: { x: number, y?: number, z: number }, signal: AbortSignal, opts: TravelOptions, mv: { liquidCost: number } | undefined): Promise<void> {
+  const { s, mem } = travelWaterOf(bot)
+  const base = mv?.liquidCost ?? 1
+  const recent = recentAirBreaksNear(mem, bot.entity.position, Date.now(), s)
+  if (mv && recent > 0) mv.liquidCost = waterCostAfter(base, recent, s)
+  for (let breaks = 1; ; breaks++) {
     const air = new AbortController()
     let low = false
     const watch = setInterval(() => {
@@ -291,8 +318,11 @@ async function travelSurfacing (bot: Bot, target: { x: number, y?: number, z: nu
     } finally {
       clearInterval(watch)
     }
+    recordTravelAirBreak(mem, bot.entity.position, Date.now(), s)
     await swimUp(bot, signal)
-    if (surfaced >= 2) throw new TravelUnderwaterError(`kept running out of air under water near ${fmtPos(bot.entity.position)}`)
+    const next = afterAirBreak({ tripBreaks: breaks, recentBreaks: recent, base }, s)
+    if (next.giveUp) throw new TravelUnderwaterError(`kept running out of air under water near ${fmtPos(bot.entity.position)}`)
+    if (mv) mv.liquidCost = next.liquidCost
   }
 }
 

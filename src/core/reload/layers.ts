@@ -37,7 +37,9 @@ export const STABLE_PATHS: readonly string[] = [
   'src/skills/sprintPlan.ts',
   // the guarded movement keys (own air steers through them) and the step guard
   'src/skills/steer.ts',
-  'src/skills/stepGuard.ts'
+  'src/skills/stepGuard.ts',
+  // travel's air breaks (helpers.ts) and the adapter binding settings.travel
+  'src/skills/travelWaterPlan.ts'
 ]
 
 /** Directories (relative, trailing '/') whose files hot reload can replace, minus the stable paths. */

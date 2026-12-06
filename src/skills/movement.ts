@@ -1,6 +1,7 @@
-import { defineSkill, defineAction, z, noParams, ok, fail, goals, goto, travel, surfaceY, roofed, TravelUndergroundError, holdGoal, playerEntity, fmtPos, checkAborted } from '../core/index.ts'
+import { defineSkill, defineAction, z, noParams, ok, fail, goals, goto, travel, surfaceY, roofed, TravelUndergroundError, TravelUnderwaterError, holdGoal, playerEntity, fmtPos, checkAborted } from '../core/index.ts'
 import { climbOut, assertNotSheltered, ShelteredError } from './survival.ts'
 import { drive } from './steer.ts'
+import { reachDryLand } from './navigation.ts'
 
 const come = defineAction({
   name: 'come',
@@ -85,6 +86,11 @@ const gotoAction = defineAction({
       }
     } catch (e) {
       if (signal.aborted) throw e
+      // gave up under water: don't end afloat (an idle bot sinks), and a retry starts from the shore
+      if (e instanceof TravelUnderwaterError) {
+        const dry = await reachDryLand(bot, signal)
+        return fail(`${(e as Error).message}${dry ? `, back on land at ${fmtPos(bot.entity.position)}` : ' (and found no dry land close by)'} (target ${p.x} ${p.y ?? '~'} ${p.z})`)
+      }
       return fail(`${(e as Error).message} (target ${p.x} ${p.y ?? '~'} ${p.z})`)
     }
     return ok(`arrived at ${fmtPos(bot.entity.position)} (${total} blocks)`)
