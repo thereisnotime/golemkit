@@ -575,6 +575,8 @@ export const rangedDefense = defineAction({
           }
         }
         rememberShooters(agent, s)
+        // arrows still coming but no shooter in view (they walked out of sight): wait a moment, don't decide on nobody
+        if (!s.active.length) { await sleep(500, signal); continue }
         // a melee mob in our face goes first (a vindicator with the patrol, a zombie)
         const face = bot.nearestEntity(e => isHostile(e) && !isShooter(e.name, (e as any).heldItem?.name) && e.position.distanceTo(bot.entity.position) <= 3 && !combatRefusal(bot, e))
         if (face) { await fightTarget(bot, face, signal, { maxMs: 6000, flags: { ...flags, maxChase: 4 } }); continue }
