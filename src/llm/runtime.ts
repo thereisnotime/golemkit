@@ -99,6 +99,8 @@ export interface RuntimeOptions {
   mcp?: { port?: number, expose?: boolean, token?: string }
   /** If the model didn't chat but returned text, reply with it on chat triggers. Default true. */
   replyWithFinalText?: boolean
+  /** Longest final-text chat reply in characters (default REPLY_MAX_CHARS, 1200); longer ones are cut at a sentence end. */
+  replyMaxChars?: number
   /** Price overrides, USD per million tokens: { model: [input, output, cacheRead?, cacheWrite?] }. */
   prices?: Record<string, Price>
   /** Called after every turn with the turn's usage and the bot's totals (the brain emits `llmUsage` on the agent). */
@@ -802,7 +804,7 @@ export class LlmRuntime {
     const proxy = this.opts.proxyMetrics ? await this.opts.proxyMetrics.delta().catch(() => undefined) : undefined
     const usage = this.account({ result, ok: !error, calls, system, userMessage, durationMs: Date.now() - started, trigger: describe(trigger), proxy })
     if (result && chat && chat.addressed !== false && (this.opts.replyWithFinalText ?? true) && scope && scope.chatCount === 0 && result.text) {
-      const text = result.text.replace(/\s+/g, ' ').trim().slice(0, 400)
+      const text = chatReply(result.text, this.opts.replyMaxChars ?? REPLY_MAX_CHARS)
       if (chat.whisper) this.agent.whisper(chat.from, text)
       else this.agent.say(text)
       this.memory.push({ kind: 'self', text })
@@ -810,7 +812,7 @@ export class LlmRuntime {
     // A goal finished in a turn where the model didn't chat: the owner still hears the result.
     if (result && goalNow && !this.goals.active && scope && scope.chatCount === 0 && replyTo) {
       const last = this.goals.history().at(-1)
-      const text = (result.text.trim() || (last ? `${last.status === 'done' ? 'done' : 'stopped'}: ${last.result}` : '')).replace(/\s+/g, ' ').slice(0, 400)
+      const text = chatReply(result.text.trim() || (last ? `${last.status === 'done' ? 'done' : 'stopped'}: ${last.result}` : ''), this.opts.replyMaxChars ?? REPLY_MAX_CHARS)
       if (text) {
         if (replyTo.whisper) this.agent.whisper(replyTo.from, text)
         else this.agent.say(text)
@@ -924,4 +926,20 @@ export function quotaUntil (error: string, now = Date.now()): number | null {
     return d.getTime()
   }
   return now + 3_600_000
+}
+
+/** Longest reply the brain sends as chat from its final text (chat splits it into 240-char lines). */
+export const REPLY_MAX_CHARS = 1200
+
+/**
+ * The model's final text as a chat reply: whitespace folded, and when it is longer than `max`, cut
+ * at the last sentence end (else the last space) with an ellipsis, never mid-word. Pure.
+ */
+export function chatReply (text: string, max = REPLY_MAX_CHARS): string {
+  const t = text.replace(/\s+/g, ' ').trim()
+  if (t.length <= max) return t
+  const head = t.slice(0, max - 1)
+  const sentence = Math.max(head.lastIndexOf('. '), head.lastIndexOf('! '), head.lastIndexOf('? '))
+  const cut = sentence > max * 0.5 ? sentence + 1 : (head.lastIndexOf(' ') > max * 0.5 ? head.lastIndexOf(' ') : head.length)
+  return head.slice(0, cut).trimEnd() + ' …'
 }
