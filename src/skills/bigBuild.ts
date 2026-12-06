@@ -225,9 +225,16 @@ export async function buildBig (ctx: Ctx, bp: Blueprint, origin: Pos, facing: Fa
       updateJob(agent, id, j => ({ ...j, current: i }))
       const t0 = Date.now()
       const before = todoCount(remaining(job, s))
-      const err = await runSection(job, s)
+      let err = await runSection(job, s)
       const after = fresh() ?? job
       const left = todoCount(remaining(after, s))
+      // a few blocks the server won't take (an entity in the cell, a refused spot) don't hold the
+      // whole build: the section counts as done with those left as missing, and the final recheck
+      // and upkeep try them again (Gex looped on section 6 for 4 refused snow blocks)
+      if (err && !/protected area|too close to spawn|won't build|may not dig|creative inventory/.test(err) && left <= Math.max(16, Math.ceil(before * 0.02))) {
+        log.info('big build: section left with a few blocks missing, moving on', { section: i, left, why: err.slice(0, 160) })
+        err = null
+      }
       const timing = { ms: Date.now() - t0, blocks: Math.max(0, before - left), at: Date.now() }
       const saved = updateJob(agent, id, j => ({
         ...j,
