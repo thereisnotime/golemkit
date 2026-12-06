@@ -191,7 +191,8 @@ export async function buildBig (ctx: Ctx, bp: Blueprint, origin: Pos, facing: Fa
     const owns = jobOwns(job, s)
     return diffCells(cells, p => blockAt(ctx, p), roles, agent.canDig, p => own.has(p) || owns(p), p => marks.has(key(p)))
   }
-  const todoCount = (d: ReturnType<typeof remaining>) => solidCells([...d.place, ...d.dig]).length
+  // blocks to place or dig, and cells to clear (a changed design wants air where the job built before)
+  const todoCount = (d: ReturnType<typeof remaining>) => solidCells([...d.place, ...d.dig]).length + d.clear.length
 
   // get there first (a flight; the pathfinder if that fails)
   const box = bounds(rotate(bp, facing), origin)
