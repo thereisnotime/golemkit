@@ -17,7 +17,7 @@ import { generatedDesigns, knobValues } from './blueprint-library.ts'
 import { isCreative } from './creative.ts'
 import { buildBig, bigBuildPlan } from './bigBuild.ts'
 import {
-  findJob, upkeepJob, upkeepDue, applyJobOp, fmtJobStatus, fmtSections, jobHeadline, replanRemaining, parseKnobText,
+  findJob, upkeepJob, upkeepDue, designPrint, applyJobOp, fmtJobStatus, fmtSections, jobHeadline, replanRemaining, parseKnobText,
   attributeChange, updateMarks, inBox, buildJobSettings, type BuildJob, type JobOp, type BlockChange, type ChangeFacts, type XYZ
 } from './buildJobPlan.ts'
 import { palaceSettings } from './palaceSitePlan.ts'
@@ -399,14 +399,23 @@ function setupJobs (agent: Agent, bot: Bot, scope: Scope): void {
       .catch(() => {})
   }
 
-  // upkeep: the last finished job, every build.upkeepMinutes, when idle, near and in creative
+  // upkeep: the last finished job, every build.upkeepMinutes (and at once after its design changed), when idle, near and in creative
+  const prints = new Map<string, string>()
   scope.interval(() => {
     const s = buildJobSettings(agent.settings.build)
     if (!s.upkeep || upkeepBusy || agent.currentAction || !agent.inSession) return
     const reg = loadJobs(agent)
     if (reg.active?.status === 'running') return
     const job = upkeepJob(reg)
-    if (!job || !upkeepDue(job, Date.now(), { enabled: true, everyMin: s.upkeepMinutes })) return
+    if (!job) return
+    // the design as this code makes it, worked out once per job and code load (a reload brings a new one)
+    let design = prints.get(job.id)
+    if (design === undefined) {
+      const bp = resolveDesign(agent, job.generator ?? job.name, job.designs?.[0] ?? {})
+      design = bp ? designPrint(bp) : ''
+      prints.set(job.id, design)
+    }
+    if (!upkeepDue(job, Date.now(), { enabled: true, everyMin: s.upkeepMinutes, design })) return
     const box = job.meta?.box as Box | undefined
     const me = bot.entity?.position
     if (!box || !me || !isCreative(bot)) return
@@ -424,7 +433,7 @@ function setupJobs (agent: Agent, bot: Bot, scope: Scope): void {
           if (owner) agent.whisper(owner, r.message.slice(0, 200))
         }
         // a failed upkeep waits for the next round; one cut short (a code reload, a preemption) goes again soon
-        if (!r.ok && !/reloading code|aborted|preempted|interrupted|replaced|cancel/i.test(r.message)) updateJob(agent, job.id, j => ({ ...j, upkeep: { ...(j.upkeep ?? { checked: 0, missing: 0, repaired: 0, left: 0, kept: j.playerMade?.length ?? 0 }), at: Date.now() } }))
+        if (!r.ok && !/reloading code|aborted|preempted|interrupted|replaced|cancel/i.test(r.message)) updateJob(agent, job.id, j => ({ ...j, upkeep: { ...(j.upkeep ?? { checked: 0, missing: 0, repaired: 0, left: 0, kept: j.playerMade?.length ?? 0 }), at: Date.now(), design: prints.get(job.id) } }))
       })
       .catch(() => {})
       .finally(() => { upkeepBusy = false })

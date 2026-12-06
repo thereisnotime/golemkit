@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
   migrateRegistry, normalizeRegistry, newJob, findJob, archive, nextJobSection, sectionOf, replanRemaining, jobProgress, fmtJobStatus,
-  jobHeadline, applyJobOp, swapsFor, swapBlueprint, parseKnobText, upkeepDue, upkeepJob, attributeChange, updateMarks, naturalChange,
+  jobHeadline, applyJobOp, swapsFor, swapBlueprint, parseKnobText, upkeepDue, designPrint, upkeepJob, attributeChange, updateMarks, naturalChange,
   buildJobSettings, blockName, type BuildJob, type JobSection, type ChangeFacts
 } from '../src/skills/buildJobPlan.ts'
 import { loadJobs, updateJob, JOBS_KEY } from '../src/skills/buildJobStore.ts'
@@ -240,4 +240,13 @@ test('store: a finished job moves to the history, a redone one comes back as act
   assert.equal(reg.active?.id, j.id)
   assert.equal(reg.history.length, 0)
   assert.equal(updateJob(agent as never, 'nope', x => x), undefined)
+})
+
+test('upkeep is due at once when the design changed since the last pass', () => {
+  const now = 10_000_000
+  const job = { status: 'done' as const, finishedAt: now - 60_000, upkeep: { at: now - 60_000, checked: 1, missing: 0, repaired: 0, left: 0, kept: 0, design: 'aaa' } }
+  assert.equal(upkeepDue(job, now, { enabled: true, everyMin: 30, design: 'aaa' }), false)
+  assert.equal(upkeepDue(job, now, { enabled: true, everyMin: 30, design: 'bbb' }), true)
+  assert.notEqual(designPrint({ width: 1, cells: [1] }), designPrint({ width: 1, cells: [2] }))
+  assert.equal(designPrint({ width: 1, cells: [1], description: 'x' }), designPrint({ width: 1, cells: [1], description: 'y' }))
 })

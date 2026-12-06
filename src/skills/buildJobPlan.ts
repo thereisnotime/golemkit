@@ -7,6 +7,7 @@
 // redo, swap, change), re-planning the unbuilt part of a changed design, and telling a player's
 // block change from the bot's own or the world's. No bot, no world. Runtime: buildJob.ts and
 // bigBuild.ts. Unit tests: test/build-job-plan.test.ts.
+import { createHash } from 'node:crypto'
 import { planSections, type PlanCell, type Section } from './bigBuildPlan.ts'
 import type { Blueprint } from './blueprint.ts'
 import { toggleSettings } from '../core/toggles.ts'
@@ -59,7 +60,7 @@ export interface BuildJob {
   missing?: Record<string, number>
   /** Cells ("x,y,z") a player was seen building: never removed. */
   playerMade?: string[]
-  upkeep?: { at: number, checked: number, missing: number, repaired: number, left: number, kept: number }
+  upkeep?: { at: number, checked: number, missing: number, repaired: number, left: number, kept: number, design?: string }
   /** The last section an upkeep in progress got through: one cut short (a reload, a stop) goes on after it. */
   upkeepCursor?: number
   /** Last progress whisper. */
@@ -418,9 +419,10 @@ export function parseKnobText (text: string, knobs: Record<string, { default: st
 // ------------------------------------------------------------------ upkeep
 
 /** Upkeep is due: on, the job finished, and the last check (or the finish) at least `everyMin` ago. Pure. */
-export function upkeepDue (job: Pick<BuildJob, 'status' | 'finishedAt' | 'upkeep' | 'upkeepCursor'> | undefined, now: number, o: { enabled: boolean, everyMin: number }): boolean {
+export function upkeepDue (job: Pick<BuildJob, 'status' | 'finishedAt' | 'upkeep' | 'upkeepCursor'> | undefined, now: number, o: { enabled: boolean, everyMin: number, design?: string }): boolean {
   if (!o.enabled || !job || job.status !== 'done') return false
   if (job.upkeepCursor !== undefined) return true // a pass cut short (reload, another action) goes on as soon as the bot is free
+  if (o.design && job.upkeep?.design !== o.design) return true // the design changed since the last pass: build the change now
   const last = job.upkeep?.at ?? job.finishedAt ?? 0
   return now - last >= Math.max(1, o.everyMin) * 60_000
 }
@@ -518,4 +520,10 @@ export const BUILD_JOB_SETTINGS: BuildJobSettings = { upkeep: false, upkeepMinut
 export function buildJobSettings (raw: unknown): BuildJobSettings {
   const s = toggleSettings('build', raw, BUILD_JOB_SETTINGS)
   return { upkeep: s.upkeep, upkeepMinutes: s.upkeepMinutes, watch: s.watch, jobMinBlocks: s.jobMinBlocks, sectionBlocks: s.sectionBlocks }
+}
+
+/** A short fingerprint of a design's blocks: upkeep goes again at once when it changes. Pure. */
+export function designPrint (bp: object): string {
+  const { description: _d, meta: _m, ...blocks } = bp as Record<string, unknown>
+  return createHash('sha1').update(JSON.stringify(blocks)).digest('hex').slice(0, 16)
 }

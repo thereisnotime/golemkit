@@ -16,7 +16,7 @@ import { isCreative, takeFromCreative, clearCreativeSlots, cruiseTo } from './cr
 import { planSections, creativeRestock } from './bigBuildPlan.ts'
 import { clearCells, clearBands } from './groupBuildPlan.ts'
 import {
-  newJob, sameTarget, archive, nextJobSection, sectionOf, designOf, swapsFor, swapBlueprint, jobProgress,
+  newJob, designPrint, sameTarget, archive, nextJobSection, sectionOf, designOf, swapsFor, swapBlueprint, jobProgress,
   type BuildJob, type JobSection, type KnobValues
 } from './buildJobPlan.ts'
 import { loadJobs, saveJobs, updateJob, jobById, resolveDesign } from './buildJobStore.ts'
@@ -401,7 +401,7 @@ export async function buildBig (ctx: Ctx, bp: Blueprint, origin: Pos, facing: Fa
   const kept = last.playerMade?.length ?? 0
   if (upkeep) {
     const repaired = Math.max(0, missingBefore - missing)
-    updateJob(agent, id, j => ({ ...j, upkeepCursor: undefined, upkeep: { at: Date.now(), checked, missing: missingBefore, repaired, left: missing, kept } }))
+    updateJob(agent, id, j => ({ ...j, upkeepCursor: undefined, upkeep: { at: Date.now(), checked, missing: missingBefore, repaired, left: missing, kept, design: designPrint(bp) } }))
     return ok(`upkeep of the ${bp.name} at ${fmtPos(origin)}: checked ${checked} blocks, ${missingBefore} missing or wrong, repaired ${repaired}, ${missing} left${kept ? `, ${kept} player-made cells left alone` : ''}`, { checked, missing: missingBefore, repaired, left: missing, kept })
   }
   const finished = updateJob(agent, id, j => ({ ...j, status: 'done', finishedAt: Date.now(), current: undefined })) ?? last
