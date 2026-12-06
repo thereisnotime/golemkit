@@ -16,6 +16,7 @@ import { parseArgs } from 'node:util'
 import { Agent, Fleet, serverFromEnv, createLogger, configureLogging, installCrashHandlers, type BotDefinition, type InstanceOptions, type ServerConfig } from './core/index.ts'
 import { parseFleetFile, resolveUsername, fleetServerConfig, fleetAddresses } from './core/fleetFile.ts'
 import { loadProfile, mergeOptions, parseProfile, PROFILES_DIR, type LoadedProfile } from './core/profile.ts'
+import { controlSocketPath, type ControlRequest, type ControlAnswer } from './core/control.ts'
 import { findInstanceDir, instanceLoader, instancePaths, variantFileFor, type InstancePaths } from './core/instance.ts'
 import { checkInstance, validateProfile } from './core/instanceCheck.ts'
 import { installReloadHooks, addReloadRoot } from './core/reload/hooks.ts'
@@ -189,6 +190,41 @@ function printStatus (name: string | undefined, json: boolean): boolean {
 }
 
 /** `reload [name]`: SIGHUP to the process of each running bot that matches (by its status file). */
+/**
+ * Talks to a running bot's control socket (core/control.ts): ctl <instance-dir|bot> act <action> [json]
+ * | say <text> | cmd </command> | status | actions. Prints the answer; false when it failed.
+ */
+async function controlCli (name: string | undefined, rest: string[]): Promise<boolean> {
+  const inst = findInstanceDir(name)
+  const dataDir = inst ? join(inst, 'data') : name ? join('data', 'bots', name) : ''
+  const file = dataDir ? controlSocketPath(dataDir) : ''
+  const [op, ...args] = rest
+  if (!file || !op) { console.error('usage: ctl <instance-dir|bot> act <action> [json params] | say <text> | cmd </command> | status | actions'); return false }
+  if (!existsSync(file)) { console.error(`no control socket at ${file} (is the bot running this code?)`); return false }
+  let req: ControlRequest
+  if (op === 'act') req = { op, action: args[0] ?? '', params: args[1] ? JSON.parse(args.slice(1).join(' ')) : {} }
+  else if (op === 'say' || op === 'cmd') req = { op, text: args.join(' ') }
+  else if (op === 'status' || op === 'actions') req = { op }
+  else { console.error(`unknown ctl op "${op}" (act, say, cmd, status, actions)`); return false }
+  const { connect } = await import('node:net')
+  return await new Promise<boolean>(resolve => {
+    const sock = connect(file)
+    let buf = ''
+    sock.on('connect', () => sock.write(JSON.stringify(req) + '\n'))
+    sock.on('data', c => {
+      buf += c.toString('utf8')
+      const nl = buf.indexOf('\n')
+      if (nl < 0) return
+      const a = JSON.parse(buf.slice(0, nl)) as ControlAnswer
+      console.log(a.data !== undefined ? JSON.stringify(a.data, null, 2) : a.message)
+      if (a.data !== undefined && a.message && a.message !== op) console.log(a.message)
+      sock.end()
+      resolve(a.ok)
+    })
+    sock.on('error', e => { console.error(`control socket: ${e.message}`); resolve(false) })
+  })
+}
+
 function signalReload (name: string | undefined): boolean {
   const inst = findInstanceDir(name)
   if (inst) { process.env.GOLEM_INSTANCE = inst; name = undefined }
@@ -351,6 +387,10 @@ async function main (): Promise<void> {
       if (!printStatus(arg, !!values.json)) process.exitCode = 1
       break
     }
+    case 'ctl': {
+      if (!await controlCli(arg, positionals.slice(2))) process.exitCode = 1
+      break
+    }
     case 'reload': {
       if (!signalReload(arg)) process.exitCode = 1
       break
@@ -375,6 +415,7 @@ async function main (): Promise<void> {
         '  actions <name>         a profile\'s or variant\'s actions',
         '  status [name]          what a running bot is doing and why (data/bots/**/status.json) [--json] [-w|--watch]',
         '  reload [name]          load new code into a running bot without leaving the server (sends its process SIGHUP)',
+        '  ctl <instance-dir|bot> act <action> [json] | say <text> | cmd </command> | status | actions   puppeteer a running bot through its control socket',
         '  blueprints serve       the blueprint viewer in a browser [--port 8787] [--host 127.0.0.1, 0.0.0.0 for the LAN] [--bot NAME: its learned library]',
         'logging: [-l|--log-level SPEC] [--log-format pretty|plain|json] [--log-file F] [--log-dir D] [-v|--verbose] [-q|--quiet]'
       ].join('\n'))

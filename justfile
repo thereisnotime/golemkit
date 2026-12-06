@@ -58,6 +58,10 @@ bots:
 actions name="buddy":
     @node src/cli.ts actions {{name}}
 
+# Puppeteer a running bot through its control socket: just ctl ../golemkit-mc-gex act build_upkeep | say hi | cmd "/tp ..." | status | actions
+ctl name *args:
+    @node src/cli.ts ctl {{name}} {{args}}
+
 # What a running bot is doing and why, from its status file (no name: every bot; --json, -w to watch)
 [group('bots')]
 status name="" *args:

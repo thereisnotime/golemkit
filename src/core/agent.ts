@@ -24,6 +24,7 @@ import { resolveHumanize, typingDelayMs, styleLine, between, type HumanizeOption
 import type { UsageSnapshot } from '../llm/usage.ts'
 import { Journal } from './journal/journal.ts'
 import { StatusTracker, statusAction } from './statusTracker.ts'
+import { ControlSocket } from './control.ts'
 import type { DeathReport } from './journal/deathReport.ts'
 import { supports, type GameAdapter, type GameClient, type AdapterEvents, type Capability } from './adapter.ts'
 // The default game until profiles pick one (game-adapters phase 4).
@@ -192,6 +193,8 @@ export class Agent extends TypedEmitter<AgentEvents> {
   readonly journal: Journal
   /** What it is doing, why, last progress; status.json and the stuck alert (docs/guide/status.md). */
   readonly status: StatusTracker
+  /** The operator's control socket (<dataDir>/control.sock, core/control.ts). */
+  readonly control: ControlSocket
   /** The game behind this agent (Minecraft Java unless InstanceOptions.adapter says otherwise). */
   readonly adapter: GameAdapter
   /** Actions left out because the adapter lacks a capability they need. */
@@ -241,6 +244,7 @@ export class Agent extends TypedEmitter<AgentEvents> {
 
     this.registerSkillActions()
     this.status = new StatusTracker(this)
+    this.control = new ControlSocket(this)
     if (this.unsupported.length) this.log.debug(`left out (the game lacks what they need): ${this.unsupported.map(u => `${u.name} (${u.missing.join(', ')})`).join(', ')}`)
   }
 
@@ -774,6 +778,7 @@ export class Agent extends TypedEmitter<AgentEvents> {
     this.adapter.start?.()
     for (const brain of this.brains) await brain.start?.(this, this.genScope)
     this.status.start()
+    this.control.start()
     this.log.info(`starting: ${this.skills.length} skills, ${this.actions.size} actions, brains: ${this.brains.map(b => b.name).join(', ') || 'none'}`)
     let learnRounds = 0
     let failures = 0
@@ -804,6 +809,7 @@ export class Agent extends TypedEmitter<AgentEvents> {
     this.genScope.dispose()
     void this.adapter.disconnect('stopped').catch(() => {})
     this.status.stop()
+    this.control.stop()
     this.storage.flush()
     this.journal.stop()
     this.emit('stopped')
