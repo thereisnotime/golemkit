@@ -1,0 +1,9 @@
+- [x] index metadata: categories, size class, style, feasibility; search filters; list/show output
+- [x] blueprint-survival.ts; feasibility written by fetch, import CLI and action, capture, design
+- [x] withMeta rewrites only the meta block
+- [x] license rules, LICENSES.md from meta, license_file in fetched meta
+- [x] blueprint-import contribution flags and checks
+- [x] blueprint-check (fast in just check, --full, --fix); tests
+- [x] registerGenerated / agentLibrary / knobs; build sees generated designs; tests
+- [x] large structures in sources.yaml, fetched and checked
+- [x] docs: metadata, generated designs, contributing, the library table
