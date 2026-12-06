@@ -450,7 +450,9 @@ export class CodeReloader {
         const name = dir === this.root ? 'git' : `git ${relative(dirname(dir), dir)}`
         try {
           const before = this.heads.get(dir) ?? await this.git(['rev-parse', 'HEAD'], dir)
-          await this.git(['pull', '--ff-only', '--quiet'], dir)
+          // several bots share one checkout and pull it at once: a pull that loses that race still
+          // finds the HEAD another bot's pull moved, so it reloads too
+          await this.git(['pull', '--ff-only', '--quiet'], dir).catch(e => this.log.debug(`${name} pull failed: ${(e as Error).message}`))
           const after = await this.git(['rev-parse', 'HEAD'], dir)
           this.heads.set(dir, after)
           if (after === before) continue
