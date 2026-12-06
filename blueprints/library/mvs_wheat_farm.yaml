@@ -8,11 +8,14 @@ meta:
   source: https://github.com/Moog-s-Mods/MoogsVoyagerStructures
   url: https://raw.githubusercontent.com/Moog-s-Mods/MoogsVoyagerStructures/5edd298fec7bd7e07d950f448f95cac2a92e0dbe/src/main/resources/data/mvs/structure/1_21_0/other_decoration/wooden_wheat_farm.nbt
   license: LGPL-3.0
+  license_file: licenses/Moog-s-Mods-MoogsVoyagerStructures.txt
   sha256: 72aebeb4b7744049d72d59cec55fd352e8a4a21075d03d894f0682e4baa28dd6
   created: 2026-11-21
   size: [ 15, 16, 5 ]
   blocks: 294
   materials: { dirt: 158, oak_log: 30, stripped_spruce_log: 24, spruce_log: 19, spruce_trapdoor: 15, spruce_slab: 14 }
+  feasibility: mostly
+  uncraftable: { hay_block: 5, brown_banner: 2, composter: 2, barrel: 1, campfire: 1, carved_pumpkin: 1, lantern: 1 }
 roles:
   wood_fence_gate: { default: spruce_fence_gate, accept: "^(oak|spruce|birch|jungle|acacia|dark_oak|mangrove|cherry|pale_oak)_fence_gate$", wood: true }
   wood_trapdoor: { default: spruce_trapdoor, accept: "^(oak|spruce|birch|jungle|acacia|dark_oak|mangrove|cherry|pale_oak)_trapdoor$", wood: true }

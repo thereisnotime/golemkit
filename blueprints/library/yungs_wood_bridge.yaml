@@ -8,11 +8,14 @@ meta:
   source: https://github.com/YUNGNICKYOUNG/YUNGs-Bridges
   url: https://raw.githubusercontent.com/YUNGNICKYOUNG/YUNGs-Bridges/1e47f9fcdbf0c05e3b5225eda8ab0405c398533d/Common/src/main/resources/data/yungsbridges/structure/bridge/wood/17_0.nbt
   license: LGPL-3.0
+  license_file: licenses/YUNGNICKYOUNG-YUNGs-Bridges.txt
   sha256: 74fdc4a0589797a3a7715674c3189d566c22388ca9dac2f1963c077a9aedfd21
   created: 2026-11-21
   size: [ 4, 17, 5 ]
   blocks: 138
   materials: { oak_slab: 102, oak_fence: 20, warped_fence: 8, prismarine_wall: 4, cobblestone_wall: 4 }
+  feasibility: mostly
+  uncraftable: { prismarine_wall: 4 }
 roles:
   wood_slab: { default: oak_slab, accept: "^(oak|spruce|birch|jungle|acacia|dark_oak|mangrove|cherry|pale_oak)_slab$", wood: true }
   wood_fence: { default: oak_fence, accept: "^(oak|spruce|birch|jungle|acacia|dark_oak|mangrove|cherry|pale_oak)_fence$", wood: true }

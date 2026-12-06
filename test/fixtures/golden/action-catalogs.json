@@ -5343,7 +5343,7 @@
       },
       {
         "name": "blueprint_list",
-        "description": "List the blueprints in the libraries (shipped, user folders, and the ones I learned: captured, imported, designed) with size, blocks, tags and main materials.",
+        "description": "List the blueprints in the libraries (shipped, user folders, the ones I learned: captured, imported, designed, and generated designs with their knobs) with size, size class, style, survival feasibility, blocks, tags and main materials.",
         "inputSchema": {
           "$schema": "https://json-schema.org/draft/2020-12/schema",
           "type": "object",
@@ -5356,6 +5356,18 @@
                 "user",
                 "learned"
               ]
+            },
+            "category": {
+              "description": "only this category",
+              "type": "string",
+              "enum": [
+                "house",
+                "farm",
+                "defence",
+                "castle",
+                "decoration",
+                "infrastructure"
+              ]
             }
           }
         },
@@ -5364,7 +5376,7 @@
       },
       {
         "name": "blueprint_search",
-        "description": "Search the blueprint libraries by text, tags, material and size; best match first, with why it matched.",
+        "description": "Search the blueprint libraries by text, tags, category, style, material, size and survival feasibility; best match first, with why it matched.",
         "inputSchema": {
           "$schema": "https://json-schema.org/draft/2020-12/schema",
           "type": "object",
@@ -5374,7 +5386,7 @@
               "type": "string"
             },
             "tags": {
-              "description": "house, defence, farm, decoration, or your own (a list, or comma separated)",
+              "description": "house, farm, defence, castle, decoration, infrastructure, or your own (a list, or comma separated)",
               "anyOf": [
                 {
                   "type": "array",
@@ -5408,12 +5420,38 @@
               "maximum": 9007199254740991
             },
             "size": {
-              "description": "small < 150 blocks, medium < 500, large",
+              "description": "small < 150 blocks, medium < 600, large < 3000, huge; 20+ tall or wide is at least large",
               "type": "string",
               "enum": [
                 "small",
                 "medium",
-                "large"
+                "large",
+                "huge"
+              ]
+            },
+            "category": {
+              "description": "only this category",
+              "type": "string",
+              "enum": [
+                "house",
+                "farm",
+                "defence",
+                "castle",
+                "decoration",
+                "infrastructure"
+              ]
+            },
+            "style": {
+              "description": "only this style: medieval, nordic, asian, desert, ice, nether, rustic, jungle...",
+              "type": "string"
+            },
+            "feasibility": {
+              "description": "survival: only what gather_materials can make and place as it is; mostly: also those needing a few special (decoration) blocks; creative: anything",
+              "type": "string",
+              "enum": [
+                "survival",
+                "mostly",
+                "creative"
               ]
             },
             "library": {
@@ -5480,7 +5518,7 @@
               "description": "the request, e.g. \"a small house by the river\""
             },
             "tags": {
-              "description": "house, defence, farm, decoration, or your own (a list, or comma separated)",
+              "description": "house, farm, defence, castle, decoration, infrastructure, or your own (a list, or comma separated)",
               "anyOf": [
                 {
                   "type": "array",
@@ -5514,12 +5552,38 @@
               "maximum": 9007199254740991
             },
             "size": {
-              "description": "small < 150 blocks, medium < 500, large",
+              "description": "small < 150 blocks, medium < 600, large < 3000, huge; 20+ tall or wide is at least large",
               "type": "string",
               "enum": [
                 "small",
                 "medium",
-                "large"
+                "large",
+                "huge"
+              ]
+            },
+            "category": {
+              "description": "only this category",
+              "type": "string",
+              "enum": [
+                "house",
+                "farm",
+                "defence",
+                "castle",
+                "decoration",
+                "infrastructure"
+              ]
+            },
+            "style": {
+              "description": "only this style: medieval, nordic, asian, desert, ice, nether, rustic, jungle...",
+              "type": "string"
+            },
+            "feasibility": {
+              "description": "survival: only what gather_materials can make and place as it is; mostly: also those needing a few special (decoration) blocks; creative: anything",
+              "type": "string",
+              "enum": [
+                "survival",
+                "mostly",
+                "creative"
               ]
             },
             "library": {
@@ -5589,7 +5653,7 @@
               ]
             },
             "tags": {
-              "description": "house, defence, farm, decoration, or your own (a list, or comma separated)",
+              "description": "house, farm, defence, castle, decoration, infrastructure, or your own (a list, or comma separated)",
               "anyOf": [
                 {
                   "type": "array",
@@ -5692,7 +5756,7 @@
               "type": "string"
             },
             "tags": {
-              "description": "house, defence, farm, decoration, or your own (a list, or comma separated)",
+              "description": "house, farm, defence, castle, decoration, infrastructure, or your own (a list, or comma separated)",
               "anyOf": [
                 {
                   "type": "array",
@@ -5737,7 +5801,7 @@
               "additionalProperties": {}
             },
             "tags": {
-              "description": "house, defence, farm, decoration, or your own (a list, or comma separated)",
+              "description": "house, farm, defence, castle, decoration, infrastructure, or your own (a list, or comma separated)",
               "anyOf": [
                 {
                   "type": "array",
@@ -9346,7 +9410,7 @@
       },
       {
         "name": "blueprint_list",
-        "description": "List the blueprints in the libraries (shipped, user folders, and the ones I learned: captured, imported, designed) with size, blocks, tags and main materials.",
+        "description": "List the blueprints in the libraries (shipped, user folders, the ones I learned: captured, imported, designed, and generated designs with their knobs) with size, size class, style, survival feasibility, blocks, tags and main materials.",
         "inputSchema": {
           "$schema": "https://json-schema.org/draft/2020-12/schema",
           "type": "object",
@@ -9359,6 +9423,18 @@
                 "user",
                 "learned"
               ]
+            },
+            "category": {
+              "description": "only this category",
+              "type": "string",
+              "enum": [
+                "house",
+                "farm",
+                "defence",
+                "castle",
+                "decoration",
+                "infrastructure"
+              ]
             }
           }
         },
@@ -9367,7 +9443,7 @@
       },
       {
         "name": "blueprint_search",
-        "description": "Search the blueprint libraries by text, tags, material and size; best match first, with why it matched.",
+        "description": "Search the blueprint libraries by text, tags, category, style, material, size and survival feasibility; best match first, with why it matched.",
         "inputSchema": {
           "$schema": "https://json-schema.org/draft/2020-12/schema",
           "type": "object",
@@ -9377,7 +9453,7 @@
               "type": "string"
             },
             "tags": {
-              "description": "house, defence, farm, decoration, or your own (a list, or comma separated)",
+              "description": "house, farm, defence, castle, decoration, infrastructure, or your own (a list, or comma separated)",
               "anyOf": [
                 {
                   "type": "array",
@@ -9411,12 +9487,38 @@
               "maximum": 9007199254740991
             },
             "size": {
-              "description": "small < 150 blocks, medium < 500, large",
+              "description": "small < 150 blocks, medium < 600, large < 3000, huge; 20+ tall or wide is at least large",
               "type": "string",
               "enum": [
                 "small",
                 "medium",
-                "large"
+                "large",
+                "huge"
+              ]
+            },
+            "category": {
+              "description": "only this category",
+              "type": "string",
+              "enum": [
+                "house",
+                "farm",
+                "defence",
+                "castle",
+                "decoration",
+                "infrastructure"
+              ]
+            },
+            "style": {
+              "description": "only this style: medieval, nordic, asian, desert, ice, nether, rustic, jungle...",
+              "type": "string"
+            },
+            "feasibility": {
+              "description": "survival: only what gather_materials can make and place as it is; mostly: also those needing a few special (decoration) blocks; creative: anything",
+              "type": "string",
+              "enum": [
+                "survival",
+                "mostly",
+                "creative"
               ]
             },
             "library": {
@@ -9483,7 +9585,7 @@
               "description": "the request, e.g. \"a small house by the river\""
             },
             "tags": {
-              "description": "house, defence, farm, decoration, or your own (a list, or comma separated)",
+              "description": "house, farm, defence, castle, decoration, infrastructure, or your own (a list, or comma separated)",
               "anyOf": [
                 {
                   "type": "array",
@@ -9517,12 +9619,38 @@
               "maximum": 9007199254740991
             },
             "size": {
-              "description": "small < 150 blocks, medium < 500, large",
+              "description": "small < 150 blocks, medium < 600, large < 3000, huge; 20+ tall or wide is at least large",
               "type": "string",
               "enum": [
                 "small",
                 "medium",
-                "large"
+                "large",
+                "huge"
+              ]
+            },
+            "category": {
+              "description": "only this category",
+              "type": "string",
+              "enum": [
+                "house",
+                "farm",
+                "defence",
+                "castle",
+                "decoration",
+                "infrastructure"
+              ]
+            },
+            "style": {
+              "description": "only this style: medieval, nordic, asian, desert, ice, nether, rustic, jungle...",
+              "type": "string"
+            },
+            "feasibility": {
+              "description": "survival: only what gather_materials can make and place as it is; mostly: also those needing a few special (decoration) blocks; creative: anything",
+              "type": "string",
+              "enum": [
+                "survival",
+                "mostly",
+                "creative"
               ]
             },
             "library": {
@@ -9592,7 +9720,7 @@
               ]
             },
             "tags": {
-              "description": "house, defence, farm, decoration, or your own (a list, or comma separated)",
+              "description": "house, farm, defence, castle, decoration, infrastructure, or your own (a list, or comma separated)",
               "anyOf": [
                 {
                   "type": "array",
@@ -9695,7 +9823,7 @@
               "type": "string"
             },
             "tags": {
-              "description": "house, defence, farm, decoration, or your own (a list, or comma separated)",
+              "description": "house, farm, defence, castle, decoration, infrastructure, or your own (a list, or comma separated)",
               "anyOf": [
                 {
                   "type": "array",
@@ -9740,7 +9868,7 @@
               "additionalProperties": {}
             },
             "tags": {
-              "description": "house, defence, farm, decoration, or your own (a list, or comma separated)",
+              "description": "house, farm, defence, castle, decoration, infrastructure, or your own (a list, or comma separated)",
               "anyOf": [
                 {
                   "type": "array",
@@ -15316,7 +15444,7 @@
       },
       {
         "name": "blueprint_list",
-        "description": "List the blueprints in the libraries (shipped, user folders, and the ones I learned: captured, imported, designed) with size, blocks, tags and main materials.",
+        "description": "List the blueprints in the libraries (shipped, user folders, the ones I learned: captured, imported, designed, and generated designs with their knobs) with size, size class, style, survival feasibility, blocks, tags and main materials.",
         "inputSchema": {
           "$schema": "https://json-schema.org/draft/2020-12/schema",
           "type": "object",
@@ -15329,6 +15457,18 @@
                 "user",
                 "learned"
               ]
+            },
+            "category": {
+              "description": "only this category",
+              "type": "string",
+              "enum": [
+                "house",
+                "farm",
+                "defence",
+                "castle",
+                "decoration",
+                "infrastructure"
+              ]
             }
           }
         },
@@ -15337,7 +15477,7 @@
       },
       {
         "name": "blueprint_search",
-        "description": "Search the blueprint libraries by text, tags, material and size; best match first, with why it matched.",
+        "description": "Search the blueprint libraries by text, tags, category, style, material, size and survival feasibility; best match first, with why it matched.",
         "inputSchema": {
           "$schema": "https://json-schema.org/draft/2020-12/schema",
           "type": "object",
@@ -15347,7 +15487,7 @@
               "type": "string"
             },
             "tags": {
-              "description": "house, defence, farm, decoration, or your own (a list, or comma separated)",
+              "description": "house, farm, defence, castle, decoration, infrastructure, or your own (a list, or comma separated)",
               "anyOf": [
                 {
                   "type": "array",
@@ -15381,12 +15521,38 @@
               "maximum": 9007199254740991
             },
             "size": {
-              "description": "small < 150 blocks, medium < 500, large",
+              "description": "small < 150 blocks, medium < 600, large < 3000, huge; 20+ tall or wide is at least large",
               "type": "string",
               "enum": [
                 "small",
                 "medium",
-                "large"
+                "large",
+                "huge"
+              ]
+            },
+            "category": {
+              "description": "only this category",
+              "type": "string",
+              "enum": [
+                "house",
+                "farm",
+                "defence",
+                "castle",
+                "decoration",
+                "infrastructure"
+              ]
+            },
+            "style": {
+              "description": "only this style: medieval, nordic, asian, desert, ice, nether, rustic, jungle...",
+              "type": "string"
+            },
+            "feasibility": {
+              "description": "survival: only what gather_materials can make and place as it is; mostly: also those needing a few special (decoration) blocks; creative: anything",
+              "type": "string",
+              "enum": [
+                "survival",
+                "mostly",
+                "creative"
               ]
             },
             "library": {
@@ -15453,7 +15619,7 @@
               "description": "the request, e.g. \"a small house by the river\""
             },
             "tags": {
-              "description": "house, defence, farm, decoration, or your own (a list, or comma separated)",
+              "description": "house, farm, defence, castle, decoration, infrastructure, or your own (a list, or comma separated)",
               "anyOf": [
                 {
                   "type": "array",
@@ -15487,12 +15653,38 @@
               "maximum": 9007199254740991
             },
             "size": {
-              "description": "small < 150 blocks, medium < 500, large",
+              "description": "small < 150 blocks, medium < 600, large < 3000, huge; 20+ tall or wide is at least large",
               "type": "string",
               "enum": [
                 "small",
                 "medium",
-                "large"
+                "large",
+                "huge"
+              ]
+            },
+            "category": {
+              "description": "only this category",
+              "type": "string",
+              "enum": [
+                "house",
+                "farm",
+                "defence",
+                "castle",
+                "decoration",
+                "infrastructure"
+              ]
+            },
+            "style": {
+              "description": "only this style: medieval, nordic, asian, desert, ice, nether, rustic, jungle...",
+              "type": "string"
+            },
+            "feasibility": {
+              "description": "survival: only what gather_materials can make and place as it is; mostly: also those needing a few special (decoration) blocks; creative: anything",
+              "type": "string",
+              "enum": [
+                "survival",
+                "mostly",
+                "creative"
               ]
             },
             "library": {
@@ -15562,7 +15754,7 @@
               ]
             },
             "tags": {
-              "description": "house, defence, farm, decoration, or your own (a list, or comma separated)",
+              "description": "house, farm, defence, castle, decoration, infrastructure, or your own (a list, or comma separated)",
               "anyOf": [
                 {
                   "type": "array",
@@ -15665,7 +15857,7 @@
               "type": "string"
             },
             "tags": {
-              "description": "house, defence, farm, decoration, or your own (a list, or comma separated)",
+              "description": "house, farm, defence, castle, decoration, infrastructure, or your own (a list, or comma separated)",
               "anyOf": [
                 {
                   "type": "array",
@@ -15710,7 +15902,7 @@
               "additionalProperties": {}
             },
             "tags": {
-              "description": "house, defence, farm, decoration, or your own (a list, or comma separated)",
+              "description": "house, farm, defence, castle, decoration, infrastructure, or your own (a list, or comma separated)",
               "anyOf": [
                 {
                   "type": "array",

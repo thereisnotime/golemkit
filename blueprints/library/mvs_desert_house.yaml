@@ -8,11 +8,14 @@ meta:
   source: https://github.com/Moog-s-Mods/MoogsVoyagerStructures
   url: https://raw.githubusercontent.com/Moog-s-Mods/MoogsVoyagerStructures/5edd298fec7bd7e07d950f448f95cac2a92e0dbe/src/main/resources/data/mvs/structure/1_21_0/houses/desert_house.nbt
   license: LGPL-3.0
+  license_file: licenses/Moog-s-Mods-MoogsVoyagerStructures.txt
   sha256: 4536d39fea6bdc99940087e91b0839639802d7cd52fb1d711fb951ec46f8db8f
   created: 2026-11-21
   size: [ 9, 12, 8 ]
   blocks: 335
   materials: { oak_planks: 59, spruce_stairs: 40, hay_block: 40, oak_trapdoor: 22, spruce_slab: 20, spruce_fence_gate: 12 }
+  feasibility: mostly
+  uncraftable: { hay_block: 40, birch_button: 6, chain: 6, sandstone_wall: 6, birch_pressure_plate: 4, brown_banner: 4, lantern: 4, spruce_button: 4, oak_pressure_plate: 3, barrel: 2, bookshelf: 2, loom: 1, turtle_egg: 1 }
 roles:
   wood_door: { default: spruce_door, accept: "^(oak|spruce|birch|jungle|acacia|dark_oak|mangrove|cherry|pale_oak)_door$", wood: true, kind: door }
   wood_fence_gate: { default: spruce_fence_gate, accept: "^(oak|spruce|birch|jungle|acacia|dark_oak|mangrove|cherry|pale_oak)_fence_gate$", wood: true }

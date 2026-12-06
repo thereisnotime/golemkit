@@ -11,10 +11,10 @@ import { join, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
 import YAML from 'yaml'
 import { z } from 'zod'
-import { parseBlueprint, resolveRoles, solidCells, FACINGS, BLUEPRINTS_DIR, type Facing } from '../src/skills/blueprint.ts'
+import { parseBlueprint, FACINGS, BLUEPRINTS_DIR, type Facing } from '../src/skills/blueprint.ts'
 import { readSchematic, importStructure, parseBox } from '../src/skills/schematic.ts'
-import { checkName, safeChild, unplaceableCells, floatingCells, writeLearned, today, COMMUNITY_DIR, DOWNLOADED_DIR } from '../src/skills/blueprint-library.ts'
-import { wantsForRoles, planWood } from '../src/skills/materials.ts'
+import { checkName, safeChild, writeLearned, withMeta, writeLicensesIndex, licenseAllowed, today, COMMUNITY_DIR, DOWNLOADED_DIR, CATEGORIES } from '../src/skills/blueprint-library.ts'
+import { survivalReport, survivalMeta, fmtSurvival } from '../src/skills/blueprint-survival.ts'
 
 const Source = z.object({
   name: z.string(),
@@ -27,6 +27,10 @@ const Source = z.object({
   manual: z.boolean().default(false),
   file: z.string().optional(),
   tags: z.array(z.string()).default([]),
+  /** medieval, nordic, asian, desert, ice...; guessed from the name and blocks when left out. */
+  style: z.string().optional(),
+  /** Categories when the tags don't say (house, farm, defence, castle, decoration, infrastructure). */
+  category: z.union([z.enum(CATEGORIES), z.array(z.enum(CATEGORIES))]).optional(),
   notes: z.string().optional(),
   sha256: z.string().regex(/^[0-9a-f]{64}$/).optional(),
   crop: z.string().optional(),
@@ -62,6 +66,22 @@ for (const s of sources) {
   seen.add(s.name)
   if (!s.manual && !s.url) throw new Error(`sources.yaml: ${s.name} needs a url (or manual: true)`)
   if (s.url && !s.url.startsWith('https://')) throw new Error(`sources.yaml: ${s.name}: only https urls`)
+  if (s.redistribute && !licenseAllowed(s.license)) throw new Error(`sources.yaml: ${s.name}: "${s.license}" doesn't allow redistribution (MIT, Apache-2.0, CC0-1.0, CC-BY, CC-BY-SA, LGPL, BSD); set redistribute: false`)
+}
+
+/** The license text file in blueprints/library/licenses/ for a source: <owner>-<repo>.txt for GitHub, else <name>.txt. */
+const licenseFile = (s: Source) => {
+  if (!s.license_url) return undefined
+  const m = /^https:\/\/raw\.githubusercontent\.com\/([^/]+)\/([^/]+)\//.exec(s.license_url)
+  return m ? `${m[1]}-${m[2]}.txt` : `${s.name}.txt`
+}
+
+/** The date an earlier fetch of the same file (same sha256) recorded, so refetching doesn't change it. */
+function createdBefore (path: string, sha: string): string | undefined {
+  try {
+    const m = (YAML.parse(readFileSync(path, 'utf8')) as { meta?: { sha256?: string, created?: string } }).meta
+    return m?.sha256 === sha && typeof m.created === 'string' ? m.created : undefined
+  } catch { return undefined }
 }
 
 const sleep = (ms: number) => new Promise(r => setTimeout(r, ms))
@@ -121,40 +141,32 @@ for (const s of sources) {
       terrain: s.terrain,
       maxBlocks: s.max_blocks ?? 4000,
       ...(crop ? { crop } : {}),
-      meta: { tags: s.tags, author: s.author, source: s.page, url: s.url ?? s.page, license: s.license, sha256: sha, created: today() }
+      meta: {
+        tags: s.tags, ...(s.category ? { category: s.category } : {}), ...(s.style ? { style: s.style } : {}),
+        author: s.author, source: s.page, url: s.url ?? s.page, license: s.license,
+        ...(s.redistribute && licenseFile(s) ? { license_file: `licenses/${licenseFile(s)}` } : {}), sha256: sha, created: createdBefore(join(outDir, `${s.name}.yaml`), sha) ?? today()
+      }
     })
     const bp = parseBlueprint(out.yaml, s.name)
     row.size = `${out.width}x${out.depth}x${out.height}`
     row.blocks = out.blocks
     row.notes.push(...out.warnings)
-    // what a survival bot makes of it
-    const stuck = unplaceableCells(bp)
-    const floating = floatingCells(bp)
-    const roles = resolveRoles(bp, {})
-    const wants = wantsForRoles(solidCells(bp.cells), roles)
-    const cant = planWood(wants.required, {}).unsupported
-    const modded = cant.filter(i => i.includes(':'))
-    const problems: string[] = []
-    if (stuck.length) problems.push(`${stuck.length} unplaceable`)
-    if (floating.length) problems.push(`${floating.length} floating`)
-    const cantBlocks = cant.reduce((n, i) => n + (wants.required[i] ?? 0), 0)
-    if (cant.length) problems.push(`${cantBlocks} of ${out.blocks} blocks need items gather_materials can't make: ${cant.length - modded.length ? cant.filter(i => !i.includes(':')).slice(0, 6).join(', ') + (cant.length - modded.length > 6 ? ` +${cant.length - modded.length - 6}` : '') : ''}${modded.length ? `${cant.length - modded.length ? '; ' : ''}modded ${modded.join(', ')}` : ''}`)
-    row.verdict = problems.length ? problems.join('; ') : 'survival: buildable with gather_materials'
-    if (!values.check) writeLearned(resolve(outDir), s.name, out.yaml, true)
+    // what a survival bot makes of it, into meta and the report
+    const survival = survivalReport(bp)
+    row.verdict = survival.feasibility === 'survival' ? 'survival: buildable with gather_materials' : fmtSurvival(survival)
+    if (!values.check) writeLearned(resolve(outDir), s.name, withMeta(out.yaml, survivalMeta(survival)), true)
   } catch (e) {
     row.verdict = `can't convert: ${(e as Error).message}`
   }
 }
 
 // attribution for everything in the committed library: the license texts and a table
-if (!values.check && !only) {
+if (!values.check) {
   const texts = new Map<string, string>()
-  for (const s of sources.filter(x => x.redistribute && x.license_url)) {
-    const m = /^https:\/\/raw\.githubusercontent\.com\/([^/]+)\/([^/]+)\//.exec(s.license_url!)
-    texts.set(s.license_url!, m ? `${m[1]}-${m[2]}.txt` : `${s.name}.txt`)
-  }
+  for (const s of sources.filter(x => x.redistribute && x.license_url && (!only || only.has(x.name)))) texts.set(s.license_url!, licenseFile(s)!)
   mkdirSync(join(COMMUNITY_DIR, 'licenses'), { recursive: true })
   for (const [url, file] of texts) {
+    if (!values.force && existsSync(join(COMMUNITY_DIR, 'licenses', file))) continue
     try {
       const wait = 1000 - (Date.now() - lastRequest)
       if (wait > 0) await sleep(wait)
@@ -164,12 +176,8 @@ if (!values.check && !only) {
       console.error(`license text ${url}: ${(e as Error).message}`)
     }
   }
-  const lines = ['# Blueprint library licenses', '', 'Generated by `just blueprint-fetch` from `blueprints/sources.yaml`. Each blueprint here is converted',
-    'from the file at its source and stays under that file\'s license; the full texts are in `licenses/`.', '',
-    '| blueprint | author | license | license text | source |', '|---|---|---|---|---|']
-  for (const s of sources.filter(x => x.redistribute)) lines.push(`| ${s.name} | ${s.author} | ${s.license} | ${s.license_url ? `licenses/${texts.get(s.license_url)}` : '-'} | ${s.page} |`)
-  mkdirSync(COMMUNITY_DIR, { recursive: true })
-  writeFileSync(join(COMMUNITY_DIR, 'LICENSES.md'), lines.join('\n') + '\n')
+  // LICENSES.md from the meta of every blueprint in the library, fetched or contributed by hand
+  writeLicensesIndex(COMMUNITY_DIR)
 }
 
 const w = (s: string, n: number) => s.length >= n ? s : s + ' '.repeat(n - s.length)

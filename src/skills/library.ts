@@ -12,10 +12,11 @@ import { vec } from './world.ts'
 import { inventoryCounts } from './toolkit.ts'
 import { parseBlueprint, renderBlueprint, rotate, resolveRoles, materials, fmtMaterials, isNaturalBlock, solidCells, FACINGS, type Facing } from './blueprint.ts'
 import {
-  libraryDirs, loadLibrary, learnedDir, importDir, limits, searchLibrary, fmtEntry, decideBuilding, buildingPolicy, checkDesign,
+  agentLibrary, learnedDir, importDir, limits, searchLibrary, fmtEntry, fmtKnobs, decideBuilding, buildingPolicy, checkDesign,
   safeChild, checkName, writeLearned, deleteLearned, renameLearned, withMeta, guessTags, materialSummary, today,
-  type SearchQuery, type LibraryKind
+  CATEGORIES, SIZE_CLASSES, FEASIBILITY, type SearchQuery, type LibraryKind, type Category, type Feasibility
 } from './blueprint-library.ts'
+import { survivalReport, survivalMeta } from './blueprint-survival.ts'
 import { readSchematic, importStructure, captureStructure, structureToYaml, countBlocks, parseBox, isVanillaBlockOrItem } from './schematic.ts'
 
 type Ctx = Pick<ActionContext, 'agent' | 'caller' | 'player'>
@@ -27,9 +28,19 @@ function ownerDenied (ctx: Ctx, what: string): string | null {
   return null
 }
 
-const library = (ctx: Pick<ActionContext, 'agent'>) => loadLibrary(libraryDirs(ctx.agent))
+/** The libraries plus the generated designs (registerGenerated). */
+const library = (ctx: Pick<ActionContext, 'agent'>) => agentLibrary(ctx.agent)
+
+/** Blueprint YAML with what a survival bot makes of it in meta (feasibility, uncraftable, unplaceable). */
+function withSurvival (yaml: string, name: string): string {
+  try {
+    return withMeta(yaml, survivalMeta(survivalReport(parseBlueprint(yaml, name))))
+  } catch {
+    return yaml
+  }
+}
 const facingSchema = z.enum(FACINGS as [Facing, ...Facing[]])
-const tagsSchema = z.union([z.array(z.string()), z.string()]).optional().describe('house, defence, farm, decoration, or your own (a list, or comma separated)')
+const tagsSchema = z.union([z.array(z.string()), z.string()]).optional().describe('house, farm, defence, castle, decoration, infrastructure, or your own (a list, or comma separated)')
 /** Tags from a list or a comma-separated string (chat). */
 const tagList = (t: string[] | string | undefined) => (t === undefined ? undefined : (Array.isArray(t) ? t : t.split(',')).map(s => s.trim().toLowerCase()).filter(Boolean))
 const kindSchema = z.enum(['shipped', 'user', 'learned'])
@@ -40,15 +51,18 @@ function author (ctx: Ctx): string {
 
 const blueprintList = defineAction({
   name: 'blueprint_list',
-  description: 'List the blueprints in the libraries (shipped, user folders, and the ones I learned: captured, imported, designed) with size, blocks, tags and main materials.',
-  params: z.object({ library: kindSchema.optional().describe('only this library') }),
+  description: 'List the blueprints in the libraries (shipped, user folders, the ones I learned: captured, imported, designed, and generated designs with their knobs) with size, size class, style, survival feasibility, blocks, tags and main materials.',
+  params: z.object({
+    library: kindSchema.optional().describe('only this library'),
+    category: z.enum(CATEGORIES).optional().describe('only this category')
+  }),
   exclusive: false,
-  run (ctx, { library: kind }) {
+  run (ctx, { library: kind, category }) {
     const lib = library(ctx)
-    const rows = lib.entries.filter(e => !kind || e.library === kind)
+    const rows = lib.entries.filter(e => (!kind || e.library === kind) && (!category || e.categories.includes(category)))
     if (!rows.length) return ok(kind ? `no ${kind} blueprints` : 'no blueprints')
     return ok(`${rows.length} blueprints, policy ${buildingPolicy(ctx.agent.settings)}: ${rows.map(fmtEntry).join(' | ')}${lib.errors.length ? ` | broken: ${lib.errors.join('; ').slice(0, 300)}` : ''}`,
-      rows.map(e => ({ name: e.name, library: e.library, size: e.size, blocks: e.blocks, tags: e.tags })))
+      rows.map(e => ({ name: e.name, library: e.library, size: e.size, blocks: e.blocks, tags: e.tags, categories: e.categories, sizeClass: e.sizeClass, style: e.style, feasibility: e.feasibility, ...(e.generated ? { knobs: e.generated.knobs ?? {} } : {}) })))
   }
 })
 
@@ -59,18 +73,22 @@ const searchParams = z.object({
   max_size: z.number().int().min(1).optional().describe('largest footprint side'),
   max_height: z.number().int().min(1).optional(),
   max_blocks: z.number().int().min(1).optional(),
-  size: z.enum(['small', 'medium', 'large']).optional().describe('small < 150 blocks, medium < 500, large'),
+  size: z.enum(SIZE_CLASSES).optional().describe('small < 150 blocks, medium < 600, large < 3000, huge; 20+ tall or wide is at least large'),
+  category: z.enum(CATEGORIES).optional().describe('only this category'),
+  style: z.string().optional().describe('only this style: medieval, nordic, asian, desert, ice, nether, rustic, jungle...'),
+  feasibility: z.enum(FEASIBILITY).optional().describe('survival: only what gather_materials can make and place as it is; mostly: also those needing a few special (decoration) blocks; creative: anything'),
   library: kindSchema.optional(),
   limit: z.number().int().min(1).max(20).default(5)
 })
 
 const toQuery = (p: z.infer<typeof searchParams>): SearchQuery => ({
-  text: p.text, tags: tagList(p.tags), material: p.material, maxSize: p.max_size, maxHeight: p.max_height, maxBlocks: p.max_blocks, size: p.size, library: p.library as LibraryKind | undefined
+  text: p.text, tags: tagList(p.tags), material: p.material, maxSize: p.max_size, maxHeight: p.max_height, maxBlocks: p.max_blocks, size: p.size, library: p.library as LibraryKind | undefined,
+  category: p.category as Category | undefined, style: p.style, feasibility: p.feasibility as Feasibility | undefined
 })
 
 const blueprintSearch = defineAction({
   name: 'blueprint_search',
-  description: 'Search the blueprint libraries by text, tags, material and size; best match first, with why it matched.',
+  description: 'Search the blueprint libraries by text, tags, category, style, material, size and survival feasibility; best match first, with why it matched.',
   params: searchParams,
   exclusive: false,
   run (ctx, p) {
@@ -96,7 +114,9 @@ const blueprintShow = defineAction({
     if (!bp || !e) return fail(`unknown blueprint "${name}"; blueprint_search finds one`)
     const turned = facing ? rotate(bp, facing) : bp
     const inv = ctx.bot?.entity ? inventoryCounts(ctx.bot) : {}
-    const info = [`${e.library} library`, e.author && `by ${e.author}`, e.source, e.created, e.rating !== undefined && `rated ${e.rating}/5`, e.tags.length && `tags ${e.tags.join(',')}`, e.notes].filter(Boolean).join(', ')
+    const info = [e.generated ? 'generated design' : `${e.library} library`, e.author && `by ${e.author}`, e.license, e.source, e.created, e.rating !== undefined && `rated ${e.rating}/5`, e.tags.length && `tags ${e.tags.join(',')}`,
+      `${e.sizeClass}${e.style ? ` ${e.style}` : ''}${e.categories.length ? ` ${e.categories.join('/')}` : ''}`, e.feasibility && `feasibility ${e.feasibility}${e.uncraftable ? ` (${e.uncraftable} blocks need special items)` : ''}`,
+      e.generated?.knobs && Object.keys(e.generated.knobs).length && `knobs ${fmtKnobs(e.generated)}${e.generated.settings ? ` in settings.${e.generated.settings}` : ''}`, e.notes].filter(Boolean).join(', ')
     return ok(`${info}\n${renderBlueprint(turned, { layers })}\nmaterials: ${fmtMaterials(materials(turned.cells, resolveRoles(turned, inv), inv))}`, e)
   }
 })
@@ -173,7 +193,7 @@ const blueprintImport = defineAction({
         name, description: p.description, facing: p.facing, air: p.air, terrain: p.terrain, anyWood: !p.exact, maxBlocks: max, ...(crop ? { crop } : {}),
         meta: { tags, author: author(ctx), source: `imported from ${p.file} (${s.format})`, created: today() }
       })
-      const saved = writeLearned(learnedDir(ctx.agent), name, out.yaml, p.overwrite)
+      const saved = writeLearned(learnedDir(ctx.agent), name, withSurvival(out.yaml, name), p.overwrite)
       ctx.log.info('blueprint imported', { file: p.file, name, blocks: out.blocks, saved })
       return ok(`imported ${p.file} as ${name}: ${out.width}x${out.depth}x${out.height}, ${out.blocks} blocks, entrance ${out.facing}${out.warnings.length ? `; ${out.warnings.join('; ')}` : ''}. build_plan template=${name} preview=true to check it`,
         { name, size: [out.width, out.depth, out.height], blocks: out.blocks, warnings: out.warnings })
@@ -250,7 +270,7 @@ const blueprintCapture = defineAction({
         meta: { tags: tagList(p.tags) ?? guessTags(`${p.name} ${p.description ?? ''}`, names), author: author(ctx), source: `captured at ${fmtPos(min)} to ${fmtPos(max)}`, created: today() }
       })
       parseBlueprint(out.yaml, p.name)
-      const saved = writeLearned(learnedDir(agent), p.name, out.yaml, p.overwrite)
+      const saved = writeLearned(learnedDir(agent), p.name, withSurvival(out.yaml, p.name), p.overwrite)
       ctx.log.info('blueprint captured', { name: p.name, min: fmtPos(min), max: fmtPos(max), blocks: out.blocks, saved })
       return ok(`saved ${p.name}: ${out.width}x${out.depth}x${out.height}, ${out.blocks} blocks, entrance ${out.facing}${out.warnings.length ? `; ${out.warnings.join('; ')}` : ''}. build template=${p.name} builds it again`,
         { name: p.name, size: [out.width, out.depth, out.height], blocks: out.blocks, min, max, warnings: out.warnings })
@@ -308,7 +328,8 @@ const blueprintDesign = defineAction({
       created: today(),
       size: [bp.width, bp.depth, bp.height],
       blocks: solidCells(bp.cells).length,
-      materials: top(materialSummary(bp))
+      materials: top(materialSummary(bp)),
+      ...survivalMeta(survivalReport(bp))
     })
     try {
       writeLearned(learnedDir(ctx.agent), bp.name, yaml, p.overwrite)

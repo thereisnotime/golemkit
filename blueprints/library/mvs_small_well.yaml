@@ -8,11 +8,14 @@ meta:
   source: https://github.com/Moog-s-Mods/MoogsVoyagerStructures
   url: https://raw.githubusercontent.com/Moog-s-Mods/MoogsVoyagerStructures/5edd298fec7bd7e07d950f448f95cac2a92e0dbe/src/main/resources/data/mvs/structure/1_21_0/well/small_well.nbt
   license: LGPL-3.0
+  license_file: licenses/Moog-s-Mods-MoogsVoyagerStructures.txt
   sha256: 52b8c27439e2f563d1ecda0887db9144ee853add7ab928bf6d5036857901c4f5
   created: 2026-11-21
   size: [ 8, 6, 5 ]
   blocks: 52
   materials: { dirt: 20, spruce_trapdoor: 9, stone_brick_wall: 5, stone_brick_stairs: 4, dark_oak_fence: 4, spruce_stairs: 4 }
+  feasibility: mostly
+  uncraftable: { chain: 2 }
 roles:
   wood_fence: { default: dark_oak_fence, accept: "^(oak|spruce|birch|jungle|acacia|dark_oak|mangrove|cherry|pale_oak)_fence$", wood: true }
   wood_trapdoor: { default: spruce_trapdoor, accept: "^(oak|spruce|birch|jungle|acacia|dark_oak|mangrove|cherry|pale_oak)_trapdoor$", wood: true }

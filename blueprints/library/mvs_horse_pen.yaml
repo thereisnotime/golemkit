@@ -8,11 +8,15 @@ meta:
   source: https://github.com/Moog-s-Mods/MoogsVoyagerStructures
   url: https://raw.githubusercontent.com/Moog-s-Mods/MoogsVoyagerStructures/5edd298fec7bd7e07d950f448f95cac2a92e0dbe/src/main/resources/data/mvs/structure/1_21_0/horse_pen.nbt
   license: LGPL-3.0
+  license_file: licenses/Moog-s-Mods-MoogsVoyagerStructures.txt
   sha256: 2c3f9907896d698cd14ef954cb792feae8cd7bcb012a75ca76c59b07b4a0744b
   created: 2026-11-21
   size: [ 7, 7, 6 ]
   blocks: 129
   materials: { spruce_trapdoor: 35, spruce_slab: 29, stripped_oak_log: 12, spruce_stairs: 12, oak_trapdoor: 9, oak_fence: 8 }
+  feasibility: creative
+  uncraftable: { lantern: 2, cauldron: 1, hay_block: 1, iron_bars: 1 }
+  unplaceable: 24
 roles:
   wood_planks: { default: spruce_planks, accept: "^(oak|spruce|birch|jungle|acacia|dark_oak|mangrove|cherry|pale_oak)_planks$", wood: true }
   wood_fence: { default: oak_fence, accept: "^(oak|spruce|birch|jungle|acacia|dark_oak|mangrove|cherry|pale_oak)_fence$", wood: true }

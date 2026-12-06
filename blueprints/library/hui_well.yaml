@@ -8,11 +8,14 @@ meta:
   source: https://github.com/Silicon23/MoreChineseStructures
   url: https://raw.githubusercontent.com/Silicon23/MoreChineseStructures/3da53915cd7658b5085f5926ff0205ebd30ee9d9/data/mcs/structure/village/hui/plains_well_1.nbt
   license: MIT
+  license_file: licenses/Silicon23-MoreChineseStructures.txt
   sha256: 53c48a26cb633e924f1e05cf4e8cfc663d05125d51b03add40883b74117ba130
   created: 2026-11-21
   size: [ 11, 11, 12 ]
   blocks: 491
   materials: { dirt: 92, polished_andesite: 80, tuff_brick_stairs: 48, polished_andesite_stairs: 36, spruce_planks: 36, oak_stairs: 28 }
+  feasibility: creative
+  uncraftable: { polished_andesite: 80, chiseled_tuff_bricks: 24, lectern: 20, nether_brick_wall: 12, chiseled_stone_bricks: 9, polished_deepslate: 6, deepslate_bricks: 4, lantern: 4, anvil: 1, chipped_anvil: 1 }
 roles:
   wood_fence_gate: { default: oak_fence_gate, accept: "^(oak|spruce|birch|jungle|acacia|dark_oak|mangrove|cherry|pale_oak)_fence_gate$", wood: true }
   wood_slab: { default: spruce_slab, accept: "^(oak|spruce|birch|jungle|acacia|dark_oak|mangrove|cherry|pale_oak)_slab$", wood: true }

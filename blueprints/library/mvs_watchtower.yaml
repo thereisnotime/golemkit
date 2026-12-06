@@ -8,11 +8,16 @@ meta:
   source: https://github.com/Moog-s-Mods/MoogsVoyagerStructures
   url: https://raw.githubusercontent.com/Moog-s-Mods/MoogsVoyagerStructures/5edd298fec7bd7e07d950f448f95cac2a92e0dbe/src/main/resources/data/mvs/structure/1_21_0/small_pillager_tower.nbt
   license: LGPL-3.0
+  license_file: licenses/Moog-s-Mods-MoogsVoyagerStructures.txt
   sha256: 27d4c0dcb24fde99cc8f177144a9d9aa349e6c835eaece76c2295d2aae6a9276
   created: 2026-11-21
   size: [ 13, 13, 27 ]
   blocks: 1085
   materials: { spruce_log: 166, cobblestone: 144, dark_oak_stairs: 135, dark_oak_fence: 89, dark_oak_slab: 88, dark_oak_planks: 67 }
+  feasibility: mostly
+  uncraftable: { dark_oak_sign: 16, light_gray_wool: 14, white_banner: 12, polished_andesite: 11, dead_tube_coral_block: 9, lantern: 4, hay_block: 3, chain: 2, bell: 1 }
+  unplaceable: 8
+  floating: 8
 roles:
   wood_log: { default: spruce_log, accept: "^(oak|spruce|birch|jungle|acacia|dark_oak|mangrove|cherry|pale_oak)_(log|wood)$", wood: true }
   wood_trapdoor: { default: dark_oak_trapdoor, accept: "^(oak|spruce|birch|jungle|acacia|dark_oak|mangrove|cherry|pale_oak)_trapdoor$", wood: true }

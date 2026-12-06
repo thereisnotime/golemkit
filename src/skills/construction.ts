@@ -21,7 +21,7 @@ import { wantsForRoles, type RoleWants } from './materials.ts'
 import { gatherFromSources } from './materialSources.ts'
 import { takeItemsFromOwnChests } from './containers.ts'
 import { isCreative, takeFromCreative } from './creative.ts'
-import { libraryDirs, loadLibrary } from './blueprint-library.ts'
+import { agentLibrary, libraryDirs } from './blueprint-library.ts'
 import { chooseMethod, creativeSettings, cellBlocks, planCommands, runCommands, handPause, BUILD_METHODS, type BuildMethod } from './creative-build.ts'
 import { baseAnchored } from '../core/baseAnchored.ts'
 
@@ -148,8 +148,8 @@ export function blueprintDirs (agent?: Pick<Agent, 'settings' | 'dataDir'>): str
   return libraryDirs(agent).map(d => d.dir)
 }
 
-/** Every blueprint this bot can build (cached until a file changes). */
-const allBlueprints = (agent: Pick<Agent, 'settings' | 'dataDir'>) => loadLibrary(libraryDirs(agent))
+/** Every blueprint this bot can build (the libraries, cached until a file changes, and the generated ones). */
+const allBlueprints = (agent: Pick<Agent, 'settings' | 'dataDir' | 'storage'>) => agentLibrary(agent)
 
 /** Ground y below a column (for explicit x/z without y). */
 function groundY (bot: Bot, x: number, z: number): number | null {

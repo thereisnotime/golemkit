@@ -8,11 +8,15 @@ meta:
   source: https://github.com/Moog-s-Mods/MoogsVoyagerStructures
   url: https://raw.githubusercontent.com/Moog-s-Mods/MoogsVoyagerStructures/5edd298fec7bd7e07d950f448f95cac2a92e0dbe/src/main/resources/data/mvs/structure/1_21_0/houses/barn.nbt
   license: LGPL-3.0
+  license_file: licenses/Moog-s-Mods-MoogsVoyagerStructures.txt
   sha256: 1ae87acee01763027ba45f3fec1d0e96f02990f08fb0d098b4adea9c4b79f653
   created: 2026-11-21
   size: [ 15, 18, 10 ]
   blocks: 803
   materials: { spruce_slab: 178, oak_planks: 109, spruce_trapdoor: 99, spruce_stairs: 96, stripped_spruce_log: 86, spruce_planks: 64 }
+  feasibility: mostly
+  uncraftable: { lantern: 12, barrel: 8, bookshelf: 2, loom: 2, oak_sign: 2, lightning_rod: 1, water_cauldron: 1 }
+  unplaceable: 14
 roles:
   wood_slab: { default: spruce_slab, accept: "^(oak|spruce|birch|jungle|acacia|dark_oak|mangrove|cherry|pale_oak)_slab$", wood: true }
   wood_trapdoor: { default: spruce_trapdoor, accept: "^(oak|spruce|birch|jungle|acacia|dark_oak|mangrove|cherry|pale_oak)_trapdoor$", wood: true }

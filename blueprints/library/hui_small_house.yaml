@@ -8,11 +8,14 @@ meta:
   source: https://github.com/Silicon23/MoreChineseStructures
   url: https://raw.githubusercontent.com/Silicon23/MoreChineseStructures/3da53915cd7658b5085f5926ff0205ebd30ee9d9/data/mcs/structure/village/hui/plains_small_house_1.nbt
   license: MIT
+  license_file: licenses/Silicon23-MoreChineseStructures.txt
   sha256: 40b59d400652ff07aa8ee91ab207bc85af799eb4c6ad166e1efd5bba213732cb
   created: 2026-11-21
   size: [ 7, 7, 7 ]
   blocks: 164
   materials: { deepslate_tile_slab: 55, smooth_quartz: 41, andesite: 20, polished_andesite: 14, calcite: 8, spruce_fence: 7 }
+  feasibility: creative
+  uncraftable: { smooth_quartz: 41, polished_andesite: 14, calcite: 8, white_concrete: 3, white_concrete_powder: 2, barrel: 1, lantern: 1, spruce_pressure_plate: 1 }
 roles:
   wood_door: { default: jungle_door, accept: "^(oak|spruce|birch|jungle|acacia|dark_oak|mangrove|cherry|pale_oak)_door$", wood: true, kind: door }
   wood_stairs: { default: spruce_stairs, accept: "^(oak|spruce|birch|jungle|acacia|dark_oak|mangrove|cherry|pale_oak)_stairs$", wood: true }
