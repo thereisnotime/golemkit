@@ -130,7 +130,8 @@ export function readSituation (bot: Bot, agent: Agent, o: SituationOpts = {}): S
     const lit = t.name === 'creeper' && e ? creeperFuseLit(e) : false
     return {
       name: t.name, dist: t.dist, los: t.los, reachable: t.reachable, lit, litMs: lit ? litFor(bot, e) : 0,
-      baby: md?.[16] === true, inWater: bot.blockAt(t.pos as any)?.name === 'water', health: typeof md?.[9] === 'number' ? md[9] as number : null
+      baby: md?.[16] === true, inWater: bot.blockAt(t.pos as any)?.name === 'water', health: typeof md?.[9] === 'number' ? md[9] as number : null,
+      burning: (f => typeof f === 'number' && (f & 1) === 1)(md?.[0])
     }
   })
   const home = getHome(agent)

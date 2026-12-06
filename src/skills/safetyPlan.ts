@@ -42,6 +42,10 @@
 // carrying on does too. Pax "fled" from a pillager 2299 times from a sealed pit, each run a
 // success without a step.
 //
+// Fire: a burning zombie's hits set the bot alight (0.3 and 2 s per difficulty level, through
+// armour), so fighting it costs the fire too; an undead burning by day dies by itself, so its
+// contact ends there and a slow one is not worth turning on.
+//
 // Being out at night costs `nightDps` a second, scaled by armour and weapon. Burning adds a point a
 // second for the fire left (`burningS`: 8 s after fire, 15 after lava) to every option, so the
 // chance of dying counts it. The option with the
@@ -113,6 +117,8 @@ export interface SafetyThreat {
   health?: number | null
   /** A melee mob has a way to the bot (not walled out). Default true. */
   reachable?: boolean
+  /** On fire (entity flag): a burning zombie's hits set the bot on fire; by day an undead one burns down by itself. */
+  burning?: boolean
 }
 
 export interface SafetySituation {
@@ -254,6 +260,15 @@ const MOB_HP: Record<string, number> = {
   guardian: 30, elder_guardian: 80, wither_skeleton: 20, zombified_piglin: 20, wolf: 8, polar_bear: 30, bee: 10, goat: 10
 }
 
+/** Fire damage a second while burning (vanilla: 1 every 20 ticks; armour does not stop it). */
+const FIRE_DPS = 1
+/** Zombie kin: a hit from one that is on fire sets the target on fire (vanilla Zombie.doHurtTarget). */
+const IGNITERS = new Set(['zombie', 'husk', 'drowned', 'zombie_villager', 'zombified_piglin'])
+/** Undead that catch fire in the sun (a helmet aside) and burn down to nothing. */
+const SUN_BURNS = new Set(['zombie', 'zombie_villager', 'drowned', 'skeleton', 'stray', 'bogged', 'phantom'])
+/** Chance a burning zombie's hit sets the target on fire, and for how many seconds: 0.3 and 2 per difficulty level. */
+const IGNITE: Record<Difficulty, { p: number, s: number }> = { peaceful: { p: 0, s: 0 }, easy: { p: 0.3, s: 2 }, normal: { p: 0.6, s: 4 }, hard: { p: 0.9, s: 6 } }
+
 const round = (x: number) => Math.round(x * 10) / 10
 
 /** Standard normal CDF (Abramowitz and Stegun 7.1.26). */
@@ -329,10 +344,28 @@ function dps (t: SafetyThreat, c: Ctx): number {
   if (h.ranged && t.los === false) return 0
   const block = c.s.defence.shield ? c.o.shieldBlocks : 0
   const per = afterArmour(difficultyDamage(h.damage, c.s.difficulty), c.s.defence) * (1 - block)
-  return per / h.cooldown * (h.ranged ? RANGED_ACC : 1)
+  // a burning zombie's hits keep the bot alight while it is in contact (fire goes through armour)
+  const fire = ignites(t, c) ? Math.min(FIRE_DPS, ignite(c).p * ignite(c).s * FIRE_DPS / h.cooldown) * (1 - block) : 0
+  return per / h.cooldown * (h.ranged ? RANGED_ACC : 1) + fire
 }
 
 const perHit = (t: SafetyThreat, c: Ctx) => dps(t, c) * (mobHit(t.name)?.cooldown ?? 1)
+
+const ignite = (c: Ctx) => IGNITE[c.s.difficulty ?? 'normal']
+/** A melee hit from this mob may set the bot on fire: zombie kin on fire, not under water. */
+const ignites = (t: SafetyThreat, c: Ctx) => !!t.burning && IGNITERS.has(t.name) && !c.s.inWater && !(t.name === 'drowned' && t.inWater)
+/** The fire that goes on after contact with a burning zombie ends, from `hits` landed hits. */
+function afterburn (t: SafetyThreat, c: Ctx, hits: number): number {
+  if (!ignites(t, c) || hits <= 0) return 0
+  const { p, s } = ignite(c)
+  const block = c.s.defence.shield ? c.o.shieldBlocks : 0
+  return (1 - (1 - p * (1 - block)) ** hits) * s * FIRE_DPS
+}
+/** Seconds a mob burning in daylight has left before the sun kills it (Infinity when it isn't). */
+function burnLife (t: SafetyThreat, c: Ctx): number {
+  if (!t.burning || !SUN_BURNS.has(t.name) || c.s.night || c.s.dark || t.inWater) return Infinity
+  return (t.health && t.health > 0 ? t.health : MOB_HP[t.name] ?? 20) / FIRE_DPS
+}
 
 /** Seconds until a mob hits: melee walks up (babies and drowned in water faster), a shooter in range with a line shoots now. */
 function arrival (t: SafetyThreat): number {
@@ -363,10 +396,13 @@ const here = (s: SafetySituation): 'open' | 'roofed' | 'sealed' => s.sealed || s
 
 type Cost = { damage: number, extra?: number, params?: Record<string, unknown>, why: string } | string
 
-/** Undefended: every mob hits from when it arrives until the horizon. */
+/** Undefended: every mob hits from when it arrives until the horizon (or until the sun burns it down). */
 function undefended (threats: readonly SafetyThreat[], c: Ctx, seconds: number): number {
   let d = 0
-  for (const t of threats) d += dps(t, c) * Math.max(0, seconds - arrival(t))
+  for (const t of threats) {
+    const contact = Math.max(0, Math.min(seconds, burnLife(t, c)) - arrival(t))
+    d += dps(t, c) * contact + (contact < seconds ? afterburn(t, c, contact / (mobHit(t.name)?.cooldown ?? 1)) : 0)
+  }
   return d
 }
 
@@ -403,7 +439,9 @@ function fight (c: Ctx, threats = c.s.threats): Cost {
     const landed = ranged(m) || s.inWater ? 1 : o.landed * (m.baby ? 1.4 : 1)
     // walking up to a shooter behind a raised shield: most of its arrows hit the shield
     const raised = shield ? Math.min(walks[i]!, H) * SHIELD_RAISED : 0
-    damage += dps(m, c) * Math.min(1, landed) * Math.max(0, Math.min(ends[i]!, H) - arrival(m) - raised)
+    // in contact until it dies (to the sword, or to the sun when it burns by day); a burning zombie leaves the bot alight after
+    const contact = Math.max(0, Math.min(ends[i]!, H, arrival(m) + burnLife(m, c)) - arrival(m) - raised)
+    damage += dps(m, c) * Math.min(1, landed) * contact + afterburn(m, c, contact * Math.min(1, landed) / (mobHit(m.name)?.cooldown ?? 1))
   })
   damage += exposure(c, here(s)) * Math.max(0, H - t)
   const what = [...new Set(order.map(m => m.name))].join(', ')
@@ -422,10 +460,13 @@ function flee (c: Ctx, threats = c.s.threats): Cost {
   let damage = 0
   for (const t of close) {
     if (ranged(t)) damage += dps(t, c) * (shooting(t) ? Math.min(4, (RANGED_REACH - t.dist) / (sprint ? SPRINT : WALK) + 1) : 0)
-    else damage += perHit(t, c) * ((t.dist <= 3 ? o.turnHits : 0) + (!sprint && t.dist <= 6 ? 1 : 0))
+    else {
+      const hits = (t.dist <= 3 ? o.turnHits : 0) + (!sprint && t.dist <= 6 ? 1 : 0)
+      damage += perHit(t, c) * hits + afterburn(t, c, hits)
+    }
   }
-  // they are still about afterwards: a slow zombie follows, a shooter takes another shot
-  damage += close.reduce((a, t) => a + (t.dist <= 8 || shooting(t) ? perHit(t, c) : 0), 0)
+  // they are still about afterwards: a slow zombie follows (unless the sun burns it down first), a shooter takes another shot
+  damage += close.reduce((a, t) => a + ((t.dist <= 8 && burnLife(t, c) > 10) || shooting(t) ? perHit(t, c) : 0), 0)
   // cornered (a walled yard, a cliff edge): the melee mobs catch up when the room runs out and keep on
   const cornered = s.runRoom != null && s.runRoom < FLEE_ROOM
   if (cornered) {

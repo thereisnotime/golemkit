@@ -7,7 +7,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
-  safetyPlan, safetySettings, deathChance, swellChance, exitPoint, toDawnS, runRoom, SAFETY_DEFAULTS, SafetySchema,
+  safetyPlan, safetySettings, burningSeconds, deathChance, swellChance, exitPoint, toDawnS, runRoom, SAFETY_DEFAULTS, SafetySchema,
   threatens, alreadyDone, noteSafetyRun, ineffectiveOptions, newSafetyProgress, threatNames,
   type SafetySituation, type SafetyThreat, type SafetyProgress
 } from '../src/skills/safetyPlan.ts'
@@ -269,6 +269,68 @@ test('more health never makes fighting the same mobs worse', () => {
     const hi = loss(18)
     if (lo !== undefined && hi !== undefined) assert.ok(hi <= lo + 1e-9)
   }
+})
+
+test('fire: a burning zombie costs its fire on top of its hits, in every option it touches (any mix, gear, difficulty)', () => {
+  // Pax, 2026-12-03: burned to a crisp fighting zombies on a summer morning (death loop, mostly fire)
+  const r = rng(21)
+  for (let i = 0; i < 400; i++) {
+    const threats: SafetyThreat[] = Array.from({ length: 1 + Math.floor(r() * 3) }, () => ({ name: pick(r, ['zombie', 'husk', 'zombie_villager', 'drowned']), dist: between(r, 1, 10) }))
+    const base = sit({ health: Math.ceil(between(r, 4, 20)), weapon: pick(r, WEAPONS), defence: r() > 0.5 ? ironSet : bare, difficulty: pick(r, ['easy', 'normal', 'hard'] as const), night: true, toDawnS: 400, threats, hasFood: false })
+    const lit = { ...base, threats: threats.map(t => ({ ...t, burning: true })) }
+    const cost = (s: SafetySituation, o: string) => safetyPlan(s).scores.find(x => x.option === o)?.damage
+    // at night nothing burns down, so a burning zombie is only worse
+    for (const o of ['fight', 'flee', 'none']) {
+      const a = cost(base, o)
+      const b = cost(lit, o)
+      if (a !== undefined && b !== undefined) assert.ok(b >= a, `${o}: ${b} < ${a} ${JSON.stringify(lit)}`)
+    }
+  }
+})
+
+test('fire: zombies burning by day never make a fight likelier, and often keep the bot off them until the sun is done', () => {
+  const r = rng(22)
+  let flips = 0
+  for (let i = 0; i < 1000; i++) {
+    const n = 1 + Math.floor(r() * 3)
+    const dist = between(r, 1.2, 12)
+    const names = Array.from({ length: n }, () => pick(r, ['zombie', 'zombie_villager', 'husk']))
+    const same = {
+      health: Math.ceil(between(r, 4, 20)), weapon: pick(r, WEAPONS), defence: r() > 0.5 ? ironSet : bare, difficulty: pick(r, ['easy', 'normal', 'hard'] as const),
+      food: 20, hasFood: false, runRoom: 24
+    }
+    const cold = safetyPlan(sit({ ...same, threats: names.map((name, k) => ({ name, dist: dist + k })) }))
+    const hot = safetyPlan(sit({ ...same, threats: names.map((name, k) => ({ name, dist: dist + k, burning: true })) }))
+    if (cold.option !== 'fight') assert.notEqual(hot.option, 'fight', `${JSON.stringify(names)} at ${dist}: ${hot.why}`)
+    if (cold.option === 'fight' && hot.option !== 'fight') flips++
+  }
+  assert.ok(flips > 0, 'burning zombies never changed a fight')
+  // the same mob in reach, not burning, with a sword: still a fight (the slow-melee rule)
+  const d = safetyPlan(sit({ health: 14, weapon: stone, hasFood: false, threats: [{ name: 'zombie', dist: 1.2 }], canDig: false, canPlace: false }))
+  assert.equal(d.option, 'fight', d.why)
+  // hurt with a wooden sword, a burning zombie on it: not a fight
+  const hurt = safetyPlan(sit({ health: 6, weapon: wood, hasFood: false, runRoom: 24, threats: [{ name: 'zombie', dist: 3, burning: true }] }))
+  assert.notEqual(hurt.option, 'fight', hurt.why)
+})
+
+test('fire: the bot burning counts its fire against its health in every option, never less likely to die', () => {
+  const r = rng(23)
+  for (let i = 0; i < 1000; i++) {
+    const s = randomSituation(r)
+    if (s.inWater) continue
+    const cold = safetyPlan({ ...s, burningS: 0 })
+    const hot = safetyPlan({ ...s, burningS: 4 })
+    if (cold.urgent || !cold.scores.length) continue
+    for (const x of hot.scores) {
+      const y = cold.scores.find(z => z.option === x.option)
+      if (y && x.option !== 'eat') {
+        assert.ok(x.death >= y.death, `${x.option}: ${x.death} < ${y.death}`)
+        assert.ok(Math.abs(x.damage - y.damage - 4) < 0.11, `${x.option}: ${x.damage} vs ${y.damage}`)
+      }
+    }
+  }
+  // in water the fire is out
+  assert.equal(burningSeconds({ burning: true, inWater: true }), 0)
 })
 
 test('creepers walking up: the blast risk of hitting grows with the hits it takes', () => {
