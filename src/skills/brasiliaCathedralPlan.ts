@@ -200,7 +200,7 @@ export function designBrasilia (raw: Partial<BrasiliaOptions> = {}): BrasiliaDes
       } else if (rho < poolOut) {
         if (o.pool) {
           // the reflecting pool, two deep (one over the tunnel)
-          const overTunnel = Math.abs(dx) <= 2 && dz > 0
+          const overTunnel = Math.abs(dx) <= 3 && dz > 0
           set(x, gl - 3, z, FOOTING)
           set(x, gl - 2, z, overTunnel ? DARK : RIB)
           set(x, gl - 1, z, overTunnel ? DARK : 'water')
@@ -249,14 +249,19 @@ export function designBrasilia (raw: Partial<BrasiliaOptions> = {}): BrasiliaDes
     }
   }
 
-  // -------- 3. the entrance: a dark ramp down from the plaza and a tunnel under the pool into the nave
+  // -------- 3. the entrance: a dark ramp down from the plaza and a tunnel under the pool into the
+  // nave, 5 wide, steps two deep (a gentle walk down), a white portal with lights at its head so it
+  // reads from the plaza (the real one is a plain dark cut, easy to miss from above)
+  const half = 2 // clear half width (5 wide); the side walls at half + 1
+  const steps = gl - 1 // from the nave floor (layer 1) up to the plaza's surface
+  const rampEnd = zOpen + 2 * steps // the last step, flush with the plaza
   const zTunnel = cz + Math.floor(ringIn) - 1
-  for (let z = zTunnel; z <= zOpen + 4; z++) {
-    for (let dx = -2; dx <= 2; dx++) {
+  for (let z = zTunnel; z <= rampEnd; z++) {
+    for (let dx = -half - 1; dx <= half + 1; dx++) {
       const x = cx + dx
       const rho = Math.hypot(dx, z - cz)
       if (rho < ringIn) continue // inside the nave already
-      const edge = Math.abs(dx) === 2
+      const edge = Math.abs(dx) === half + 1
       if (z < zOpen) {
         // the tunnel: floor, two clear, a ceiling (the ring, the pool floor or the plaza's underside)
         if (edge) { for (let y = 1; y <= gl - 1; y++) if (g.get(x, y, z) !== RING) set(x, y, z, DARK); continue }
@@ -266,20 +271,34 @@ export function designBrasilia (raw: Partial<BrasiliaOptions> = {}): BrasiliaDes
         if (g.get(x, 4, z) !== RING && g.get(x, 4, z) !== 'water') set(x, 4, z, DARK)
         continue
       }
-      // the open cut: a landing, then four steps up to the plaza going south, walls and a parapet
-      const j = z - zOpen // 0 landing, 1..4 steps
+      // the open cut: a landing, then the steps up to the plaza going south, two cells each, walls and a parapet
+      const j = z - zOpen // 0 landing, then 1..2*steps
       if (edge) {
         for (let y = 1; y <= gl; y++) set(x, y, z, DARK)
         set(x, gl + 1, z, 'polished_blackstone_wall')
         continue
       }
-      const stepY = j === 0 ? 1 : 1 + j
+      const k = Math.ceil(j / 2) // which step
+      const stepY = 1 + k
+      const front = j % 2 === 1 // the first cell of a step is the stair, the second its tread
       for (let y = 1; y < stepY; y++) set(x, y, z, DARK)
-      set(x, stepY, z, j === 0 ? DARK : 'polished_deepslate_stairs[facing=south,half=bottom]')
+      set(x, stepY, z, j === 0 ? DARK : front ? 'polished_deepslate_stairs[facing=south,half=bottom]' : DARK)
       for (let y = stepY + 1; y <= gl + 2; y++) set(x, y, z, 'air')
     }
   }
-  for (let dx = -2; dx <= 2; dx++) set(cx + dx, gl + 1, zOpen - 1, 'polished_blackstone_wall')
+  for (let dx = -half - 1; dx <= half + 1; dx++) set(cx + dx, gl + 1, zOpen - 1, 'polished_blackstone_wall')
+  // the portal at the head of the ramp: white posts with lights on top, a lintel with lights under it
+  const zp = rampEnd + 1
+  for (const sx of [-1, 1]) {
+    const x = cx + sx * (half + 1)
+    for (let y = gl + 1; y <= gl + 4; y++) set(x, y, zp, y === gl + 4 ? LIGHT : 'smooth_quartz')
+    set(x, gl + 5, zp, 'smooth_quartz')
+  }
+  for (let dx = -half; dx <= half; dx++) {
+    set(cx + dx, gl + 5, zp, 'smooth_quartz')
+    set(cx + dx, gl + 4, zp, dx === 0 ? LIGHT : 'air')
+    for (let y = gl + 1; y <= gl + 3; y++) set(cx + dx, y, zp, 'air')
+  }
 
   // -------- 4. the evangelists: four bronze figures on the plaza by the ramp
   if (o.statues) {
