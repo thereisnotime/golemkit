@@ -11,7 +11,11 @@
 // it (supported, lit, reachable, melt-safe, fits the site), `palaceBlueprint` turns it into a
 // Blueprint the normal builder executes, and `palaceTopView` / `palaceFrontView` print it.
 // Unit tests: test/ice-palace.test.ts.
-import type { Blueprint, Cell, Role } from './blueprint.ts'
+import type { Blueprint } from './blueprint.ts'
+import {
+  Grid, UNSET, AIR, nameOf, viewOf, gridView, transparent, lightLevels, lightUp, floatingBlocks, lightAndWalk, blockCounts, voxelBlueprint, topView, frontView,
+  type VoxelDesign, type Materials, type View
+} from './voxelPlan.ts'
 
 // ------------------------------------------------------------------ options
 
@@ -124,25 +128,20 @@ const SEE_THROUGH = new Set(['light_blue_stained_glass', 'white_stained_glass', 
 const LIGHT_HOSTS = new Set(['packed_ice', 'blue_ice', 'snow_block', 'quartz_block', 'calcite', 'polished_diorite'])
 const GRAVITY = /sand$|gravel|concrete_powder|^snow$|anvil|scaffolding|dragon_egg|pointed_dripstone|suspicious/
 
-const nameOf = (key: string) => key.replace(/\[.*$/, '')
+/** What the palace's blocks do for light, spawning and standing. */
+export const PALACE_MATERIALS: Materials = {
+  lights: LIGHTS,
+  passes: k => SEE_THROUGH.has(nameOf(k)),
+  noSpawn: k => SEE_THROUGH.has(nameOf(k)),
+  noStand: k => nameOf(k) === 'diorite_wall'
+}
 
 // ------------------------------------------------------------------ the grid
 
-/** Cell values: 0 = don't care (the world as it is), 1 = air (must be clear), 2+ = palette index. */
-export const UNSET = 0
-export const AIR = 1
+export { UNSET, AIR }
 
-export interface PalaceDesign {
+export interface PalaceDesign extends VoxelDesign {
   options: PalaceOptions
-  width: number
-  depth: number
-  height: number
-  /** Index = (y * depth + z) * width + x. */
-  cells: Uint16Array
-  /** Value -> block key ("quartz_stairs[facing=north,half=bottom]", "footing"); 0 and 1 are "" and "air". */
-  palette: string[]
-  /** Layer of the ground surface (the top footing layer). */
-  groundLayer: number
   /** Where the palace starts and where the keep hall is (local), for reachability. */
   start: { x: number, y: number, z: number }
   hall: { x: number, y: number, z: number }
@@ -150,38 +149,6 @@ export interface PalaceDesign {
   extraLights: number
   /** Plain ice turned into glass because a light would melt it. */
   iceToGlass: number
-}
-
-class Grid {
-  readonly w: number
-  readonly h: number
-  readonly d: number
-  readonly cells: Uint16Array
-  readonly palette: string[] = ['', 'air']
-  private readonly index = new Map<string, number>([['', 0], ['air', 1]])
-  constructor (w: number, h: number, d: number) {
-    this.w = w; this.h = h; this.d = d
-    this.cells = new Uint16Array(w * h * d)
-  }
-
-  in (x: number, y: number, z: number): boolean {
-    return x >= 0 && y >= 0 && z >= 0 && x < this.w && y < this.h && z < this.d
-  }
-
-  idx (x: number, y: number, z: number): number { return (y * this.d + z) * this.w + x }
-  val (key: string): number {
-    let v = this.index.get(key)
-    if (v === undefined) { v = this.palette.length; this.palette.push(key); this.index.set(key, v) }
-    return v
-  }
-
-  set (x: number, y: number, z: number, key: string): void {
-    if (this.in(x, y, z)) this.cells[this.idx(x, y, z)] = this.val(key)
-  }
-
-  get (x: number, y: number, z: number): string {
-    return this.in(x, y, z) ? this.palette[this.cells[this.idx(x, y, z)]!]! : ''
-  }
 }
 
 // ------------------------------------------------------------------ shapes
@@ -616,7 +583,7 @@ export function designIcePalace (raw: Partial<PalaceOptions> & { scale?: number 
   cone(cx, czk, crownY, Math.max(2, r3 - 1), o.spireHeight, true)
 
   // 6. light every surface a mob could spawn on; then keep plain ice away from light
-  const extraLights = lightUp(g, groundLayer)
+  const extraLights = lightUp(g, groundLayer, PALACE_MATERIALS, LIGHT_HOSTS, (x, _y, z) => ((x + z) % 2 ? 'pearlescent_froglight' : 'sea_lantern'))
   const iceToGlass = meltSafe(g, groundLayer)
 
   return {
@@ -634,129 +601,11 @@ export function designIcePalace (raw: Partial<PalaceOptions> & { scale?: number 
   }
 }
 
-// ------------------------------------------------------------------ light, support, walking
-
-interface View {
-  w: number
-  h: number
-  d: number
-  /** Block key at a cell ('' = don't care, 'air'). */
-  at: (x: number, y: number, z: number) => string
-  groundLayer: number
-}
-
-const viewOf = (d: Pick<PalaceDesign, 'width' | 'height' | 'depth' | 'cells' | 'palette' | 'groundLayer'>): View => ({
-  w: d.width,
-  h: d.height,
-  d: d.depth,
-  groundLayer: d.groundLayer,
-  at: (x, y, z) => (x >= 0 && y >= 0 && z >= 0 && x < d.width && y < d.height && z < d.depth ? d.palette[d.cells[(y * d.depth + z) * d.width + x]!]! : '')
-})
-
-/** Unset cells at or under the ground layer are the ground itself. */
-const isGround = (v: View, y: number, key: string) => key === '' && y <= v.groundLayer
-/** Light goes through: air, unset above ground, glass, ice, stairs, walls. */
-function transparent (v: View, x: number, y: number, z: number): boolean {
-  const k = v.at(x, y, z)
-  if (k === 'air') return true
-  if (k === '') return y > v.groundLayer
-  return SEE_THROUGH.has(nameOf(k))
-}
-/** Nothing in the way of walking (air, or unset above the ground). */
-function open (v: View, x: number, y: number, z: number): boolean {
-  if (y >= v.h) return true
-  const k = v.at(x, y, z)
-  return k === 'air' || (k === '' && y > v.groundLayer)
-}
-/** Something to stand on (any design block, or the ground). */
-function solidUnder (v: View, x: number, y: number, z: number): boolean {
-  if (y < 0) return true
-  const k = v.at(x, y, z)
-  if (k === '') return y <= v.groundLayer
-  return k !== 'air' && nameOf(k) !== 'diorite_wall'
-}
-
-/**
- * Block light (0..15) of every cell: from each light block, minus one per step through cells
- * light passes. Out of the grid light is lost (conservative). Pure.
- */
-export function lightLevels (v: View, extra: number[] = [], into?: Uint8Array): Uint8Array {
-  const n = v.w * v.h * v.d
-  const light = into ?? new Uint8Array(n)
-  const buckets: number[][] = Array.from({ length: 16 }, () => [])
-  const push = (i: number, level: number) => { if (level > light[i]!) { light[i] = level; buckets[level]!.push(i) } }
-  if (!into) {
-    for (let y = 0; y < v.h; y++) for (let z = 0; z < v.d; z++) for (let x = 0; x < v.w; x++) if (LIGHTS.has(nameOf(v.at(x, y, z)))) push((y * v.d + z) * v.w + x, 15)
-  }
-  for (const i of extra) push(i, 15)
-  for (let level = 15; level > 1; level--) {
-    const list = buckets[level]!
-    for (let k = 0; k < list.length; k++) {
-      const i = list[k]!
-      if (light[i]! !== level) continue
-      const x = i % v.w
-      const rest = (i - x) / v.w
-      const z = rest % v.d
-      const y = (rest - z) / v.d
-      for (const [dx, dy, dz] of [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]] as const) {
-        const nx = x + dx
-        const ny = y + dy
-        const nz = z + dz
-        if (nx < 0 || ny < 0 || nz < 0 || nx >= v.w || ny >= v.h || nz >= v.d) continue
-        if (!transparent(v, nx, ny, nz)) continue
-        push((ny * v.d + nz) * v.w + nx, level - 1)
-      }
-    }
-  }
-  return light
-}
-
-/**
- * Cells where a mob could spawn: feet and head open, a full opaque design block underneath
- * (not glass, ice, stairs or a wall: nothing spawns on those). Pure.
- */
-export function spawnSurfaces (v: View): { x: number, y: number, z: number }[] {
-  const out: { x: number, y: number, z: number }[] = []
-  for (let y = 1; y < v.h; y++) {
-    for (let z = 0; z < v.d; z++) {
-      for (let x = 0; x < v.w; x++) {
-        if (!open(v, x, y, z) || !open(v, x, y + 1, z)) continue
-        const below = v.at(x, y - 1, z)
-        if (below === '' || below === 'air' || SEE_THROUGH.has(nameOf(below))) continue
-        out.push({ x, y, z })
-      }
-    }
-  }
-  return out
-}
-
-/** Adds lights (into a host block under or beside the cell) until every spawn surface is lit; returns how many. */
-function lightUp (g: Grid, groundLayer: number): number {
-  const v: View = { w: g.w, h: g.h, d: g.d, groundLayer, at: (x, y, z) => g.get(x, y, z) }
-  const light = lightLevels(v)
-  let added = 0
-  const idx = (x: number, y: number, z: number) => (y * g.d + z) * g.w + x
-  for (const s of spawnSurfaces(v)) {
-    if (light[idx(s.x, s.y, s.z)]! > 0) continue
-    // the block underneath, else a host beside or two below
-    const hosts = [[0, -1, 0], [1, -1, 0], [-1, -1, 0], [0, -1, 1], [0, -1, -1], [0, -2, 0]] as const
-    for (const [dx, dy, dz] of hosts) {
-      const x = s.x + dx
-      const y = s.y + dy
-      const z = s.z + dz
-      if (!LIGHT_HOSTS.has(nameOf(g.get(x, y, z)))) continue
-      g.set(x, y, z, (x + z) % 2 ? 'pearlescent_froglight' : 'sea_lantern')
-      lightLevels(v, [idx(x, y, z)], light)
-      added++
-      break
-    }
-  }
-  return added
-}
+// ------------------------------------------------------------------ melting
 
 /** Plain ice where block light is 12 or more melts: those become light blue glass. Returns how many. */
 function meltSafe (g: Grid, groundLayer: number): number {
-  const v: View = { w: g.w, h: g.h, d: g.d, groundLayer, at: (x, y, z) => g.get(x, y, z) }
+  const v = gridView(g, groundLayer, PALACE_MATERIALS)
   const light = lightLevels(v)
   let n = 0
   for (let y = 0; y < g.h; y++) {
@@ -785,34 +634,6 @@ function meltLight (v: View, light: Uint8Array, x: number, y: number, z: number)
   return best
 }
 
-/** Standing cells reachable on foot from `start` (steps up one, drops up to three). Pure. */
-export function walkable (v: View, start: { x: number, y: number, z: number }): Set<number> {
-  const idx = (x: number, y: number, z: number) => (y * v.d + z) * v.w + x
-  const stand = (x: number, y: number, z: number) => x >= 0 && z >= 0 && x < v.w && z < v.d && y > 0 && y < v.h &&
-    open(v, x, y, z) && open(v, x, y + 1, z) && solidUnder(v, x, y - 1, z)
-  const seen = new Set<number>()
-  if (!stand(start.x, start.y, start.z)) return seen
-  const q = [[start.x, start.y, start.z] as [number, number, number]]
-  seen.add(idx(start.x, start.y, start.z))
-  for (let i = 0; i < q.length; i++) {
-    const [x, y, z] = q[i]!
-    for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
-      const nx = x + dx
-      const nz = z + dz
-      for (const dy of [0, 1, -1, -2, -3]) {
-        const ny = y + dy
-        if (dy === 1 && !open(v, x, y + 2, z)) continue
-        if (dy < 0 && ![...Array(-dy).keys()].every(k => open(v, nx, y - k, nz) && open(v, nx, y + 1, nz))) continue
-        if (!stand(nx, ny, nz)) continue
-        const k = idx(nx, ny, nz)
-        if (!seen.has(k)) { seen.add(k); q.push([nx, ny, nz]) }
-        break
-      }
-    }
-  }
-  return seen
-}
-
 // ------------------------------------------------------------------ validation
 
 export interface PalaceCheck {
@@ -838,62 +659,17 @@ export interface PalaceCheck {
  * no blocks that fall. Pure.
  */
 export function validatePalace (d: PalaceDesign, site?: { width: number, depth: number }): PalaceCheck {
-  const v = viewOf(d)
+  const v = viewOf(d, PALACE_MATERIALS)
   const problems: string[] = []
   if (site && (d.width > site.width || d.depth > site.depth)) problems.push(`footprint ${d.width}x${d.depth} does not fit the site ${site.width}x${site.depth}`)
   const gravityBlocks = [...new Set(d.palette.slice(2).map(nameOf).filter(n => GRAVITY.test(n)))]
   if (gravityBlocks.length) problems.push(`blocks that fall: ${gravityBlocks.join(', ')}`)
-  // support: flood from the bottom layer and from blocks resting on the ground
-  const n = d.width * d.height * d.depth
-  const held = new Uint8Array(n)
-  const q: number[] = []
-  const isBlock = (i: number) => d.cells[i]! >= 2
-  for (let y = 0; y < d.height; y++) {
-    for (let z = 0; z < d.depth; z++) {
-      for (let x = 0; x < d.width; x++) {
-        const i = (y * d.depth + z) * d.width + x
-        if (!isBlock(i)) continue
-        if (y === 0 || isGround(v, y - 1, v.at(x, y - 1, z))) { held[i] = 1; q.push(i) }
-      }
-    }
-  }
-  for (let k = 0; k < q.length; k++) {
-    const i = q[k]!
-    const x = i % d.width
-    const rest = (i - x) / d.width
-    const z = rest % d.depth
-    const y = (rest - z) / d.depth
-    for (const [dx, dy, dz] of [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]] as const) {
-      const nx = x + dx
-      const ny = y + dy
-      const nz = z + dz
-      if (nx < 0 || ny < 0 || nz < 0 || nx >= d.width || ny >= d.height || nz >= d.depth) continue
-      const j = (ny * d.depth + nz) * d.width + nx
-      if (held[j] || !isBlock(j)) continue
-      held[j] = 1
-      q.push(j)
-    }
-  }
-  let floating = 0
-  for (let i = 0; i < n; i++) if (isBlock(i) && !held[i]) floating++
+  const floating = floatingBlocks(d, v)
   if (floating) problems.push(`${floating} blocks float`)
-  const light = lightLevels(v)
-  const at = (p: { x: number, y: number, z: number }) => (p.y * d.depth + p.z) * d.width + p.x
-  const darkSurfaces = spawnSurfaces(v).filter(s => light[at(s)] === 0).length
+  const { light, darkSurfaces, walk, darkWalkable } = lightAndWalk(d, v, d.start)
   if (darkSurfaces) problems.push(`${darkSurfaces} surfaces a mob could spawn on are dark`)
-  const walk = walkable(v, d.start)
-  let darkWalkable = 0
-  for (const i of walk) {
-    const x = i % d.width
-    const rest = (i - x) / d.width
-    const z = rest % d.depth
-    const y = (rest - z) / d.depth
-    // only cells over the palace count (the open ground round it is the world's)
-    if (v.at(x, y - 1, z) === '' ) continue
-    if (light[i] === 0) darkWalkable++
-  }
   if (darkWalkable) problems.push(`${darkWalkable} cells you can walk to are dark`)
-  const entranceReachable = walk.has(at(d.hall))
+  const entranceReachable = walk.has((d.hall.y * d.depth + d.hall.z) * d.width + d.hall.x)
   if (!entranceReachable) problems.push('the keep hall cannot be walked to from the staircase')
   let meltingIce = 0
   for (let y = 0; y < d.height; y++) for (let z = 0; z < d.depth; z++) for (let x = 0; x < d.width; x++) if (v.at(x, y, z) === 'ice' && meltLight(v, light, x, y, z) >= 12) meltingIce++
@@ -905,21 +681,7 @@ export function validatePalace (d: PalaceDesign, site?: { width: number, depth: 
 
 /** Blocks by name (footing counted under "footing"), and totals. Pure. */
 export function palaceCounts (d: PalaceDesign): { blocks: Record<string, number>, total: number, footing: number, air: number } {
-  const per = new Map<number, number>()
-  for (const v of d.cells) per.set(v, (per.get(v) ?? 0) + 1)
-  const blocks: Record<string, number> = {}
-  let total = 0
-  let footing = 0
-  let air = 0
-  for (const [v, n] of per) {
-    if (v === UNSET) continue
-    if (v === AIR) { air += n; continue }
-    const name = nameOf(d.palette[v]!)
-    if (name === FOOTING) footing += n
-    else total += n
-    blocks[name] = (blocks[name] ?? 0) + n
-  }
-  return { blocks: Object.fromEntries(Object.entries(blocks).sort((a, b) => b[1] - a[1])), total, footing, air }
+  return blockCounts(d, FOOTING)
 }
 
 /**
@@ -928,41 +690,12 @@ export function palaceCounts (d: PalaceDesign): { blocks: Record<string, number>
  * already there. Air cells must be clear. Pure.
  */
 export function palaceBlueprint (d: PalaceDesign, name = 'ice_palace'): Blueprint {
-  const roles: Record<string, Role> = {}
-  const role = (block: string): Role => ({ default: block, kind: 'block', optional: false, material: false, wood: false, gather: true })
-  const cells: Cell[] = []
-  const parsed = d.palette.map(k => {
-    if (k === '' || k === 'air') return null
-    const m = /^([a-z0-9_]+)(?:\[(.*)\])?$/.exec(k)!
-    const state = m[2] ? Object.fromEntries(m[2].split(',').map(p => p.split('=') as [string, string])) : undefined
-    return { role: m[1]!, state }
-  })
-  for (let y = 0; y < d.height; y++) {
-    for (let z = 0; z < d.depth; z++) {
-      for (let x = 0; x < d.width; x++) {
-        const v = d.cells[(y * d.depth + z) * d.width + x]!
-        if (v === UNSET) continue
-        if (v === AIR) { cells.push({ x, y, z, role: 'air' }); continue }
-        const p = parsed[v]!
-        if (!roles[p.role]) roles[p.role] = p.role === FOOTING ? { ...role('snow_block'), accept: FOOTING_ACCEPT } : role(p.role)
-        const cell: Cell = { x, y, z, role: p.role }
-        if (p.state) cell.state = p.state
-        cells.push(cell)
-      }
-    }
-  }
-  return {
+  return voxelBlueprint(d, {
     name,
     description: `Ice palace ${d.width}x${d.depth}, ${d.height} high: terrace, translucent walls, towers with spires, frozen courtyard, tiered keep with a crown and spire`,
     meta: { tags: ['castle', 'palace', 'ice', 'decoration'], source: 'designed (icePalacePlan)' },
-    facing: 'south',
-    site: 'here',
-    roles,
-    width: d.width,
-    depth: d.depth,
-    height: d.height,
-    cells
-  }
+    footing: { role: FOOTING, default: 'snow_block', accept: FOOTING_ACCEPT }
+  })
 }
 
 /** Blocks a survival bot would have to bring: everything but the footing that natural ground already fills. Pure. */
@@ -982,41 +715,12 @@ const glyph = (key: string) => GLYPH[nameOf(key)] ?? '?'
 
 /** Top view: the highest block of each column, north at the top. `step` 2 halves it. Pure. */
 export function palaceTopView (d: PalaceDesign, step = 1): string {
-  const v = viewOf(d)
-  const lines: string[] = []
-  for (let z = 0; z < d.depth; z += step) {
-    let line = ''
-    for (let x = 0; x < d.width; x += step) {
-      let ch = ' '
-      for (let y = d.height - 1; y >= 0; y--) {
-        const k = v.at(x, y, z)
-        if (k && k !== 'air') { ch = glyph(k); break }
-      }
-      line += ch
-    }
-    lines.push(line.replace(/\s+$/, ''))
-  }
-  return lines.join('\n')
+  return topView(d, glyph, step)
 }
 
 /** Front elevation from the south: the southernmost block of each x and height, top row first. Pure. */
 export function palaceFrontView (d: PalaceDesign, step = 1): string {
-  const v = viewOf(d)
-  const lines: string[] = []
-  for (let y = d.height - 1; y >= d.groundLayer; y -= step) {
-    let line = ''
-    for (let x = 0; x < d.width; x += step) {
-      let ch = ' '
-      for (let z = d.depth - 1; z >= 0; z--) {
-        const k = v.at(x, y, z)
-        if (k && k !== 'air') { ch = glyph(k); break }
-      }
-      line += ch
-    }
-    lines.push(line.replace(/\s+$/, ''))
-  }
-  while (lines.length && !lines[0]) lines.shift()
-  return lines.join('\n')
+  return frontView(d, glyph, step)
 }
 
 /** The legend for the previews. */
