@@ -28,6 +28,8 @@ const DESIGN = 'ice_palace'
 /** An answer this soon after the last one is the same answer (the LLM and the chat brain both heard it). */
 const ANSWER_DEDUPE_MS = 15_000
 
+const lastNote = new WeakMap<object, string>()
+
 export interface PalaceSpot { x: number, y: number, z: number, facing: Facing, why: string }
 
 export interface PalaceState {
@@ -206,7 +208,9 @@ async function build (ctx: Ctx, s: PalaceSettings, spot: PalaceSpot): Promise<{ 
   setState(agent, after)
   // a pause or stop the owner asked for needs no whisper: build_job already answered
   const held = (r.data as { paused?: boolean, stopped?: boolean } | undefined)
-  if (!held?.paused && !held?.stopped) tell(ctx, r.ok ? `the ice palace is finished at ${fmtPos(spot)}. ${r.message}` : `ice palace paused: ${r.message.slice(0, 180)}`)
+  // only a finish or a new reason is worth a whisper: the same failure again stays in the log
+  const note = r.ok ? `the ice palace is finished at ${fmtPos(spot)}. ${r.message}` : `ice palace stopped: ${r.message.slice(0, 180)}`
+  if (!held?.paused && !held?.stopped && (r.ok || lastNote.get(ctx.agent) !== note.replace(/\d+%|\d+\/\d+/g, ''))) { lastNote.set(ctx.agent, note.replace(/\d+%|\d+\/\d+/g, '')); tell(ctx, note) }
   return r
 }
 
