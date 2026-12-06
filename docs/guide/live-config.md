@@ -504,6 +504,11 @@ can't change their own.
 | `worldedit.maxBlocks` | number | largest region a WorldEdit action may change (default 50000) |
 | `retry.actions.<action>` | 0–10 | extra attempts after a failed action |
 
+`world.protection` is set in the profile only, not live: `settings: { world: { protection: spawn } }`
+on a server with no protection plugin or mod, where only vanilla spawn protection refuses breaks.
+A break undone away from world spawn is then lag and never a [protected area](/concepts/world#protected-areas),
+and saved zones away from spawn are dropped when the bot spawns.
+
 In a profile, the `reflexes.*` values go under `reflexes:`, the `askHelp.*` values under the
 top-level `askHelp:` key, the `status.*` values under the top-level `status:` key (or `settings.status`), the `needs.*`, `idle.*` and `sites.*` values under the top-level `needs:`, `idle:` and `sites:` keys, and the `combat.*`, `mining.*`, `trips.*` and `inventoryMemory.*`
 values under `settings:` (`settings: { combat: { pvp: defend } }`). A top-level `combat:` key

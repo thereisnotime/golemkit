@@ -101,6 +101,13 @@ The Minecraft Java adapter SHALL ask the server for `settings.world.viewDistance
 - **WHEN** a profile sets `settings: { world: { viewDistance: 99 } }`
 - **THEN** the bot asks for 12 chunks
 
+### Requirement: Server protection setting
+`settings.world.protection` SHALL say what refuses block breaks on the server. `spawn` SHALL mean only vanilla spawn protection (no protection plugin or mod), so breaks undone away from world spawn are lag (see protected-areas); any other value or none SHALL keep learning zones anywhere. It SHALL be read from the profile (`settings: { world: { protection: spawn } }`) and SHALL NOT be a live toggle.
+
+#### Scenario: Server without claims
+- **WHEN** a profile sets `settings: { world: { protection: spawn } }`
+- **THEN** the bot loads without a warning and never records a zone far from world spawn
+
 ### Requirement: LLM SDKs load on first use
 The Anthropic SDK, the Claude Agent SDK and the MCP SDK SHALL NOT be loaded when a bot starts. The `anthropic` provider SHALL load its SDK on its first turn, `claude-subscription` in SDK mode SHALL load the Agent SDK and the MCP SDK on its first turn, and the LLM brain SHALL load the MCP SDK only when it starts the HTTP bridge (a provider that needs MCP, or `mcp.expose`). Turns, errors and the bridge SHALL behave as before.
 

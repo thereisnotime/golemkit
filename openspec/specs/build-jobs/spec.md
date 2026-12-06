@@ -82,8 +82,13 @@ build's failure log lines SHALL keep up to 320 characters of it.
 ### Requirement: Player-made blocks
 With `build.watch` on, the bot SHALL record block changes in a job's area made by a player and
 never remove those blocks, whatever their type; cells it never saw change fall back to the
-natural-block rule.
+natural-block rule. The bot's owners SHALL not count as players here: a block an owner puts on a
+job's site SHALL not be marked, and its cell falls back to the natural-block rule.
 
 #### Scenario: A player puts dirt in the palace
 - **WHEN** a player within reach swings and a dirt block appears in a palace cell
 - **THEN** the cell is marked player-made and the bot builds around it instead of digging it
+
+#### Scenario: The owner puts dirt in the palace
+- **WHEN** the owner swings within reach and a dirt block appears in a palace cell
+- **THEN** the cell is not marked and the bot digs the dirt like natural ground

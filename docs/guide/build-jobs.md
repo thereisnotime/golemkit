@@ -62,7 +62,9 @@ A block change there is a player's when a player stood within reach and swung an
 bot's own placement memory, and it is not the world's doing (water to ice, snow, grass, crops,
 leaves, falling sand). Those cells are saved with the job and never dug, also when they look
 natural (dirt, stone, snow, ice); the cell is forgotten when it is empty again. Cells it never
-saw change fall back to the natural-block rule (`respectBuilds`).
+saw change fall back to the natural-block rule (`respectBuilds`). The bot's owners don't count
+as players here: an owner ordered the build, so a block they put on its site is not marked and
+falls back to that rule too (dirt or snow they dropped gets dug like the ground).
 
 ## Upkeep
 

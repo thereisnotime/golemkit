@@ -156,6 +156,7 @@ table; the same keys work in the profile under `settings:` and live with `!confi
 | `settings.pathfinder.sprintAbove` | walks sprint only above this food level (sprinting burns food about ten times faster); 0 = always | 12 |
 | `settings.world.viewDistance` | chunks around the bot the client asks the server for: `tiny` (6), `short` (8), `normal` (10), `far` (12) or 2–32; the server caps it at its own `view-distance`. Fewer chunks use less memory but the bot sees less far ([memory](../guide/deployment#memory)) | `far` |
 | `settings.road`, `settings.build`, `settings.world.spawnProtection` | [roads](../guide/roads), creative builds, spawn-protection radius (also the no-break square inferred around world spawn once a dig there is refused) | see the toggles |
+| `settings.world.protection` | `spawn`: the server has no protection plugin or mod, so a break undone more than `world.spawnProtection` + 8 blocks from world spawn is lag, never a [protected area](../concepts/world#protected-areas), and saved zones that far out are dropped when the bot spawns. Not a live toggle | unset (zones are learned anywhere) |
 
 Unknown keys under `settings.combat`, `settings.mining`, `settings.mine`, `settings.trips`,
 `settings.inventoryMemory`, `settings.status`, `settings.farming`, `settings.food`, `settings.retreat`, `settings.pickup`, `settings.startOver`, `settings.spawnBed`, `settings.stash` and `settings.starve` are ignored with a warning (`profiles/pax.yaml: unknown key

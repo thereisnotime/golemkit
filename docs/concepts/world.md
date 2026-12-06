@@ -95,7 +95,15 @@ sequenceDiagram
 - Crop, farmland and plant breaks (tilling and planting in `tend_farm` and `start_farm`, grass
   broken for seeds, kelp) never make a zone (`markProtected(pos, { crop: true })`): a harvest
   rollback during lag once put a false zone over Pax's farm.
-- Zones are saved per server and loaded on every start, for every bot on that server.
+- Zones are saved per server and loaded on every start, for every bot on that server: all of
+  them share `data/protected-<host>-<port>.json`, so one bot's false zone stops the others too.
+- On a server with no protection plugin or mod, set `settings.world.protection: spawn` in the
+  profile. Only vanilla spawn protection refuses breaks there, so a break undone more than
+  `world.spawnProtection` + 8 blocks from world spawn (on x or z) is lag and never makes a zone
+  (`agent.markProtected`, world spawn from `adapter.worldSpawn()`). When the bot spawns it also
+  drops the saved zones that far out (`ProtectedAreas.prune`), the ones learned before the
+  setting or by a bot without it. One lag spike once made zones over the palace and the
+  cathedral sites and stopped both builds.
 - `agent.protectedAreas.isProtected(pos)`, `agent.markProtected(pos)` from code.
 - `digBlock()` (skills/world.ts) throws `DigRefusedError` on a refusal; skills that dig use it.
 - Only the dug block coming back counts. NeoForge echoes the block when digging starts and then
@@ -120,7 +128,8 @@ sequenceDiagram
 - The local planner, `bunker` and `shelter` read protection the same way (`protectionAt` in
   `localMove.ts`: a zone, or the square), so a bunker never goes where the planner could not break
   its seal again.
-- Delete `data/protected-*.json` if a server's protection changes.
+- Delete `data/protected-*.json` if a server's protection changes (with `world.protection: spawn`
+  the zones away from spawn go by themselves at the next spawn).
 
 ## Hostile mobs
 

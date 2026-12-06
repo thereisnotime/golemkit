@@ -36,11 +36,15 @@ Every agent SHALL have a non-exclusive `status` action (aliases why, stuck), unl
 - **THEN** the bot replies with the status line naming the reason nothing runs
 
 ### Requirement: Stuck alert
-With `settings.status.alert` on (default), when the state becomes stuck the agent SHALL whisper each online owner once what it is trying and what stops it, then again after `stuckAlertMs`, doubling the gap each time up to `alertMaxMs` (default 2 h) while it stays stuck. Progress SHALL reset the back-off. With no owner online nothing SHALL be sent and it SHALL not count as sent.
+With `settings.status.alert` on (default), when the state becomes stuck the agent SHALL whisper each online owner once what it is trying and what stops it, then again after `stuckAlertMs`, doubling the gap each time up to `alertMaxMs` (default 2 h) while it stays stuck. Progress SHALL reset the back-off. With no owner online nothing SHALL be sent and it SHALL not count as sent. A long action that keeps running while it fails (a builder that can't reach its blocks) SHALL report the latest problem with `agent.status.noteProblem(what, message)`, and the alert SHALL name it as what stops the bot. A builder's problem SHALL name the failing block, its position and reason, and how many cells of the part failed; a block it can't get within reach of SHALL say why the last flight failed: `(the server keeps pushing me back)` when the server pulled it back 10 or more times, `(the flight there timed out)`, or `(no free way to fly there)`.
 
 #### Scenario: Back-off
 - **WHEN** a bot stays stuck for 40 minutes with stuckAlertMs 10 minutes and its owner online
 - **THEN** the owner gets whispers at 10, 20 and 40 minutes
+
+#### Scenario: A builder that can't reach its blocks
+- **WHEN** a group build unit runs for 10 minutes and every placement fails because the server pulls the flying bot back
+- **THEN** the alert says `can't: build: can't get within reach of ... (the server keeps pushing me back)` with the block, its position and the count of failed cells, not the unit's generic reason
 
 ### Requirement: Settings
 The profile key `status` (true/false or { file, intervalMs, alert, stuckAlertMs, alertMaxMs }) SHALL land in `settings.status`; `false` SHALL turn off the file and the alert. The five keys SHALL be feature toggles; unknown keys under `settings.status` SHALL be warned about.

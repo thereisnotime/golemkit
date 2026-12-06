@@ -1,7 +1,7 @@
 # protected-areas Specification
 
 ## Purpose
-How a bot learns where the server refuses block breaking (spawn protection, claims) without mistaking lag for protection (`src/core/protection.ts`, `agent.markProtected`). Zones are saved per server in `data/protected-<host>-<port>.json`; docs in `docs/concepts/world.md#protected-areas`.
+How a bot learns where the server refuses block breaking (spawn protection, claims) without mistaking lag for protection (`src/core/protection.ts`, `agent.markProtected`). Zones are saved per server in `data/protected-<host>-<port>.json`, shared by every bot on that server; docs in `docs/concepts/world.md#protected-areas`.
 
 ## Requirements
 
@@ -15,6 +15,21 @@ A refused break SHALL create a zone (radius 20) only when a second refusal comes
 #### Scenario: Real protection
 - **WHEN** a break is refused and another one 3 blocks away is refused a minute later
 - **THEN** a zone is recorded and the pathfinder stops planning digs there
+
+### Requirement: Spawn-only servers
+With `world.protection: spawn` (a server with no protection plugin or mod, only vanilla spawn protection), a refused break more than `world.spawnProtection` (default 16) plus 8 blocks from world spawn on either horizontal axis SHALL be taken as lag and SHALL never count toward a zone, confirmed or not. When the bot spawns it SHALL drop the saved zones that lie that far from world spawn, save the file, and re-plan movement if any went. Without the setting, or before world spawn is known, refusals SHALL count as before.
+
+#### Scenario: Lag spike over a build site
+- **WHEN** `world.protection` is `spawn`, world spawn is 545 70 45, and lag rolls back two breaks a minute apart at 900 70 400
+- **THEN** no zone is recorded and the build there keeps digging
+
+#### Scenario: Old false zones
+- **WHEN** a bot with `world.protection: spawn` spawns and the server's zone file holds a zone at 900 70 400 and one at 542 71 42
+- **THEN** the zone at 900 70 400 is dropped from the file and the one by spawn stays
+
+#### Scenario: Default setting
+- **WHEN** `world.protection` is not set and two breaks a minute apart are refused at 900 70 400
+- **THEN** a zone is recorded there, as on a server with claims
 
 ### Requirement: Never from crops
 Crop, farmland and plant breaks (tilling and planting in tend_farm and start_farm, grass broken for seeds, kelp) SHALL never create a zone, however often they are rolled back.

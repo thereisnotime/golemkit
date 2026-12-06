@@ -47,7 +47,7 @@ Pax (profile pax): STUCK
 | blocker | for `stuck`: the failure since the last progress, else who holds the body or the back-off, else the idle reason |
 | need, goal | shown when the decision loop reports them (`DeciderSnapshot.need`, `.goal`) |
 | progress | the last time something got done: an exclusive action that ended ok, a behaviour run that succeeded, more items in the inventory than at the last sample, or 16+ blocks away from where it last made progress (moving back and forth on the spot does not count). A loop can report its own `lastProgressAt`; other code can call `agent.status.noteProgress('what')` |
-| failed | the last failure: an action that failed for a real reason (not `busy`, `preempted`, `stopped` and the like) or a failed behaviour run |
+| failed | the last failure: an action that failed for a real reason (not `busy`, `preempted`, `stopped` and the like), a failed behaviour run, or a problem a running action reported with `agent.status.noteProblem()` |
 | event | the last notable thing the bot did on its own that is neither progress nor a failure, from `agent.status.noteEvent()`: today why it left a fight and where it went ([Leaving fights](/concepts/world#safety-planner)) |
 | self | health, food, position and dimension from `agent.adapter.self()` |
 | process | pid, resident memory (`process.memoryUsage.rss()`), uptime |
@@ -91,6 +91,17 @@ When the state is `stuck`, the bot whispers each owner who is online:
 Stuck for 10m: trying chop_wood_loop, can't: chop_wood_loop: no natural tree within 64 blocks. Say "status" for more.
 ```
 
+A long action that keeps failing inside, such as a builder that can't reach its blocks, says
+what it can't do right now through `agent.status.noteProblem()`, so the alert names that instead
+of the unit or section it is on. A builder names the block, where it is, why it failed and how
+many cells of the part failed so far; when it couldn't get within reach, the last flight adds
+why: `(the server keeps pushing me back)`, `(the flight there timed out)` or `(no free way to fly
+there)`:
+
+```
+Stuck for 10m: trying group_build, can't: build: can't get within reach of quartz_stairs at 812 96 -40 (the server keeps pushing me back) at 812 96 -40 (37 blocks failed in this part). Say "status" for more.
+```
+
 It sends once, then again after `stuckAlertMs`, twice that, four times that and so on up to
 `alertMaxMs` while it stays stuck. Any progress resets the back-off. With no owner online nothing
 is sent and it tries on the next sample. The alert complements [asking for help](./behaviors#asking-for-help):
@@ -121,6 +132,7 @@ status: { file: true, intervalMs: 5000, alert: true, stuckAlertMs: 600000, alert
 agent.status.snapshot()            // BotStatus (what status.json holds)
 agent.status.chatLine()            // the chat line
 agent.status.noteProgress('placed 12 blocks')
+agent.status.noteProblem('build', "can't get within reach of stone at 10 64 3")  // what stops a long action now
 const off = agent.status.addSource('my-loop', () => snapshotOfMyLoop)  // a DeciderSnapshot, or null
 ```
 

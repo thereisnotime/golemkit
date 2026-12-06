@@ -38,11 +38,15 @@ Done and skipped units and the job SHALL survive restarts of every bot.
 - **THEN** they resume claiming the units not done; done units are not built again
 
 ### Requirement: Final check and player builds
-When every unit is done exactly one bot at a time SHALL run the final check; cells players were seen building SHALL be shared on the board and never removed by any bot of the group.
+When every unit is done exactly one bot at a time SHALL run the final check; cells players were seen building SHALL be shared on the board and never removed by any bot of the group. The bot's owners SHALL not be counted as players there: what an owner puts on the site is cleared like the ground.
 
 #### Scenario: A player adds a block
 - **WHEN** a player places a block inside the group job's box
 - **THEN** it is marked on the board and neither bot digs it
+
+#### Scenario: The owner adds a block
+- **WHEN** the owner places a block inside the box of a group job they ordered
+- **THEN** it is not marked, and a unit takes it away if the design wants something else there
 
 ### Requirement: Status and priority
 `build_status` SHALL show the group job (units done/total, percent, who works on what, ETA); group work SHALL outrank the bot's idle work and never its safety behaviours.
@@ -52,7 +56,11 @@ When every unit is done exactly one bot at a time SHALL run the final check; cel
 - **THEN** one bot answers with units done/total, the workers and an ETA
 
 ### Requirement: Site cleared top-down first
-A group build job SHALL start with clear units that dig out every footprint cell the design wants as air and the natural ground over each column's lowest solid design cell (unset cells and design cells that natural ground still fills, except roles that take natural ground as it is), top-down in the build's strips (each waiting for the clear unit above it in its strip), and the lowest build units SHALL wait for the lowest clear unit of their strip. Only natural blocks SHALL be dug: never board marks, the bots' own work or a design block already right.
+A group build job SHALL start with clear units that dig out every footprint cell the design wants as air and the natural ground over each column's lowest solid design cell (unset cells and design cells that natural ground still fills, except roles that take natural ground as it is), top-down in the build's strips (each waiting for the clear unit above it in its strip), and the lowest build units SHALL wait for the lowest clear unit of their strip. Only natural blocks SHALL be dug: never board marks, the bots' own work or a design block already right. When the job was ordered by an owner (`orderedBy` is one of the bot's owners), clear units and build units SHALL take away any block on the site that is wrong for its cell, natural or not, and still never a board mark or a design block already right.
+
+#### Scenario: Owner's old build on the site
+- **WHEN** an owner orders the cathedral where their own cobblestone hut and another player's marked chest stand
+- **THEN** the bots dig out the hut with the ground and leave the chest
 
 #### Scenario: Cathedral on a slope
 - **WHEN** the owner orders the cathedral into a hillside
