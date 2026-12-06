@@ -72,22 +72,32 @@ export function splitUnits (sections: readonly Section[], cells: readonly PlanCe
 
 // ------------------------------------------------------------------ clearing the site
 
+/** A cell to clear; `was` = the design's role there when the design wants a block (dug only while natural ground fills it). */
+export interface ClearCell extends PlanCell { was?: string }
+
 /**
  * The cells to dig out before building: every cell the design wants as air, and in each column
- * every cell the design leaves unset above the column's lowest solid cell, up to topY (natural
- * ground over the design: a hillside over the plaza). What is under a column's lowest solid cell
- * is the ground the design stands on and stays. Same coordinates as the cells given. Pure.
+ * everything above the column's lowest solid cell, up to topY: cells the design leaves unset
+ * (natural ground over the design: a hillside over the plaza) and the design's own solid cells
+ * (`was`: natural ground in a roof or wall would close in the air under it; the build puts the
+ * block back), except those `keep` says may stay as they are (a footing that takes natural
+ * ground). What is under a column's lowest solid cell is the ground the design stands on and
+ * stays. Same coordinates as the cells given. Pure.
  */
-export function clearCells<T extends PlanCell> (cells: readonly T[], topY?: number): PlanCell[] {
+export function clearCells<T extends PlanCell> (cells: readonly T[], topY?: number, keep: (c: T) => boolean = () => false): ClearCell[] {
   if (!cells.length) return []
   const top = topY ?? Math.max(...cells.map(c => c.y))
   const set = new Set<string>()
   const lowest = new Map<string, number>()
-  const out: PlanCell[] = []
+  const out: ClearCell[] = []
   for (const c of cells) {
     set.add(`${c.x},${c.y},${c.z}`)
     if (c.role === 'air') out.push({ x: c.x, y: c.y, z: c.z, role: 'air' })
     else if (solid(c)) { const k = `${c.x},${c.z}`; lowest.set(k, Math.min(lowest.get(k) ?? Infinity, c.y)) }
+  }
+  for (const c of cells) {
+    if (!solid(c) || keep(c) || c.y <= lowest.get(`${c.x},${c.z}`)!) continue
+    out.push({ x: c.x, y: c.y, z: c.z, role: 'air', was: c.role })
   }
   for (const [k, y0] of lowest) {
     const [x, z] = k.split(',').map(Number) as [number, number]

@@ -52,7 +52,7 @@ When every unit is done exactly one bot at a time SHALL run the final check; cel
 - **THEN** one bot answers with units done/total, the workers and an ETA
 
 ### Requirement: Site cleared top-down first
-A group build job SHALL start with clear units that dig out every footprint cell the design wants as air and the natural ground over the design, top-down in the build's strips (each waiting for the clear unit above it in its strip), and the lowest build units SHALL wait for the lowest clear unit of their strip. Player-made cells (board marks) SHALL never be dug.
+A group build job SHALL start with clear units that dig out every footprint cell the design wants as air and the natural ground over each column's lowest solid design cell (unset cells and design cells that natural ground still fills, except roles that take natural ground as it is), top-down in the build's strips (each waiting for the clear unit above it in its strip), and the lowest build units SHALL wait for the lowest clear unit of their strip. Only natural blocks SHALL be dug: never board marks, the bots' own work or a design block already right.
 
 #### Scenario: Cathedral on a slope
 - **WHEN** the owner orders the cathedral into a hillside

@@ -21,9 +21,9 @@ import { generatedDesigns, knobValues } from './blueprint-library.ts'
 import { parseKnobText } from './buildJobPlan.ts'
 import { resolveDesign } from './buildJobStore.ts'
 import { planSections } from './bigBuildPlan.ts'
-import { buildCells, cellsLeft, todoCount, flyToBuild, blockAt, clearPlan, type CellsJob } from './bigBuild.ts'
+import { buildCells, cellsLeft, todoCount, flyToBuild, blockAt, clearPlan, clearJob, type CellsJob, type ClearPlan } from './bigBuild.ts'
 import { isCreative } from './creative.ts'
-import { splitUnits, withClearUnits, migrateClearUnits, needsClearUnits, clearCells, GROUP_SPEC_VERSION, spreadScore, inArea, sameBuild, parseGroupOrder, originFor, type GroupBuildSpec } from './groupBuildPlan.ts'
+import { splitUnits, withClearUnits, migrateClearUnits, needsClearUnits, GROUP_SPEC_VERSION, spreadScore, inArea, sameBuild, parseGroupOrder, originFor, type GroupBuildSpec } from './groupBuildPlan.ts'
 
 type Ctx = Pick<ActionContext, 'bot' | 'agent' | 'signal' | 'log' | 'player' | 'caller'>
 
@@ -36,7 +36,7 @@ const KEEP = /_(sword|pickaxe|axe|shovel)$|^(bread|cooked_)/
 const key = (p: Pos) => `${p.x},${p.y},${p.z}`
 const FACINGS = ['north', 'south', 'east', 'west'] as const
 
-interface Design { bp: Blueprint, roles: ReturnType<typeof resolveRoles>, cells: WorldCell[], clear: { bp: Blueprint, cells: WorldCell[] } }
+interface Design { bp: Blueprint, roles: ReturnType<typeof resolveRoles>, cells: WorldCell[], clear: ClearPlan }
 const designs = new Map<string, Design>()
 
 /** The job's blueprint, roles and world cells (kept for the last couple of jobs). */
@@ -64,9 +64,9 @@ function boardOf (agent: Pick<Agent, 'settings'>): { store: BoardStore, settings
 }
 
 /** The units of a group build: the clear units (the site dug out top-down) and the build units. */
-function groupUnits (cells: WorldCell[], maxBlocks: number, o: { strips: number, minWidth: number }): BoardUnit[] {
+function groupUnits (cells: WorldCell[], clear: WorldCell[], maxBlocks: number, o: { strips: number, minWidth: number }): BoardUnit[] {
   const split = { strips: o.strips, minWidth: o.minWidth, ...xRange(cells) }
-  return withClearUnits(splitUnits(planSections(cells, { maxBlocks }), cells, split), clearCells(cells), split)
+  return withClearUnits(splitUnits(planSections(cells, { maxBlocks }), cells, split), clear, split)
 }
 
 const xRange = (cells: readonly Pos[]) => ({ minX: Math.min(...cells.map(c => c.x)), maxX: Math.max(...cells.map(c => c.x)) })
@@ -79,7 +79,7 @@ const xRange = (cells: readonly Pos[]) => ({ minX: Math.min(...cells.map(c => c.
 async function migrateJob (agent: Agent, b: Exclude<ReturnType<typeof boardOf>, string>, d: Design, job: GroupJob): Promise<boolean> {
   if (!needsClearUnits(job)) return false
   const split = { strips: b.settings.strips, minWidth: b.settings.minWidth, ...xRange(d.cells) }
-  const clear = clearCells(d.cells)
+  const clear = d.clear.cells
   const changed = await upd<boolean>(b.store, bd => {
     if (!bd.job || bd.job.id !== job.id || !needsClearUnits(bd.job)) return { board: bd, value: false }
     return { board: { ...bd, job: migrateClearUnits(bd.job, clear, split) }, value: true }
@@ -126,7 +126,7 @@ const groupPost = defineAction({
     const turned = rotate(bp, p.facing)
     const cells = placeCells(turned, origin)
     const maxBlocks = 1400
-    const units = groupUnits(cells, maxBlocks, b.settings)
+    const units = groupUnits(cells, clearPlan(turned, origin).cells, maxBlocks, b.settings)
     const spec: GroupBuildSpec = { v: GROUP_SPEC_VERSION, design: p.design, knobs, origin, facing: p.facing, maxBlocks, box: bounds(turned, origin) }
     const now = Date.now()
     const r = await upd<ReturnType<typeof postJob>>(b.store, board => {
@@ -177,7 +177,8 @@ function unitJob (ctx: Ctx, d: Design, job: GroupJob, label: string, cells: Worl
   const s = job.spec as unknown as GroupBuildSpec
   const marks = new Set(job.marks)
   // a clear unit's blueprint is the air cells, already turned (clearPlan): its facing is the job's
-  return { label, bp: clearing ? d.clear.bp : d.bp, roles: d.roles, origin: s.origin, facing: s.facing as Facing, cells, marks, owns: ownsFor(ctx, d.roles, marks), attempts: 4, keep: KEEP }
+  if (clearing) return clearJob(ctx, d.clear, { label, origin: s.origin, facing: s.facing as Facing, cells, marks, keep: KEEP })
+  return { label, bp: d.bp, roles: d.roles, origin: s.origin, facing: s.facing as Facing, cells, marks, owns: ownsFor(ctx, d.roles, marks), attempts: 4, keep: KEEP }
 }
 
 /** Renews a lease every renewMs while `work` runs; a refused renewal aborts the work. Returns 'lost' then. */

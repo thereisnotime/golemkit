@@ -10,7 +10,7 @@
 import type { ActionContext, ActionResult } from '../core/index.ts'
 import { ok, fail, checkAborted, fmtPos, travel } from '../core/index.ts'
 import { vec } from './world.ts'
-import { rotate, placeCells, bounds, solidCells, diffCells, resolveRoles, roleAccepts, type Blueprint, type Facing, type Pos, type WorldCell } from './blueprint.ts'
+import { rotate, placeCells, bounds, solidCells, diffCells, resolveRoles, roleAccepts, isNaturalBlock, type Blueprint, type Facing, type Pos, type WorldCell } from './blueprint.ts'
 import { buildStructure, ownBlocks } from './construction.ts'
 import { isCreative, takeFromCreative, clearCreativeSlots, cruiseTo } from './creative.ts'
 import { planSections, creativeRestock } from './bigBuildPlan.ts'
@@ -50,15 +50,46 @@ export function bigBuildPlan (bp: Blueprint, origin: Pos, facing: Facing, maxBlo
   return { turned, cells, sections: planSections(cells, { maxBlocks }) }
 }
 
+export interface ClearPlan {
+  /** Air cells, same size and facing as the design, no site prep. */
+  bp: Blueprint
+  cells: WorldCell[]
+  /** "x,y,z" -> the design's role, where the design wants a block (natural ground there is dug, the build puts the block back). */
+  was: Map<string, string>
+  roles: ReturnType<typeof resolveRoles>
+}
+
 /**
  * The site clearing of a build (groupBuildPlan.clearCells): a blueprint of air cells (the design's
- * air and the natural ground over the design, same size and facing as `turned`, no site prep)
- * and its world cells. Built with buildCells like any section: construction's clear pass digs
- * them, natural blocks and the bot's own only, never a player's.
+ * air and the natural ground over the design) and its world cells. Built with buildCells like any
+ * section (clearJob): construction's clear pass digs them top-down.
  */
-export function clearPlan (turned: Blueprint, origin: Pos): { bp: Blueprint, cells: WorldCell[] } {
-  const bp: Blueprint = { ...turned, site: 'here', cells: clearCells(turned.cells, turned.height - 1).map(c => ({ x: c.x, y: c.y, z: c.z, role: 'air' })) }
-  return { bp, cells: placeCells(bp, origin) }
+export function clearPlan (turned: Blueprint, origin: Pos): ClearPlan {
+  const roles = resolveRoles(turned, {})
+  // a role that takes natural ground as it is (a footing) is not dug out
+  const keep = (c: { role: string }) => !!roles[c.role] && (roleAccepts(roles[c.role]!, 'dirt') || roleAccepts(roles[c.role]!, 'stone'))
+  const local = clearCells(turned.cells, turned.height - 1, keep)
+  const bp: Blueprint = { ...turned, site: 'here', cells: local.map(c => ({ x: c.x, y: c.y, z: c.z, role: 'air' })) }
+  const cells = placeCells(bp, origin)
+  const was = new Map<string, string>()
+  local.forEach((c, i) => { if (c.was) was.set(key(cells[i]!), c.was) })
+  return { bp, cells, was, roles }
+}
+
+/**
+ * A clearing job for some of a clear plan's cells: only natural blocks are dug (never the bot's
+ * own work, a player's, or a block of the design already right in its cell), so clearing over a
+ * part already built takes nothing of it away.
+ */
+export function clearJob (ctx: Ctx, plan: ClearPlan, o: { label: string, origin: Pos, facing: Facing, cells: WorldCell[], marks: Set<string>, attempts?: number, keep?: RegExp }): CellsJob {
+  const leave = (p: Pos) => {
+    if (o.marks.has(key(p))) return true
+    const n = blockAt(ctx, p)
+    if (!n || !isNaturalBlock(n)) return true
+    const role = plan.was.get(key(p))
+    return !!role && !!plan.roles[role] && roleAccepts(plan.roles[role]!, n)
+  }
+  return { label: o.label, bp: plan.bp, roles: plan.roles, origin: o.origin, facing: o.facing, cells: o.cells, marks: o.marks, owns: () => false, leave, attempts: o.attempts ?? 4, ...(o.keep ? { keep: o.keep } : {}) }
 }
 
 export const blockAt = (ctx: Ctx, p: Pos) => ctx.bot.blockAt(vec(ctx.bot, p.x, p.y, p.z))?.name
@@ -94,6 +125,8 @@ export interface CellsJob {
   marks: Set<string>
   /** Blocks in these cells that belong to the job (may be replaced). */
   owns: (p: Pos) => boolean
+  /** Cells left as they are (default: the marks); a clearing job leaves everything but natural ground. */
+  leave?: (p: Pos) => boolean
   attempts: number
   keep?: RegExp
 }
@@ -103,7 +136,8 @@ export function cellsLeft (ctx: Ctx, j: CellsJob, loadedOnly = false) {
   const { bot, agent } = ctx
   const own = ownBlocks(agent)
   const cells = loadedOnly ? j.cells.filter(c => bot.blockAt(vec(bot, c.x, c.y, c.z)) !== null) : j.cells
-  return diffCells(cells, p => blockAt(ctx, p), j.roles, agent.canDig, p => own.has(p) || j.owns(p), p => j.marks.has(key(p)))
+  const leave = j.leave ?? ((p: Pos) => j.marks.has(key(p)))
+  return diffCells(cells, p => blockAt(ctx, p), j.roles, agent.canDig, p => !j.leave && (own.has(p) || j.owns(p)), leave)
 }
 
 /** Blocks to place or dig, and cells to clear (a changed design wants air where the job built before). */
@@ -126,7 +160,7 @@ export async function buildCells (ctx: Ctx, j: CellsJob): Promise<string | null>
     before = left
     const stockErr = await restock(ctx, [...diff.place, ...diff.dig], j.roles, j.keep)
     if (stockErr) return `creative inventory: ${stockErr}`
-    const r = await buildStructure(ctx, { template: j.bp.name, blueprint: j.bp, x: j.origin.x, y: j.origin.y, z: j.origin.z, facing: j.facing, gather: false, path: false, only: c => keys.has(key(c)), foreign: p => j.marks.has(key(p)), owned: j.owns, skipBlocked: true })
+    const r = await buildStructure(ctx, { template: j.bp.name, blueprint: j.bp, x: j.origin.x, y: j.origin.y, z: j.origin.z, facing: j.facing, gather: false, path: false, only: c => keys.has(key(c)), foreign: j.leave ?? (p => j.marks.has(key(p))), owned: j.owns, skipBlocked: true })
     log.info('big build: section', { name: j.bp.name, part: j.label, ok: r.ok, result: r.message.slice(0, 200) })
     if (r.ok) return null
     if (/protected area|too close to spawn|won't build|may not dig/.test(r.message)) return r.message
@@ -275,15 +309,13 @@ export async function buildBig (ctx: Ctx, bp: Blueprint, origin: Pos, facing: Fa
   if (!upkeep && first.meta?.clearFirst && !first.meta.cleared) {
     // the site first, top-down: the bot always digs at the open surface, never builds in a tunnel
     // under a hillside. The world says what is left, so a resumed run skips the bands already dug.
-    const turned = rotate(bp, facing)
-    const clear = clearPlan(turned, origin)
-    const roles = resolveRoles(turned, {})
+    const clear = clearPlan(rotate(bp, facing), origin)
     const marks = marksOf(first)
     const bands = clearBands(clear.cells)
     for (const [k, [y0, y1]] of bands.entries()) {
       checkAborted(signal)
       const cells = clear.cells.filter(c => c.y >= y0 && c.y <= y1)
-      const err = await buildCells(ctx, { label: `clearing ${k + 1}/${bands.length}`, bp: clear.bp, roles, origin, facing, cells, marks, owns: () => false, attempts: 2, ...(o.keep ? { keep: o.keep } : {}) })
+      const err = await buildCells(ctx, clearJob(ctx, clear, { label: `clearing ${k + 1}/${bands.length}`, origin, facing, cells, marks, attempts: 2, ...(o.keep ? { keep: o.keep } : {}) }))
       if (err) log.info('big build: clearing left blocks', { band: k, error: err.slice(0, 160) })
     }
     updateJob(agent, id, j => ({ ...j, meta: { ...j.meta, cleared: true } }))

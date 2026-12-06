@@ -87,7 +87,7 @@ test('the origin puts the ground layer on the block the owner stands on; the fir
 
 // ------------------------------------------------------------------ clearing the site first
 
-test('clear cells: the design air, and unset cells over a column\'s lowest solid cell up to the top; nothing under it', () => {
+test('clear cells: the design air, and everything over a column\'s lowest solid cell up to the top; nothing under it', () => {
   const tiny = [
     { x: 0, y: 1, z: 0, role: 'stone' }, // a plaza block at y1
     { x: 0, y: 3, z: 0, role: 'stone' }, // a rib over it, y2 unset between
@@ -95,8 +95,10 @@ test('clear cells: the design air, and unset cells over a column\'s lowest solid
     { x: 1, y: 2, z: 0, role: 'air' }
   ]
   const got = clearCells(tiny, 4).map(c => `${c.x},${c.y}`).sort()
-  assert.deepEqual(got, ['0,2', '0,4', '1,2', '1,3', '1,4'])
-  assert.ok(!got.includes('0,0'), 'the ground under the design stays')
+  assert.deepEqual(got, ['0,2', '0,3', '0,4', '1,2', '1,3', '1,4'])
+  assert.ok(!got.includes('0,0') && !got.includes('0,1'), 'the ground under the design and its lowest block stay')
+  assert.equal(clearCells(tiny, 4).find(c => c.y === 3 && c.x === 0)!.was, 'stone', 'a solid cell over the lowest: dug while natural ground fills it')
+  assert.ok(!clearCells(tiny, 4, c => c.role === 'stone').some(c => c.y === 3 && c.x === 0), 'kept roles stay (a footing)')
 })
 
 test('clear bands: top-down, every layer once', () => {

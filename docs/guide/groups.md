@@ -59,13 +59,15 @@ export default defineInstance({
 ## How the work is split
 
 The site goes first. Clear units dig out every cell of the footprint the design wants as air,
-and the natural ground over the design (in each column, what the design leaves unset above its
-lowest solid cell: a hillside over the plaza), in bands of four layers from the top down, cut into
+and the natural ground over the design: in each column, natural ground above the column's lowest
+solid cell, whether the design leaves the cell unset (a hillside over the plaza) or wants a block
+there (dirt in the crown's roof would close in the nave under it; the build puts the block back).
+Roles that take natural ground as it is (the footing) stay. They go in bands of four layers from the top down, cut into
 the same strips as the build. A clear unit waits for the one above it in its strip, and the bottom
 band of build units waits for the lowest clear unit of its strip, so on a slope the bots dig the
 hill down from the surface instead of building the low layers in tunnels. Clear units go through
-the normal clear pass: only natural blocks and the bots' own are dug, never a player's (board
-marks). A clear unit over ground that is already open is done at once. A job posted before clear
+the normal clear pass, nearest cell of the top layer first: only natural blocks are dug, never the
+bots' own work, a player's (board marks) or a block of the design already right in its cell. A clear unit over ground that is already open is done at once. A job posted before clear
 units existed (board version 1, no `v: 2` in the spec) gets them when a bot loads it: build units
 keep their state, and a held build unit that now waits for clearing is let go. A single bot's new
 big build (a build job) digs its site the same way before its sections.
