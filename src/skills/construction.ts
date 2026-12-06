@@ -26,6 +26,9 @@ import { chooseMethod, creativeSettings, cellBlocks, planCommands, runCommands, 
 import { baseAnchored } from '../core/baseAnchored.ts'
 import { propPath, fallsDown } from './propPlan.ts'
 
+/** What a creative builder fills water or lava with before digging it out of a cell meant to be air. */
+const DRAIN_ITEM = 'cobblestone'
+
 // the build in progress is at the base
 baseAnchored({ keys: ['build.active'] })
 
@@ -637,6 +640,7 @@ export async function buildStructure (ctx: BuildCtx, params: BuildParams): Promi
     const msg = (e as Error).message
     errors.push(`${msg} at ${fmtPos(c)}`)
     if (UNREACHABLE.test(msg)) unreachable.add(key(c))
+    agent.status?.noteProblem?.('build', `${msg} at ${fmtPos(c)} (${errors.length} blocks failed in this part)`)
     // the first few and then every 25th, so a section that places nothing says why while it runs
     if (errors.length <= 5 || errors.length % 25 === 0) log.info('build: cell failed', { n: errors.length, at: fmtPos(c), role: (c as WorldCell).role, error: msg.slice(0, 160) })
   }
@@ -644,6 +648,15 @@ export async function buildStructure (ctx: BuildCtx, params: BuildParams): Promi
 
   /** Places one cell (digging what's in the way first). 'later' = nothing to click for its state yet. */
   const placeCell = async (c: WorldCell, relax: boolean): Promise<'done' | 'skip' | 'later' | 'failed'> => {
+    // water or lava where the design wants air (creative): a block into it, then dug out again
+    if (creative && agent.canDig && (c.role === 'air' || c.passive) && /^(water|lava)$/.test(at(c) ?? '') && !foreign(c)) {
+      if (!findItem(bot, DRAIN_ITEM)) await takeFromCreative(bot, signal, { [DRAIN_ITEM]: 64 })
+      await placeBlockState(bot, DRAIN_ITEM, vec(bot, c.x, c.y, c.z), undefined, signal, { accepts: n => n === DRAIN_ITEM, canDig: true, log, stands })
+      own.add(c)
+      const b = bot.blockAt(vec(bot, c.x, c.y, c.z))
+      if (b && b.name === DRAIN_ITEM) { await digBlock(bot, b, signal, 100); dug++ }
+      return /^(water|lava)$/.test(at(c) ?? '') ? 'later' : 'done'
+    }
     const state = cellState(c, at(c), roles, agent.canDig, mine(c), foreign(c))
     if (state === 'done') return 'done'
     if (state === 'blocked') { noteFail(c, new Error(`${at(c)} in the way`)); return 'failed' }
@@ -751,7 +764,8 @@ export async function buildStructure (ctx: BuildCtx, params: BuildParams): Promi
     const distTo = (c: Pos) => bot.entity.position.distanceTo(vec(bot, c.x + 0.5, c.y, c.z + 0.5))
     // cells to clear go first, in waves from the outside in: only what touches open air can be
     // reached, and each one cleared opens the next (a tower packed solid gets dug from its door)
-    let pendingClear: WorldCell[] = clearing.filter(c => !isReplaceable(at(c)))
+    const liquid = (c: Pos) => creative && /^(water|lava)$/.test(at(c) ?? '')
+    let pendingClear: WorldCell[] = clearing.filter(c => !isReplaceable(at(c)) || liquid(c))
     const triedClear = new Map<string, number>()
     let clearFails = 0
     while (pendingClear.length) {
@@ -772,13 +786,13 @@ export async function buildStructure (ctx: BuildCtx, params: BuildParams): Promi
         const c = wave.splice(best, 1)[0]!
         checkAborted(signal)
         if (misses >= 6) break // six in a row out of reach: the rest waits for the main pass, not one long walk each
-        if (isReplaceable(at(c))) continue
+        if (isReplaceable(at(c)) && !liquid(c)) continue
         triedClear.set(key(c), 1) // one try each: one it can't reach waits for the main pass, not another long walk
         const r = await placeCell(c, false).catch(e => { checkAborted(signal); clearFails++; if (clearFails <= 5 || clearFails % 25 === 0) log.info('build: clear failed', { n: clearFails, at: fmtPos(c), block: at(c), error: (e as Error).message.slice(0, 160) }); return 'failed' as const })
         if (r !== 'done' && r !== 'failed') { clearFails++; if (clearFails <= 5 || clearFails % 25 === 0) log.info('build: clear not done', { n: clearFails, at: fmtPos(c), block: at(c), result: r, state: cellState(c, at(c), roles, agent.canDig, mine(c), foreign(c)), mine: mine(c), foreign: foreign(c) }) }
-        if (r === 'done' && isReplaceable(at(c))) { dug++; progress = true; misses = 0 } else misses++
+        if (r === 'done' && isReplaceable(at(c)) && !liquid(c)) { dug++; progress = true; misses = 0 } else misses++
       }
-      pendingClear = pendingClear.filter(c => !isReplaceable(at(c)))
+      pendingClear = pendingClear.filter(c => !isReplaceable(at(c)) || liquid(c))
       if (!progress) break
     }
     const ordered = orderCells([...pendingClear, ...diff.dig, ...diff.place], roles, solidAt, solidAt)
@@ -853,6 +867,7 @@ export async function buildStructure (ctx: BuildCtx, params: BuildParams): Promi
           break
         }
         firstFails++
+        agent.status?.noteProblem?.('build', `${(e as Error).message} at ${fmtPos(c)} (${firstFails} tries failed in this part, ${placed} placed)`)
         if (firstFails <= 5 || firstFails % 25 === 0) log.info('build: cell failed, will retry', { n: firstFails, at: fmtPos(c), role: c.role, error: (e as Error).message.slice(0, 160), retry: !retried.has(c) })
         if (!retried.has(c)) {
           retried.add(c)

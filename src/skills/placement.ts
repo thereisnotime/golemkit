@@ -199,6 +199,9 @@ async function breakOut (bot: Bot, signal: AbortSignal, may: (p: { x: number, y:
 /** A free point in the air beside a target (creative flying), outside the cells being filled. */
 let standMisses = 0
 
+/** Why the last flight failed, for an error a player reads. */
+const flightNote = () => !lastFlight ? '' : (lastFlight.pulledBack as number) >= 10 ? ' (the server keeps pushing me back)' : lastFlight.timedOut ? ' (the flight there timed out)' : ' (no free way to fly there)'
+
 function flySpot (bot: Bot, target: Vec3, occupied: { x: number, y: number, z: number }[]): Vec3 {
   const freeAt = (p: Vec3) => [0, 1].every(dy => { const b = bot.blockAt(p.offset(0, dy, 0)); return !!b && b.boundingBox === 'empty' })
   for (const [dx, dz] of [[2, 0], [-2, 0], [0, 2], [0, -2], [2, 2], [-2, -2]] as const) {
@@ -296,7 +299,7 @@ export async function placeBlockState (bot: Bot, item: string, pos: Vec3, state:
     checkAborted(signal)
     const v = DIR_VEC[opt.ref]
     const refPos = pos.offset(v.x, v.y, v.z)
-    const unreachable = () => { lastError = new Error(`can't get within reach of ${item} at ${pos.x} ${pos.y} ${pos.z}`) }
+    const unreachable = () => { lastError = new Error(`can't get within reach of ${item} at ${pos.x} ${pos.y} ${pos.z}${flightNote()}`) }
     if (!reachableFromHere(bot, refPos, occupied)) {
       // walking to a stand spot is the slow part: only for the first few options
       if (walks >= maxWalks) { unreachable(); continue }
@@ -345,7 +348,7 @@ export async function placeBlockState (bot: Bot, item: string, pos: Vec3, state:
  * the same stand-spot search as placing. Throws when none is reachable.
  */
 export async function reachToDig (bot: Bot, pos: Vec3, signal: AbortSignal, log?: Logger, stands?: StandMemory): Promise<void> {
-  if (!await standFor(bot, pos, pos, [], signal, log, stands)) throw new Error(`can't get within reach of ${pos.x} ${pos.y} ${pos.z}`)
+  if (!await standFor(bot, pos, pos, [], signal, log, stands)) throw new Error(`can't get within reach of ${pos.x} ${pos.y} ${pos.z}${flightNote()}`)
 }
 
 /** Uses a door, trapdoor or gate once (to open or close it). */

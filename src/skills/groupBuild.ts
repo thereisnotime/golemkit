@@ -169,18 +169,20 @@ const groupControl = defineAction({
 // ------------------------------------------------------------------ the work loop
 
 /** Every block of the design's materials in these cells is the job's, unless a player put it there. */
-const ownsFor = (ctx: Ctx, roles: Design['roles'], marks: Set<string>) => (p: Pos) => {
+const ownsFor = (ctx: Ctx, roles: Design['roles'], marks: Set<string>, ownerOrdered = false) => (p: Pos) => {
   if (marks.has(key(p))) return false
   const n = blockAt(ctx, p)
-  return !!n && Object.values(roles).some(r => roleAccepts(r, n))
+  // an owner ordered the build here: any block on the site may go, except other players' (marked)
+  return !!n && (ownerOrdered || Object.values(roles).some(r => roleAccepts(r, n)))
 }
 
 function unitJob (ctx: Ctx, d: Design, job: GroupJob, label: string, cells: WorldCell[], clearing = false): CellsJob {
   const s = job.spec as unknown as GroupBuildSpec
   const marks = new Set(job.marks)
+  const ownerOrdered = !!job.orderedBy && ctx.agent.isOwner(job.orderedBy)
   // a clear unit's blueprint is the air cells, already turned (clearPlan): its facing is the job's
-  if (clearing) return clearJob(ctx, d.clear, { label, origin: s.origin, facing: s.facing as Facing, cells, marks, keep: KEEP })
-  return { label, bp: d.bp, roles: d.roles, origin: s.origin, facing: s.facing as Facing, cells, marks, owns: ownsFor(ctx, d.roles, marks), attempts: 4, keep: KEEP }
+  if (clearing) return clearJob(ctx, d.clear, { label, origin: s.origin, facing: s.facing as Facing, cells, marks, keep: KEEP, ownerOrdered })
+  return { label, bp: d.bp, roles: d.roles, origin: s.origin, facing: s.facing as Facing, cells, marks, owns: ownsFor(ctx, d.roles, marks, ownerOrdered), attempts: 4, keep: KEEP }
 }
 
 /** Renews a lease every renewMs while `work` runs; a refused renewal aborts the work. Returns 'lost' then. */

@@ -105,6 +105,11 @@ export class StatusTracker {
     try { if (this.options.file) this.write({ ...this.snapshot(), connected: false, state: 'offline', summary: 'stopped', doing: null, deciders: [] }) } catch {}
   }
 
+  /** What stops a long action right now (a builder that can't reach its blocks): the stuck alert says this. */
+  noteProblem (what: string, message: string): void {
+    this.lastFailure = { what, message, at: this.now() }
+  }
+
   private onActionEnd (info: ActionInfo, res: ActionResult): void {
     const def = this.agent.getAction(info.name)
     if (!def || def.internal || def.exclusive === false) return

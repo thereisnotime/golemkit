@@ -81,11 +81,14 @@ export function clearPlan (turned: Blueprint, origin: Pos): ClearPlan {
  * own work, a player's, or a block of the design already right in its cell), so clearing over a
  * part already built takes nothing of it away.
  */
-export function clearJob (ctx: Ctx, plan: ClearPlan, o: { label: string, origin: Pos, facing: Facing, cells: WorldCell[], marks: Set<string>, attempts?: number, keep?: RegExp }): CellsJob {
+export function clearJob (ctx: Ctx, plan: ClearPlan, o: { label: string, origin: Pos, facing: Facing, cells: WorldCell[], marks: Set<string>, attempts?: number, keep?: RegExp, ownerOrdered?: boolean }): CellsJob {
   const leave = (p: Pos) => {
     if (o.marks.has(key(p))) return true
     const n = blockAt(ctx, p)
-    if (!n || !isNaturalBlock(n)) return true
+    if (!n) return true
+    if (n === 'water' || n === 'lava') return false
+    // an owner ordered the build here: what's on the site goes too (other players' blocks are marked)
+    if (!isNaturalBlock(n) && !o.ownerOrdered) return true
     const role = plan.was.get(key(p))
     return !!role && !!plan.roles[role] && roleAccepts(plan.roles[role]!, n)
   }
@@ -137,7 +140,13 @@ export function cellsLeft (ctx: Ctx, j: CellsJob, loadedOnly = false) {
   const own = ownBlocks(agent)
   const cells = loadedOnly ? j.cells.filter(c => bot.blockAt(vec(bot, c.x, c.y, c.z)) !== null) : j.cells
   const leave = j.leave ?? ((p: Pos) => j.marks.has(key(p)))
-  return diffCells(cells, p => blockAt(ctx, p), j.roles, agent.canDig, p => !j.leave && (own.has(p) || j.owns(p)), leave)
+  const d = diffCells(cells, p => blockAt(ctx, p), j.roles, agent.canDig, p => !j.leave && (own.has(p) || j.owns(p)), leave)
+  // creative: water or lava where the design wants air is work too (construction fills and digs it)
+  if (isCreative(bot) && agent.canDig) {
+    const wet = d.done.filter(c => (c.role === 'air' || c.passive) && /^(water|lava)$/.test(blockAt(ctx, c) ?? '') && !leave(c))
+    if (wet.length) { const w = new Set(wet); d.done = d.done.filter(c => !w.has(c)); d.clear.push(...wet) }
+  }
+  return d
 }
 
 /** Blocks to place or dig, and cells to clear (a changed design wants air where the job built before). */
