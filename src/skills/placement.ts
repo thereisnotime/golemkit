@@ -88,6 +88,12 @@ export interface StandMemory {
 
 type Pt = { x: number, y: number, z: number }
 
+/** The bot's body (0.6 x 1.8) reaches into the block at `pos`. */
+const bodyIn = (bot: Bot, pos: Pt): boolean => {
+  const p = bot.entity.position
+  return p.x + 0.3 > pos.x && p.x - 0.3 < pos.x + 1 && p.z + 0.3 > pos.z && p.z - 0.3 < pos.z + 1 && p.y + 1.8 > pos.y && p.y < pos.y + 1
+}
+
 /** The middle of a cell at its floor, unrounded (vec() floors: a corner puts the body across four cells). */
 const centreOf = (bot: Bot, c: Pt): Vec3 => bot.entity.position.clone().set(c.x + 0.5, c.y, c.z + 0.5)
 
@@ -413,12 +419,18 @@ async function placeState (bot: Bot, item: string, pos: Vec3, state: BlockState 
     checkAborted(signal)
     attempts++
     via = opt.why
+    // the server refuses a block where the bot's own body is (a creative flyer hovering a little
+    // low over the cell, or leaning into it from beside): centre in its own cell, above the target
+    if (isCreative(bot) && bodyIn(bot, pos)) {
+      const p = bot.entity.position
+      await flyNear(bot, p.clone().set(Math.floor(p.x) + 0.5, p.y >= pos.y ? Math.max(p.y, pos.y + 1.05) : p.y, Math.floor(p.z) + 0.5), signal)
+    }
     try {
       await clickOption(bot, pos, opt, signal)
     } catch (e) {
       // placeBlock waits for a block update and sometimes times out although it worked
       await sleep(300, signal)
-      if (isReplaceable(bot.blockAt(pos)?.name)) { lastError = new Error(`could not place ${item}: ${(e as Error).message}`); continue }
+      if (isReplaceable(bot.blockAt(pos)?.name)) { const m = bot.entity.position; lastError = new Error(`could not place ${item}: ${(e as Error).message} (me at ${m.x.toFixed(1)} ${m.y.toFixed(1)} ${m.z.toFixed(1)})`); continue }
     }
     await sleep(100, signal)
     last = read()

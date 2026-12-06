@@ -670,6 +670,11 @@ export async function buildStructure (ctx: BuildCtx, params: BuildParams): Promi
       if (!r.optional) outOf.add(r.strict ? r.item : wantLabel(r))
       return 'skip'
     }
+    // a snow layer (or other loose cover) where a block goes: a block clicked onto it doesn't take its place
+    if (state === 'place' && r && agent.canDig && /^snow$/.test(at(c) ?? '') && pick!.item !== 'snow') {
+      const b = bot.blockAt(vec(bot, c.x, c.y, c.z))
+      if (b) { await digReached(bot, b, signal, log, stands, creative ? 100 : undefined); dug++ }
+    }
     if (state === 'dig' || state === 'clear') {
       const b = bot.blockAt(vec(bot, c.x, c.y, c.z))
       if (b && !isReplaceable(b.name)) {
