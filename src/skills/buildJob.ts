@@ -331,7 +331,8 @@ function setupJobs (agent: Agent, bot: Bot, scope: Scope): void {
     const me = bot.entity?.position
     const d = (q: { x: number, y: number, z: number }) => Math.hypot(q.x - (pos.x + 0.5), q.y + 1.6 - (pos.y + 0.5), q.z - (pos.z + 0.5))
     const players = Object.values(bot.players ?? {})
-      .filter(pl => pl.username !== bot.username && pl.entity && !mates.has(pl.username))
+      // the owner ordered the build: what they put on its site is cleared like the ground; other players' blocks stay
+      .filter(pl => pl.username !== bot.username && pl.entity && !mates.has(pl.username) && !agent.isOwner(pl.username))
       .map(pl => { const at = swings.get(pl.username); return { name: pl.username, dist: d(pl.entity!.position), ...(at !== undefined ? { swungAgoMs: now - at } : {}) } })
       .filter(pl => pl.dist <= 12)
     // the group's bots build together: the nearest of them counts as the bot (a mate placing next
