@@ -100,7 +100,8 @@ function refusalFacts (bot: Bot, pos: Vec3, refPos: Vec3): string {
   const near = Object.values(bot.entities).filter(e => e !== bot.entity && e.position &&
     Math.abs(e.position.x - (pos.x + 0.5)) < 1.3 && Math.abs(e.position.z - (pos.z + 0.5)) < 1.3 && e.position.y > pos.y - 2 && e.position.y < pos.y + 1)
     .map(e => e.username ?? e.name ?? e.type)
-  return `me at ${m.x.toFixed(1)} ${m.y.toFixed(1)} ${m.z.toFixed(1)}, against ${bot.blockAt(refPos)?.name ?? '?'} at ${refPos.x} ${refPos.y} ${refPos.z}${near.length ? `, in the way: ${near.join(', ')}` : ''}`
+  const cell = bot.blockAt(pos)
+  return `cell ${cell?.name ?? '?'} state ${cell?.stateId ?? '?'}, me at ${m.x.toFixed(1)} ${m.y.toFixed(1)} ${m.z.toFixed(1)}, against ${bot.blockAt(refPos)?.name ?? '?'} at ${refPos.x} ${refPos.y} ${refPos.z}${near.length ? `, in the way: ${near.join(', ')}` : ''}`
 }
 
 /** The middle of a cell at its floor, unrounded (vec() floors: a corner puts the body across four cells). */

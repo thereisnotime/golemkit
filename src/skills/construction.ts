@@ -644,7 +644,7 @@ export async function buildStructure (ctx: BuildCtx, params: BuildParams): Promi
     if (UNREACHABLE.test(msg)) unreachable.add(key(c))
     agent.status?.noteProblem?.('build', `${msg} at ${fmtPos(c)} (${errors.length} blocks failed in this part)`)
     // the first few and then every 25th, so a section that places nothing says why while it runs
-    if (errors.length <= 5 || errors.length % 25 === 0) log.info('build: cell failed', { n: errors.length, at: fmtPos(c), role: (c as WorldCell).role, error: msg.slice(0, 160) })
+    if (errors.length <= 5 || errors.length % 25 === 0) log.info('build: cell failed', { n: errors.length, at: fmtPos(c), role: (c as WorldCell).role, error: msg.slice(0, 320) })
   }
   const front = (c: Pos) => ({ x: c.x + DIR[facing][0] * 2, y: origin.y, z: c.z + DIR[facing][1] * 2 })
 
