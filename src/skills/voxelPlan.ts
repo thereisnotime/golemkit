@@ -227,6 +227,75 @@ export function walkable (v: View, start: { x: number, y: number, z: number }): 
   return seen
 }
 
+/** Not a floor: stairs and slabs (how a design shapes slopes, caps and domes) and glass (windows, skylights). */
+export const NOT_FLOOR = /_stairs$|_slab$|glass/
+
+/** A group of standing cells that can't be walked to: how many, one of them, the layers it spans. */
+export interface UnreachableArea {
+  size: number
+  sample: { x: number, y: number, z: number }
+  minY: number
+  maxY: number
+  /** The cells (index (y * depth + z) * width + x). */
+  cells: number[]
+}
+
+/**
+ * Groups of standing cells on the design that are not in `walk` (from `walkable`): feet and head
+ * open, a design block under the feet that you can stand on (not the natural ground, not walls and
+ * fences) and that is a floor (not `notFloor`, by default stairs, slabs and glass: a sloped roof,
+ * a rib or a skylight is not a place to be; a flight you walk up is in `walk` anyway). A group is the cells joined by 4-neighbour moves up or down at most one layer. Groups
+ * smaller than `minSize` (default 6) don't count: the top of a merlon, a finial or a ledge a couple
+ * of cells long is decoration, not a place to be. Largest first. Pure.
+ */
+export function unreachableAreas (v: View, walk: Set<number>, opts: { minSize?: number, notFloor?: RegExp } = {}): UnreachableArea[] {
+  const minSize = opts.minSize ?? 6
+  const notFloor = opts.notFloor ?? NOT_FLOOR
+  const idx = (x: number, y: number, z: number) => (y * v.d + z) * v.w + x
+  const stand = (x: number, y: number, z: number) => x >= 0 && z >= 0 && x < v.w && z < v.d && y > 0 && y < v.h &&
+    open(v, x, y, z) && open(v, x, y + 1, z) && v.at(x, y - 1, z) !== '' && solidUnder(v, x, y - 1, z) && !notFloor.test(nameOf(v.at(x, y - 1, z))) && !walk.has(idx(x, y, z))
+  const seen = new Uint8Array(v.w * v.h * v.d)
+  const out: UnreachableArea[] = []
+  for (let y = 1; y < v.h; y++) {
+    for (let z = 0; z < v.d; z++) {
+      for (let x = 0; x < v.w; x++) {
+        if (seen[idx(x, y, z)] || !stand(x, y, z)) continue
+        const q: [number, number, number][] = [[x, y, z]]
+        const cells: number[] = []
+        seen[idx(x, y, z)] = 1
+        let minY = y
+        let maxY = y
+        for (let i = 0; i < q.length; i++) {
+          const [px, py, pz] = q[i]!
+          minY = Math.min(minY, py); maxY = Math.max(maxY, py)
+          cells.push(idx(px, py, pz))
+          for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
+            for (const dy of [0, 1, -1]) {
+              const nx = px + dx
+              const ny = py + dy
+              const nz = pz + dz
+              if (ny < 1 || ny >= v.h || nx < 0 || nz < 0 || nx >= v.w || nz >= v.d) continue
+              const k = idx(nx, ny, nz)
+              if (seen[k] || !stand(nx, ny, nz)) continue
+              seen[k] = 1
+              q.push([nx, ny, nz])
+            }
+          }
+        }
+        if (q.length >= minSize) out.push({ size: q.length, sample: { x, y, z }, minY, maxY, cells })
+      }
+    }
+  }
+  return out.sort((a, b) => b.size - a.size)
+}
+
+/** "3 areas you can stand on cannot be walked to: 312 cells at (30, 23, 20), ..." or '' when there are none. */
+export function unreachableProblem (areas: UnreachableArea[]): string {
+  if (!areas.length) return ''
+  const list = areas.slice(0, 8).map(a => `${a.size} cells at (${a.sample.x}, ${a.sample.y}, ${a.sample.z})`).join(', ')
+  return `${areas.length} areas you can stand on cannot be walked to: ${list}${areas.length > 8 ? ', ...' : ''}`
+}
+
 /** Design blocks with nothing holding them (6-neighbour, through other blocks) to the bottom layer or the ground. Pure. */
 export function floatingBlocks (d: VoxelDesign, v: View): number {
   const held = heldCells(d, v)
