@@ -110,7 +110,7 @@ test('symmetric west to east (stairs and states aside)', () => {
       for (let x = 0; x < d.width; x++) {
         const a = d.palette[d.cells[(y * d.depth + z) * d.width + x]!]!
         const b = d.palette[d.cells[(y * d.depth + z) * d.width + (d.width - 1 - x)]!]!
-        const light = (k: string) => /lantern|froglight/.test(k) ? 'light' : k
+        const light = (k: string) => /lantern|froglight/.test(k) ? 'light' : k.replace(/\[.*$/, '')
         if (light(a) !== light(b)) diff++
       }
     }
