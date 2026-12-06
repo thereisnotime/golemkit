@@ -14,6 +14,8 @@ export interface CalmFacts {
   burning: boolean
   /** Hostile mobs within a short range (about 10 blocks). */
   hostilesNear: number
+  /** Can't be hurt (Minecraft: creative or spectator). Flying, water, fire, mobs and health don't matter then. */
+  invulnerable?: boolean
 }
 
 export interface QuietInput {
@@ -51,6 +53,9 @@ export function quietMoment (input: QuietInput, opts: QuietOptions = {}): QuietV
   const a = input.action
   if (a && a.priority >= PRIORITY.reflex) return { quiet: false, reason: `reflex running: ${a.name}` }
   const c = input.calm
+  // a bot that can't be hurt (creative) is always calm enough: Gex flies all the time while building,
+  // so 'in the air' held every reload back for good
+  if (c?.invulnerable) return opts.mode === 'restart' && a && !a.longRunning ? { quiet: false, reason: `busy: ${a.name}` } : { quiet: true }
   if (c?.airborne) return { quiet: false, reason: 'in the air' }
   if (c?.submerged) return { quiet: false, reason: 'under water' }
   if (c?.burning) return { quiet: false, reason: 'on fire' }

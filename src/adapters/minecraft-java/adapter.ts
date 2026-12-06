@@ -339,7 +339,8 @@ export class MinecraftJavaAdapter implements GameAdapter {
       airborne: !me.onGround && !me.isInWater && !me.isInLava && !me.isInWeb && !(bot as unknown as { entity: { isCollidedHorizontally?: boolean } }).entity.isCollidedHorizontally,
       submerged,
       burning: !!me.isInLava || (flags & 0x01) !== 0,
-      hostilesNear
+      hostilesNear,
+      invulnerable: bot.game?.gameMode === 'creative' || bot.game?.gameMode === 'spectator'
     }
   }
 

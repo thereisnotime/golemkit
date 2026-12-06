@@ -547,3 +547,10 @@ test('reload-lint: direct bot.on / setInterval in reloadable code fail, scopes a
 test('reload-lint: the tree is clean', () => {
   assert.deepEqual(lintTree().map(h => `${h.file}:${h.line} ${h.what}`), [])
 })
+
+import { quietMoment as qm } from '../src/core/reload/quiet.ts'
+test('quiet: a bot in creative is calm while flying (Gex never got a reload)', () => {
+  const calm = { airborne: true, submerged: false, burning: false, hostilesNear: 2, invulnerable: true }
+  assert.equal(qm({ connected: true, action: null, calm, health: 20, hurtAgoMs: null } as never).quiet, true)
+  assert.equal(qm({ connected: true, action: null, calm: { ...calm, invulnerable: false }, health: 20, hurtAgoMs: null } as never).quiet, false)
+})
