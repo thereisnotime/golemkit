@@ -76,7 +76,8 @@ The build's big-build sections (`planSections`: bands of layers, small enough fo
 restock) are cut west to east into strips; band x strip is a unit. A unit waits for the unit of the
 band below in its own strip (its support), so each bot can work up a strip of its own. A bot claims the lowest ready unit,
 preferring one far from the units others hold, builds it with the same section builder a single
-bot's big build uses, and marks it done. Units it can't finish back off (30 s, doubling) and are
+bot's big build uses, and marks it done. A unit that gets no closer for three minutes is given back with
+the reason in the log (`stalled: no progress ...`). Units it can't finish back off (30 s, doubling) and are
 skipped after five failures; the final check tries them again. When every unit is done, one bot
 takes the final-check lease, rebuilds what is missing and finishes the job; it whispers the owner
 the result. The bot whose unit crosses each quarter whispers the progress.

@@ -30,6 +30,8 @@ type Ctx = Pick<ActionContext, 'bot' | 'agent' | 'signal' | 'log' | 'player' | '
 /** Just under the armed behaviours (keep_fed, stay_safe): above the LLM, idle chores and NPC routines. */
 export const GROUP_PRIORITY = PRIORITY.behavior - 1
 export const GROUP_CALLER = 'group-build'
+/** A unit that gets no closer this long is given back (with the reason in the log). */
+export const STALL_MS = 3 * 60_000
 const KEEP = /_(sword|pickaxe|axe|shovel)$|^(bread|cooked_)/
 const key = (p: Pos) => `${p.x},${p.y},${p.z}`
 const FACINGS = ['north', 'south', 'east', 'west'] as const
@@ -206,18 +208,35 @@ async function runUnit (ctx: Ctx, b: Exclude<ReturnType<typeof boardOf>, string>
   log.info('group build: unit', { unit: unit.i, kind: unit.kind ?? 'build', level: unit.level, area: unit.area, cells: cells.length })
   let before = 0
   const r = await underLease(ctx, settings.renewMs, () => upd<boolean>(store, bd => { const x = renewLease(bd, me, unit.i, Date.now(), settings.leaseMs); return { board: x.board, value: x.ok } }), async (signal) => {
-    const c = { ...ctx, signal }
+    // a unit that gets no closer for STALL_MS is given back with the reason (backed off like a
+    // failure), not looped on: cells inside solid ground that keep coming back 'later' or out of
+    // reach never count as failures, and Jax and Rax sat 20 minutes on one unit that way
+    const stallCtl = new AbortController()
+    const inner = AbortSignal.any([signal, stallCtl.signal])
+    const c = { ...ctx, signal: inner }
     const j = unitJob(c, d, job, label, cells, clearing)
     before = todoCount(cellsLeft(c, j))
+    let best = before
+    let bestAt = Date.now()
+    let stalled = ''
+    const watch = new Scope('group-stall', inner)
+    watch.interval(() => {
+      const n = todoCount(cellsLeft(c, j))
+      if (n < best) { best = n; bestAt = Date.now(); return }
+      if (Date.now() - bestAt < STALL_MS) return
+      stalled = `no progress for ${Math.round((Date.now() - bestAt) / 60_000)} min with ${n} of ${before} left`
+      stallCtl.abort(new Error(stalled))
+    }, Math.min(settings.renewMs, 15_000))
     try {
       return await buildCells(c, j)
     } catch (e) {
+      if (stalled && !signal.aborted) return `stalled: ${stalled}`
       // anything but an abort is this unit failing (backed off on the board below)
       if (!signal.aborted) return `error: ${(e as Error).message}`
       // stopped from outside (preempted, a reload): give the unit back at once, it is not a failure
       if (ctx.signal.aborted) await upd(store, bd => ({ board: releaseUnit(bd, me, unit.i, Date.now()), value: null })).catch(() => {})
       throw e
-    }
+    } finally { watch.dispose() }
   })
   if (r === 'lost') { log.info('group build: lease lost, dropping the unit', { unit: unit.i }); return 'lost' }
   let err = r
