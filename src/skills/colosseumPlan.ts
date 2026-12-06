@@ -20,7 +20,7 @@
 // registered as `colosseum` in colosseum.ts. Unit tests: test/colosseum.test.ts.
 import type { Blueprint } from './blueprint.ts'
 import {
-  Grid, UNSET, nameOf, viewOf, lightUp, floatingBlocks, lightAndWalk, blockCounts, voxelBlueprint, topView, frontView,
+  Grid, UNSET, nameOf, viewOf, gridView, lightUp, walkable, heldCells, floatingBlocks, lightAndWalk, blockCounts, voxelBlueprint, topView, frontView,
   type VoxelDesign, type Materials
 } from './voxelPlan.ts'
 
@@ -248,8 +248,8 @@ export function designColosseum (raw: Partial<ColosseumOptions> & { scale?: numb
       let lo = -8
       let hi = B - 1e-6
       if (f(lo) > 0) { wv[i] = -99; continue }
-      for (let it = 0; it < 40; it++) { const mid = (lo + hi) / 2; if (f(mid) > 0) hi = mid; else lo = mid }
-      const w = (lo + hi) / 2
+      for (let it = 0; it < 50; it++) { const mid = (lo + hi) / 2; if (f(mid) > 0) hi = mid; else lo = mid }
+      const w = Math.round(((lo + hi) / 2) * 1e6) / 1e6
       wv[i] = w
       let phi = Math.atan2(dz / (B - w), dx / (A - w)) - Math.PI / 2
       phi = ((phi % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI)
@@ -264,7 +264,7 @@ export function designColosseum (raw: Partial<ColosseumOptions> & { scale?: numb
     for (let x = 0; x < W; x++) {
       const i = z * W + x
       const w = wv[i]!
-      if (w < bounds[0]!) continue
+      if (w < bounds[0]! - 1e-6) continue
       let t = 0
       while (t + 1 < bounds.length && w >= bounds[t + 1]!) t++
       let minN = Infinity
@@ -326,7 +326,8 @@ export function designColosseum (raw: Partial<ColosseumOptions> & { scale?: numb
     return archOpen(row - 1, u, half, topRow) || archOpen(row, u + 1, half, topRow) || archOpen(row, u - 1, half, topRow) || archOpen(row - 1, u + 1, half, topRow) || archOpen(row - 1, u - 1, half, topRow)
   }
 
-  const pierOuter = Math.max(1.2, 1.6 * (A / 45))
+  const pierOuter = Math.max(1.2, 1.5 * (A / 45))
+  const colHalf = 0.6 * Math.max(1, A / 45)
   const pierInner = 1.2
   const arcTop = Hs - 3 // highest open row of an arch
   const shafts = ['sandstone', 'cut_sandstone', 'calcite']
@@ -360,13 +361,17 @@ export function designColosseum (raw: Partial<ColosseumOptions> & { scale?: numb
       for (let y = Math.max(0, gl - F + 1); y <= gl; y++) g.set(x, y, z, FOOTING)
       if (t === STEP) { put(x, -1, z, stairs('stone_brick_stairs', inward(x, z))); continue }
       if (t === STYLO) {
-        put(x, -1, z, 'smooth_stone')
-        const half = (bayArc(0) - pierOuter) / 2 + gate
-        const pier = Math.abs(u) > half
-        const quartz = pier && (k === MAIN || (k === 1 && u < 0) || (k === N - 1 && u > 0))
+        // the stylobate, with a light set in it before every other arch
+        put(x, -1, z, k % 2 === 0 && Math.abs(u) < 0.5 ? LIGHT : 'smooth_stone')
+        const half = (bayArc(0) - pierOuter) / 2
+        // an engaged half-column on the middle of each pier (the rest of the pier is the flat wall behind);
+        // on the ground floor the gates are wider, the main one framed in quartz
+        const columnAt = (h: number) => Math.abs(u) > h && Math.abs(u) > bayArc(0) / 2 - colHalf
+        const column = columnAt(half)
+        const quartz = Math.abs(u) > half + gate && (k === MAIN || (k === 1 && u < 0) || (k === N - 1 && u > 0))
         for (let st = 0; st < 3; st++) {
           const b = st * Hs
-          if (pier || (quartz && st === 0)) {
+          if (quartz && st === 0 ? true : columnAt(st === 0 ? half + gate : half)) {
             const shaft = quartz && st === 0 ? pillar : shafts[st]!
             put(x, b, z, st === 0 ? (quartz ? 'chiseled_quartz_block' : 'stone_bricks') : 'smooth_sandstone')
             for (let i = 1; i <= Hs - 3; i++) put(x, b + i, z, shaft)
@@ -378,8 +383,8 @@ export function designColosseum (raw: Partial<ColosseumOptions> & { scale?: numb
         }
         // attic: pilasters, a plinth between them, corbels and masts, the cornice and a parapet
         const a0 = 3 * Hs
-        put(x, a0, z, pier ? 'smooth_sandstone' : slabBottom)
-        if (pier) {
+        put(x, a0, z, column ? 'smooth_sandstone' : slabBottom)
+        if (column) {
           for (let i = 1; i <= o.attic - 3; i++) put(x, a0 + i, z, 'smooth_sandstone')
           put(x, a0 + o.attic - 2, z, 'calcite')
         }
@@ -393,10 +398,10 @@ export function designColosseum (raw: Partial<ColosseumOptions> & { scale?: numb
       }
       if (t === OUTER) {
         put(x, -1, z, 'stone_bricks')
-        const half = (bayArc(w) - pierOuter) / 2 + gate
         const outerLayer = w < bounds[OUTER]! + rw.outer / 2 || rw.outer === 1
         for (let st = 0; st < 3; st++) {
           const b = st * Hs
+          const half = (bayArc(w) - pierOuter) / 2 + (st === 0 ? gate : 0)
           const topRow = st === 0 && k === MAIN ? Hs - 2 : arcTop
           for (let i = 0; i < Hs; i++) {
             let key: string
@@ -409,7 +414,7 @@ export function designColosseum (raw: Partial<ColosseumOptions> & { scale?: numb
         const a0 = 3 * Hs
         const win = Math.max(1, Math.round(W / 95))
         for (let i = 0; i < o.attic; i++) {
-          const window = k % 2 === 0 && Math.abs(u) < win / 2 && i >= 2 && i < 2 + win
+          const window = k % 2 === 0 && Math.abs(u) < win / 2 && i >= 2 && i < 3 + win
           put(x, a0 + i, z, window ? 'air' : 'smooth_sandstone')
         }
         continue
@@ -428,9 +433,9 @@ export function designColosseum (raw: Partial<ColosseumOptions> & { scale?: numb
       }
       if (t === INNER) {
         put(x, -1, z, 'stone_bricks')
-        const half = (bayArc(w) - pierInner) / 2 + gate
         for (let st = 0; st < 3; st++) {
           const b = st * Hs
+          const half = (bayArc(w) - pierInner) / 2 + (st === 0 ? gate : 0)
           for (let i = 0; i < Hs; i++) {
             let key = 'stone_bricks'
             if (archOpen(i, u, half, arcTop)) key = 'air'
@@ -626,13 +631,24 @@ export function designColosseum (raw: Partial<ColosseumOptions> & { scale?: numb
         for (let r = cut; R0 + r < H; r++) g.cells[g.idx(x, R0 + r, z)] = UNSET
       }
     }
+    // what the cut left hanging (an arch head over an opening whose piers went lower) falls too
+    const held = heldCells({ width: W, depth: D, height: H, cells: g.cells, palette: g.palette, groundLayer: gl }, gridView(g, gl, COLOSSEUM_MATERIALS))
+    for (let i = 0; i < g.cells.length; i++) if (g.cells[i]! >= 2 && !held[i]) g.cells[i] = UNSET
   }
-  // -------- 6. light every surface a mob could spawn on
-  const extraLights = lightUp(g, gl, COLOSSEUM_MATERIALS, LIGHT_HOSTS, () => LIGHT)
-
-  // targets: the arena centre, the top walkway and the roof walk on the north axis
+  // -------- 6. light every surface a mob could spawn on and every cell a visitor can walk to
   const xc = Math.round(cx)
   const firstZ = (pred: (z: number) => boolean) => { for (let z = 0; z < D; z++) if (pred(z)) return z; return 0 }
+  const start = { x: xc, y: R0, z: D - 1 - firstZ(z => ring[(D - 1 - z) * W + xc] === STEP) }
+  const reachable: XYZ[] = []
+  for (const i of walkable(gridView(g, gl, COLOSSEUM_MATERIALS), start)) {
+    const x = i % W
+    const rest = (i - x) / W
+    const z = rest % D
+    if (ring[z * W + x]! >= 0) reachable.push({ x, y: (rest - z) / D, z })
+  }
+  const extraLights = lightUp(g, gl, COLOSSEUM_MATERIALS, LIGHT_HOSTS, () => LIGHT, reachable)
+
+  // targets: the arena centre, the top walkway and the roof walk on the north axis
   const zTop = firstZ(z => ring[z * W + xc] === CAVEA && rowOf(xc, z) === cav - 1)
   const zRoof = firstZ(z => ring[z * W + xc] === AMB1)
   const arenaW = 2 * Math.floor(A - bounds[ARENA]!) + 1
@@ -648,7 +664,7 @@ export function designColosseum (raw: Partial<ColosseumOptions> & { scale?: numb
     bays: N,
     arena: [arenaW, arenaD],
     roof: top,
-    start: { x: xc, y: R0, z: D - 1 },
+    start,
     targets: {
       arena: { x: xc, y: R0, z: Math.round(cz) },
       top: { x: xc, y: R0 + 2 * Hs, z: zTop },

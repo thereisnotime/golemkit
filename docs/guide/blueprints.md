@@ -401,6 +401,30 @@ registerGenerated('ice_palace', (agent, knobs) => icePalaceBlueprint(Number(knob
   (settings.icePalace)`, and its tags get `generated`.
 - `unregisterGenerated(name)` and `generatedDesigns()` are there for tests and tools.
 
+### The colosseum
+
+`colosseum` is a generated design every bot has (`src/skills/colosseum.ts`, design in
+`src/skills/colosseumPlan.ts`): a Roman amphitheatre after the Flavian Amphitheatre, 95x79 and
+about 30 high by default, about 38k blocks plus footing where the ground dips. An elliptical
+plan on a stepped stylobate, three arcaded storeys with engaged half-columns (plain below, Ionic
+in the middle, Corinthian with white capitals above), an attic with pilasters, small windows and
+velarium masts, two vaulted ambulatories with stairs between the storeys, four axial entrances
+(the south one the main gate) with passages to the arena, a stepped cavea with walkways and
+vomitoria, a colonnade and a terrace round the top, and a sand arena in a podium wall. Hidden
+light blocks light every surface a mob could spawn on. Knobs (also `settings.colosseum`):
+
+| knob | default | |
+|---|---|---|
+| `scale` | 1 (0.75 to 1.5) | every size and height |
+| `hypogeum` | false | corridors under the arena, trapdoor lines in the floor, a stair down |
+| `ruined` | false | the east side of the outer ring broken down, as on the real one |
+| `velarium` | true | the masts above the attic |
+
+In creative `build template=colosseum` (at a spot, main gate facing the way given) runs it as a
+[build job](./build-jobs): `build_status`, `build_job pause|resume`, `build_job change
+scale=0.8 ruined=true`. The palace and the colosseum share `src/skills/voxelPlan.ts` (the
+grid, light, spawn and reachability checks, blueprint conversion and previews).
+
 ## Viewing the library
 
 `just blueprint-viewer` (or `node src/cli.ts blueprints serve`) starts a small read-only web

@@ -9,7 +9,8 @@
 //
 // Nothing here touches the game. `designIcePalace` paints a voxel grid, `validatePalace` checks
 // it (supported, lit, reachable, melt-safe, fits the site), `palaceBlueprint` turns it into a
-// Blueprint the normal builder executes, and `palaceTopView` / `palaceFrontView` print it.
+// Blueprint the normal builder executes, and `palaceTopView` / `palaceFrontView` print it. The
+// grid, light, spawn, walking and support checks are shared with the colosseum (voxelPlan.ts).
 // Unit tests: test/ice-palace.test.ts.
 import type { Blueprint } from './blueprint.ts'
 import {

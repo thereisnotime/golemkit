@@ -1,0 +1,3 @@
+- [x] voxelPlan: shared grid, light, spawn, walk, support, counts, blueprint, previews; palace on it
+- [x] colosseumPlan: design, knobs, lights, validation, blueprint, previews; tests
+- [x] colosseum generated design registered for bots and the viewer

@@ -103,10 +103,11 @@ test('deterministic', () => {
 })
 
 test('options: scale shrinks, explicit values win, limits hold, the arena stays open', () => {
-  const o = colosseumOptions({ scale: 0.8, storey: 8 })
+  const o = colosseumOptions({ scale: 0.8, attic: 7 })
   assert.equal(o.width % 2, 1)
   assert.ok(o.width < 95)
-  assert.equal(o.storey, 8)
+  assert.equal(o.attic, 7)
+  assert.equal(colosseumOptions({ storey: 8 }).storey, 8)
   assert.equal(colosseumOptions({ width: 500 }).width, 143)
   assert.ok(colosseumOptions({ depth: 200, width: 81 }).depth <= 81)
   assert.equal(colosseumOptions({ hypogeum: true }).hypogeum, true)

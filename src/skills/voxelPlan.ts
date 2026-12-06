@@ -170,18 +170,19 @@ export function spawnSurfaces (v: View): { x: number, y: number, z: number }[] {
 }
 
 /**
- * Adds lights until every spawn surface is lit: a host block (one of `hosts`) under or beside the
- * dark cell becomes `pick(x, y, z)`. Returns how many it added.
+ * Adds lights until every spawn surface (and every cell in `also`, such as the cells reachable on
+ * foot) is lit: a host block (one of `hosts`) under or beside the dark cell becomes
+ * `pick(x, y, z)`. Returns how many it added.
  */
-export function lightUp (g: Grid, groundLayer: number, mat: Materials, hosts: ReadonlySet<string>, pick: (x: number, y: number, z: number) => string): number {
+export function lightUp (g: Grid, groundLayer: number, mat: Materials, hosts: ReadonlySet<string>, pick: (x: number, y: number, z: number) => string, also: { x: number, y: number, z: number }[] = []): number {
   const v = gridView(g, groundLayer, mat)
   const light = lightLevels(v)
   let added = 0
   const idx = (x: number, y: number, z: number) => (y * g.d + z) * g.w + x
-  for (const s of spawnSurfaces(v)) {
+  for (const s of [...spawnSurfaces(v), ...also]) {
     if (light[idx(s.x, s.y, s.z)]! > 0) continue
-    // the block underneath, else a host beside or two below
-    const near = [[0, -1, 0], [1, -1, 0], [-1, -1, 0], [0, -1, 1], [0, -1, -1], [0, -2, 0]] as const
+    // the block underneath, else a host beside or two below, else the wall beside or the ceiling
+    const near = [[0, -1, 0], [1, -1, 0], [-1, -1, 0], [0, -1, 1], [0, -1, -1], [0, -2, 0], [1, 0, 0], [-1, 0, 0], [0, 0, 1], [0, 0, -1], [0, 2, 0], [0, -3, 0]] as const
     for (const [dx, dy, dz] of near) {
       const x = s.x + dx
       const y = s.y + dy
@@ -226,6 +227,14 @@ export function walkable (v: View, start: { x: number, y: number, z: number }): 
 
 /** Design blocks with nothing holding them (6-neighbour, through other blocks) to the bottom layer or the ground. Pure. */
 export function floatingBlocks (d: VoxelDesign, v: View): number {
+  const held = heldCells(d, v)
+  let floating = 0
+  for (let i = 0; i < held.length; i++) if (d.cells[i]! >= 2 && !held[i]) floating++
+  return floating
+}
+
+/** 1 for every design block held (6-neighbour, through other blocks) to the bottom layer or the ground. Pure. */
+export function heldCells (d: VoxelDesign, v: View): Uint8Array {
   const n = d.width * d.height * d.depth
   const held = new Uint8Array(n)
   const q: number[] = []
@@ -256,9 +265,7 @@ export function floatingBlocks (d: VoxelDesign, v: View): number {
       q.push(j)
     }
   }
-  let floating = 0
-  for (let i = 0; i < n; i++) if (isBlock(i) && !held[i]) floating++
-  return floating
+  return held
 }
 
 /** Light and walking facts shared by the validators: dark spawn surfaces, reachable cells and the dark ones among them. */
