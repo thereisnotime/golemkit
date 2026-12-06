@@ -197,7 +197,7 @@ export class DigRefusedError extends Error {
 export const CREATIVE_NO_BREAK = /_sword$|^trident$|^mace$|^debug_stick$/
 
 /** A promise that rejects after `ms` (the server never answering must not freeze an action). */
-export async function within<T> (p: Promise<T>, ms: number, what: string): Promise<T> {
+export async function answeredWithin<T> (p: Promise<T>, ms: number, what: string): Promise<T> {
   let timer: NodeJS.Timeout | undefined
   try {
     return await Promise.race([p, new Promise<never>((_resolve, reject) => { timer = setTimeout(() => reject(new Error(`${what}: no answer from the server in ${Math.round(ms / 1000)} s`)), ms) })])
