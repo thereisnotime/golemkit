@@ -8,11 +8,14 @@ meta:
   source: https://github.com/Silicon23/MoreChineseStructures
   url: https://raw.githubusercontent.com/Silicon23/MoreChineseStructures/3da53915cd7658b5085f5926ff0205ebd30ee9d9/data/mcs/structure/village/hui/plains_farm_1.nbt
   license: MIT
+  license_file: licenses/Silicon23-MoreChineseStructures.txt
   sha256: 4614b13861ad42eae0bab4ba613d3d019a06c85dcd52af810a3ac3aea3cb667f
   created: 2026-11-21
   size: [ 13, 9, 7 ]
   blocks: 146
   materials: { dirt: 109, spruce_trapdoor: 24, jungle_fence: 7, lantern: 2, jungle_trapdoor: 2, composter: 1 }
+  feasibility: mostly
+  uncraftable: { lantern: 2, composter: 1 }
 roles:
   wood_fence: { default: jungle_fence, accept: "^(oak|spruce|birch|jungle|acacia|dark_oak|mangrove|cherry|pale_oak)_fence$", wood: true }
   wood_slab: { default: jungle_slab, accept: "^(oak|spruce|birch|jungle|acacia|dark_oak|mangrove|cherry|pale_oak)_slab$", wood: true }

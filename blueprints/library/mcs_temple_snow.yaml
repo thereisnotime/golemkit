@@ -1,0 +1,333 @@
+name: mcs_temple_snow
+description: "mcs temple snow: snowy temple: snow block, oak, cobblestone, stone brick"
+facing: east
+site: near
+meta:
+  tags: [ temple, decoration ]
+  style: ice
+  author: Silicon23
+  source: https://github.com/Silicon23/MoreChineseStructures
+  url: https://raw.githubusercontent.com/Silicon23/MoreChineseStructures/3da53915cd7658b5085f5926ff0205ebd30ee9d9/data/mcs/structure/temple/temple_snow.nbt
+  license: MIT
+  license_file: licenses/Silicon23-MoreChineseStructures.txt
+  sha256: eb5aca881a293262cc99d86be50241c186757bae279e4c5b3485a9d35aff5fe1
+  created: 2026-12-06
+  size: [ 13, 17, 13 ]
+  blocks: 1179
+  materials: { calcite: 256, oak_planks: 128, snow_block: 117, mangrove_slab: 104, white_concrete: 103, diorite: 48 }
+  feasibility: creative
+  uncraftable: { calcite: 256, snow_block: 117, white_concrete: 103, white_wool: 34, campfire: 20, smooth_quartz: 16, diorite_wall: 12, barrel: 9, decorated_pot: 9, iron_bars: 7, red_banner: 6, white_banner: 6, lantern: 3, andesite_wall: 2, grindstone: 2, scaffolding: 2, bell: 1, water_cauldron: 1 }
+roles:
+  wood_fence: { default: mangrove_fence, accept: "^(oak|spruce|birch|jungle|acacia|dark_oak|mangrove|cherry|pale_oak)_fence$", wood: true }
+  wood_fence_gate: { default: mangrove_fence_gate, accept: "^(oak|spruce|birch|jungle|acacia|dark_oak|mangrove|cherry|pale_oak)_fence_gate$", wood: true }
+  wood_door: { default: mangrove_door, accept: "^(oak|spruce|birch|jungle|acacia|dark_oak|mangrove|cherry|pale_oak)_door$", wood: true, kind: door }
+palette:
+  "S": {"block":"snow_block"}
+  "P": {"block":"oak_planks"}
+  "C": {"block":"cobblestone"}
+  "s": {"block":"stone_bricks"}
+  "D": {"block":"diorite"}
+  "c": {"block":"calcite"}
+  "A": {"block":"oak_slab","state":{"type":"double"}}
+  "W": {"block":"white_concrete"}
+  "w": {"block":"white_wool"}
+  "Q": {"block":"smooth_quartz"}
+  "p": {"block":"mangrove_planks"}
+  "B": {"block":"bamboo_planks"}
+  "M": {"block":"stripped_mangrove_wood","state":{"axis":"y"}}
+  "a": {"block":"andesite_wall"}
+  "E": {"block":"oak_stairs","state":{"facing":"south","half":"top","shape":"straight"}}
+  "F": {"block":"oak_stairs","state":{"facing":"north","half":"bottom","shape":"straight"}}
+  "G": {"block":"water_cauldron"}
+  "b": {"block":"bamboo_stairs","state":{"facing":"west","half":"top","shape":"straight"}}
+  "T": {"block":"oak_trapdoor","state":{"facing":"east","half":"bottom","open":"true"}}
+  "H": {"block":"bamboo_mosaic_slab","state":{"type":"top"}}
+  "I": {"block":"bamboo_stairs","state":{"facing":"east","half":"top","shape":"straight"}}
+  "J": {"block":"scaffolding"}
+  "K": {"block":"oak_stairs","state":{"facing":"east","half":"top","shape":"straight"}}
+  "L": {"block":"oak_stairs","state":{"facing":"south","half":"top","shape":"inner_left"}}
+  "d": {"block":"diorite_wall"}
+  "f": {"role":"wood_fence"}
+  "q": {"block":"smooth_quartz_stairs","state":{"facing":"north","half":"bottom","shape":"straight"}}
+  "N": {"block":"smooth_quartz_stairs","state":{"facing":"south","half":"bottom","shape":"straight"}}
+  "O": {"block":"smooth_quartz_stairs","state":{"facing":"west","half":"bottom","shape":"straight"}}
+  "R": {"block":"smooth_quartz_stairs","state":{"facing":"east","half":"bottom","shape":"straight"}}
+  "r": {"block":"red_carpet"}
+  "t": {"block":"spruce_trapdoor","state":{"facing":"west","half":"bottom","open":"true"}}
+  "l": {"block":"lantern","state":{"hanging":"false"}}
+  "U": {"block":"smooth_quartz_stairs","state":{"facing":"north","half":"top","shape":"straight"}}
+  "V": {"block":"smooth_quartz_stairs","state":{"facing":"south","half":"top","shape":"straight"}}
+  "X": {"block":"smooth_quartz_stairs","state":{"facing":"west","half":"top","shape":"straight"}}
+  "Y": {"block":"smooth_quartz_stairs","state":{"facing":"east","half":"top","shape":"straight"}}
+  "Z": {"block":"oak_slab","state":{"type":"top"}}
+  "e": {"block":"lantern","state":{"hanging":"true"}}
+  "g": {"block":"oak_slab","state":{"type":"bottom"}}
+  "h": {"role":"wood_fence_gate","state":{"facing":"east","open":"false"}}
+  "i": {"block":"mangrove_stairs","state":{"facing":"north","half":"top","shape":"straight"}}
+  "j": {"block":"mangrove_stairs","state":{"facing":"east","half":"top","shape":"inner_left"}}
+  "k": {"block":"mangrove_stairs","state":{"facing":"east","half":"top","shape":"straight"}}
+  "m": {"role":"wood_door","state":{"facing":"west","half":"lower","open":"false","hinge":"right"}}
+  "n": {"block":"mangrove_stairs","state":{"facing":"west","half":"bottom","shape":"straight"}}
+  "o": {"block":"iron_bars"}
+  "u": {"block":"mangrove_stairs","state":{"facing":"south","half":"bottom","shape":"straight"}}
+  "x": {"block":"mangrove_stairs","state":{"facing":"north","half":"bottom","shape":"straight"}}
+  "y": {"block":"bamboo_slab","state":{"type":"bottom"}}
+  "z": {"block":"jungle_trapdoor","state":{"facing":"west","half":"bottom","open":"true"}}
+  "0": {"block":"polished_blackstone_brick_stairs","state":{"facing":"north","half":"bottom","shape":"straight"}}
+  "1": {"block":"polished_blackstone_brick_stairs","state":{"facing":"south","half":"bottom","shape":"straight"}}
+  "2": {"role":"wood_door","state":{"facing":"west","half":"upper","open":"false","hinge":"right"}}
+  "3": {"block":"mangrove_slab","state":{"type":"bottom"}}
+  "4": {"block":"grindstone","state":{"facing":"south","face":"ceiling"}}
+  "5": {"block":"jungle_trapdoor","state":{"facing":"west","half":"top","open":"true"}}
+  "6": {"block":"polished_blackstone_brick_stairs","state":{"facing":"north","half":"top","shape":"straight"}}
+  "7": {"block":"polished_blackstone_brick_stairs","state":{"facing":"south","half":"top","shape":"straight"}}
+  "8": {"block":"mangrove_slab","state":{"type":"top"}}
+  "9": {"block":"barrel","state":{"facing":"east","open":"false"}}
+  "#": {"block":"barrel","state":{"facing":"north","open":"false"}}
+  "%": {"block":"white_banner","state":{"rotation":"12"}}
+  "&": {"block":"red_wall_banner","state":{"facing":"west"}}
+  "*": {"block":"barrel","state":{"facing":"west","open":"false"}}
+  "+": {"block":"campfire","state":{"facing":"south"}}
+  "=": {"block":"campfire","state":{"facing":"north"}}
+  "?": {"block":"campfire","state":{"facing":"west"}}
+  "@": {"block":"bell","state":{"facing":"south","attachment":"single_wall"}}
+  "~": {"block":"red_wall_banner","state":{"facing":"south"}}
+  "$": {"block":"decorated_pot","state":{"facing":"north"}}
+  "!": {"block":"decorated_pot","state":{"facing":"east"}}
+  "/": {"block":"decorated_pot","state":{"facing":"south"}}
+  ".": air
+layers:
+  # y=0
+  - ["SSSSSSSSSSSSS",
+     "SSSSSSSSSSSSS",
+     "SSPPPPPSSSSSS",
+     "SSPPPPPSSSSSS",
+     "SSPPPPPSCCCCS",
+     "SSPPPPPSCsCCS",
+     "SSPPPPPSssCCS",
+     "SSPPPPPPCsCsS",
+     "SSPPPPPPssCsS",
+     "SSPPPPPPsssCS",
+     "SSPPPPPSCCssS",
+     "SSPPPPPSsssCS",
+     "SSPPPPPSsCssS",
+     "SSPPPPPSSSSSS",
+     "SSPPPPPSSSSSS",
+     "SSSSSSSSSSSSS",
+     "SSSSSSSSSSSSS"]
+  # y=1
+  - [".............",
+     ".DcccDcD.....",
+     ".cabHIacDccD.",
+     ".D.....ccDcc.",
+     ".c....ID..dd.",
+     ".c....Ic.....",
+     ".DE....c...f.",
+     ".DFT...%.....",
+     ".c.....%.....",
+     ".D.....%.....",
+     ".c....Kc...f.",
+     ".D...JKc.....",
+     ".cG...KD..dd.",
+     ".c9..JKcDccc.",
+     ".D##..LccDcD.",
+     ".DcDcDcc.....",
+     "............."]
+  # y=2
+  - [".............",
+     ".cORDORD.....",
+     ".c rrr cccDc.",
+     ".c.....cDccD.",
+     ".q.....c..dd.",
+     ".NE... c.....",
+     ".cFT...D...f.",
+     ".c.....%.....",
+     ".c.....%.....",
+     ".c.....%.....",
+     ".c....&c...f.",
+     ".q...rtD.....",
+     ".N....lc..dd.",
+     ".c...rtccDcD.",
+     ".c#...&ccccc.",
+     ".cORDORD.....",
+     "............."]
+  # y=3
+  - [".............",
+     ".DXYcXYc.....",
+     ".c.....ccccc.",
+     ".c.....ccccc.",
+     ".UE....c..dd.",
+     ".VFT...c.....",
+     ".c.....c...f.",
+     ".c...........",
+     ".D...........",
+     ".c...........",
+     ".c....Ac...f.",
+     ".U....Zc.....",
+     ".V....*c..dd.",
+     ".c....Zccccc.",
+     ".c....AcccDc.",
+     ".cXYcXYc.....",
+     "............."]
+  # y=4
+  - [".............",
+     ".DcWDWWc+++++",
+     ".c..e..DQQQQ?",
+     ".DE....cQQQQ?",
+     ".cFT...c...h?",
+     ".c.....w...h?",
+     ".c.....c...fZ",
+     ".c.....c..ZAg",
+     ".c.....W...ZZ",
+     ".c.....c..ZAg",
+     ".c.....c...fZ",
+     ".W.....c...h?",
+     ".W....gD...h?",
+     ".c.....cQQQQ?",
+     ".D.....cQQQQ?",
+     ".DWWDccD=====",
+     "............."]
+  # y=5
+  - [".............",
+     ".WcWwWWW.....",
+     ".DPPPPPcpppp.",
+     ".cFPPPPcpppp.",
+     ".c.PPPPcpppp.",
+     ".W.PPPPcpppp.",
+     ".w.PPPPDppAg.",
+     ".c.PPPPDppg..",
+     ".wPPPPPcppAg.",
+     ".DPPPPPcppg..",
+     ".WPPPPPcppAg.",
+     ".WPPPPPDpppp.",
+     ".wPPPPPcpppp.",
+     ".cPPPPPWpppp.",
+     ".cPPPPPcpppp.",
+     ".cwcWwcW.....",
+     "............."]
+  # y=6
+  - [".............",
+     ".cWcwcwc.....",
+     ".c...ijcnnnp.",
+     ".c....kc...u.",
+     ".c....*c...u.",
+     ".c....*W.opu.",
+     ".c.....c.o...",
+     ".WE....w.o...",
+     ".WFT...m.o...",
+     ".c.....c.o...",
+     ".W.....W.o...",
+     ".W....*W.opx.",
+     ".W....*W...x.",
+     ".c.....W...x.",
+     ".wB+B+BWnnnp.",
+     ".WWcwWwc.....",
+     "............."]
+  # y=7
+  - [".............",
+     ".cORWORc.....",
+     ".W.... W3333.",
+     ".W.....c...3.",
+     ".q....z0...3.",
+     ".N....z1..33.",
+     ".cE....W.....",
+     ".cFT...c.....",
+     ".c.....2.....",
+     ".w.....W.....",
+     ".W.....W.....",
+     ".q....z0..33.",
+     ".N....z1...3.",
+     ".c.....w...3.",
+     ".cgygygc3333.",
+     ".WORWORW.....",
+     "............."]
+  # y=8
+  - [".............",
+     ".WXYcXYc.....",
+     ".c.....W.....",
+     ".W.....c.....",
+     ".U....56.....",
+     ".VE...57.....",
+     ".cFT...w.....",
+     ".w.....c.....",
+     ".c.....c.....",
+     ".c.....c.....",
+     ".c.....W.....",
+     ".U....56.....",
+     ".V....57.....",
+     ".W.....c.....",
+     ".W.4@4.w.....",
+     ".WXYcXYW.....",
+     "............."]
+  # y=9
+  - [".............",
+     ".ccccwWc.....",
+     ".w~~~~eW.....",
+     ".c.....c.....",
+     ".cE....W.....",
+     ".cFT...w.....",
+     ".c.....w.....",
+     ".c.....W.....",
+     ".w.....W.....",
+     ".w.....c.....",
+     ".W.....W.....",
+     ".W.....c.....",
+     ".c.....c.....",
+     ".W.....c.....",
+     ".cgggggW.....",
+     ".WWccccc.....",
+     "............."]
+  # y=10
+  - [".............",
+     ".cWccccc.....",
+     ".cWWcWWW.....",
+     ".WcwWccc.....",
+     ".WFccWcW.....",
+     ".c.WWccc.....",
+     ".c.cWWcc.....",
+     ".W.cWcWW.....",
+     ".c.ccccc.....",
+     ".WcWccWc.....",
+     ".wWccWWW.....",
+     ".cwcwcWc.....",
+     ".cwcWwcc.....",
+     ".cWWWWWc.....",
+     ".cWccWWc.....",
+     ".wWwcWww.....",
+     "............."]
+  # y=11
+  - ["383838383....",
+     "8MMMMMMM8....",
+     "3M....$M3....",
+     "8M....!M8....",
+     "3M....!M3....",
+     "8M.....M8....",
+     "3M.....M3....",
+     "8M....!M8....",
+     "3M....!M3....",
+     "8M....!M8....",
+     "3M.....M3....",
+     "8M.....M8....",
+     "3M....!M3....",
+     "8M....!M8....",
+     "3M..../M3....",
+     "8MMMMMMM8....",
+     "383838383...."]
+  # y=12
+  - [".............",
+     ".3333333.....",
+     ".3.....3.....",
+     ".3.....3.....",
+     ".3.....3.....",
+     ".3.....3.....",
+     ".3.....3.....",
+     ".3.....3.....",
+     ".3.....3.....",
+     ".3.....3.....",
+     ".3.....3.....",
+     ".3.....3.....",
+     ".3.....3.....",
+     ".3.....3.....",
+     ".3.....3.....",
+     ".3333333.....",
+     "............."]

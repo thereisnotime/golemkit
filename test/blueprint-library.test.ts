@@ -11,8 +11,11 @@ import {
 } from '../src/skills/schematic.ts'
 import {
   loadLibrary, libraryDirs, searchLibrary, decideBuilding, buildingPolicy, checkDesign, unplaceableCells, floatingCells, safeChild,
-  writeLearned, renameLearned, deleteLearned, findLearnedFile, withMeta, guessTags, type IndexEntry
+  writeLearned, renameLearned, deleteLearned, findLearnedFile, withMeta, guessTags, categoriesOf, sizeClass, guessStyle, feasibilityOf,
+  registerGenerated, unregisterGenerated, agentLibrary, knobValues, fmtEntry, licenseAllowed, licensesMarkdown, COMMUNITY_DIR, type IndexEntry
 } from '../src/skills/blueprint-library.ts'
+import { checkBlueprintFile, checkLibraries } from '../src/skills/blueprint-check.ts'
+import { survivalReport } from '../src/skills/blueprint-survival.ts'
 import { findToggle, parseToggleValue } from '../src/core/toggles.ts'
 import { parseProfile } from '../src/core/profile.ts'
 
@@ -266,7 +269,7 @@ test('design checks: good, floating, oversized, unknown blocks and unplaceable s
 // ------------------------------------------------------------------ search and policy
 
 const entry = (name: string, tags: string[], blocks: number, size: [number, number, number], materials: Record<string, number>, extra: Partial<IndexEntry> = {}): IndexEntry =>
-  ({ name, library: 'shipped', file: `${name}.yaml`, description: name.replace(/_/g, ' '), tags, size, blocks, materials, ...extra })
+  ({ name, library: 'shipped', file: `${name}.yaml`, description: name.replace(/_/g, ' '), tags, size, blocks, materials, categories: categoriesOf(tags), sizeClass: sizeClass(blocks, size), ...extra })
 
 const ENTRIES = [
   entry('small_house', ['house', 'wood'], 121, [5, 7, 7], { oak_planks: 65, oak_stairs: 31 }),
@@ -437,4 +440,126 @@ test('actions: owners only for writes, import only from the import folder, desig
   assert.ok((await run('blueprint_delete', { name: 'sample_hut' })).ok)
   const list = await run('blueprint_list', { library: 'learned' })
   assert.match(list.message, /^1 blueprints, policy ask: tiny_hut \(learned\)/)
+})
+
+// ------------------------------------------------------------------ categories, size, style, feasibility
+
+test('metadata: categories from tags, size classes, style guesses, feasibility', () => {
+  assert.deepEqual(categoriesOf(['tower', 'stone']), ['defence'])
+  assert.deepEqual(categoriesOf(['keep', 'house'], 'castle'), ['house', 'castle'])
+  assert.deepEqual(categoriesOf(['bridge', 'well']), ['decoration', 'infrastructure'])
+  assert.equal(sizeClass(100), 'small')
+  assert.equal(sizeClass(400), 'medium')
+  assert.equal(sizeClass(2000), 'large')
+  assert.equal(sizeClass(5000), 'huge')
+  assert.equal(sizeClass(300, [5, 5, 27]), 'large', '20+ tall is at least large')
+  assert.equal(sizeClass(300, [45, 10, 5]), 'huge', '40+ wide is huge')
+  assert.equal(guessStyle('snowy outpost', {}), 'ice')
+  assert.equal(guessStyle('thing', { sandstone: 50, oak_planks: 10 }), 'desert')
+  assert.equal(guessStyle('thing', { stone_bricks: 50, oak_planks: 10 }), 'medieval')
+  assert.equal(guessStyle('thing', { glass: 10 }), undefined)
+  assert.equal(feasibilityOf(100, 0, 0, 0), 'survival')
+  assert.equal(feasibilityOf(100, 10, 1, 0), 'mostly')
+  assert.equal(feasibilityOf(100, 40, 0, 0), 'creative')
+  assert.equal(feasibilityOf(1000, 0, 100, 0), 'creative')
+  const r = survivalReport(parseBlueprint(GOOD))
+  assert.equal(r.feasibility, 'survival')
+  const lantern = survivalReport(parseBlueprint(GOOD.replace('default: cobblestone', 'default: cobblestone }\n  deco: { default: lantern').replace('["vvv", "###", "^^^"]', '["vvv", "#L#", "^^^"]').replace('".": air }', '".": air, L: deco }')))
+  assert.deepEqual(lantern.uncraftable, { lantern: 1 })
+  assert.equal(lantern.feasibility, 'mostly')
+})
+
+test('search: category, style and feasibility filter; the real library has them', () => {
+  const entries = [
+    entry('stone_keep', ['keep'], 2000, [15, 15, 22], { stone_bricks: 1800 }, { style: 'medieval', feasibility: 'survival' }),
+    entry('ice_palace', ['palace'], 4000, [30, 30, 25], { packed_ice: 3000 }, { style: 'ice', feasibility: 'creative' }),
+    entry('hut', ['house'], 80, [5, 5, 4], { oak_planks: 60 }, { style: 'rustic', feasibility: 'mostly' })
+  ]
+  const names = (q: Parameters<typeof searchLibrary>[1]) => searchLibrary(entries, q).map(h => h.entry.name)
+  assert.deepEqual(names({ category: 'castle' }).sort(), ['ice_palace', 'stone_keep'])
+  assert.deepEqual(names({ category: 'castle', style: 'ice' }), ['ice_palace'])
+  assert.deepEqual(names({ feasibility: 'survival' }), ['stone_keep'])
+  assert.deepEqual(names({ feasibility: 'mostly' }).sort(), ['hut', 'stone_keep'])
+  assert.deepEqual(names({ text: 'castle' }).sort(), ['ice_palace', 'stone_keep'], 'castle finds the castle category')
+  assert.deepEqual(names({ size: 'huge', category: 'castle' })[0], 'ice_palace')
+  assert.match(fmtEntry(entries[0]!), /stone_keep: 15x15x22, 2000 blocks, large, medieval, survival \[keep\]/)
+  const lib = loadLibrary(libraryDirs())
+  for (const e of lib.entries.filter(x => x.file.startsWith(COMMUNITY_DIR))) {
+    assert.ok(e.feasibility, `${e.name} has feasibility`)
+    assert.ok(e.license && licenseAllowed(e.license), `${e.name} has an allowed license`)
+    assert.ok(e.categories.length, `${e.name} has a category`)
+  }
+})
+
+// ------------------------------------------------------------------ generated designs
+
+test('generated designs: registered with knobs, listed, searchable, settings override defaults', () => {
+  const dataDir = tmp()
+  const agent = { settings: { tower_gen: { floors: 5 } } as Record<string, unknown>, dataDir }
+  let seen: Record<string, unknown> = {}
+  registerGenerated('test_gen_tower', (_a, knobs) => {
+    seen = knobs
+    return parseBlueprint(GOOD.replace('name: tiny_hut', 'name: test_gen_tower'))
+  }, {
+    description: 'a stone tower as tall as you like',
+    tags: ['tower'],
+    settings: 'tower_gen',
+    knobs: { floors: { description: 'floors', default: 3, min: 1, max: 8 }, stone: { description: 'wall block', default: 'cobblestone', values: ['cobblestone', 'stone_bricks'] } }
+  })
+  try {
+    assert.throws(() => registerGenerated('Bad Name', () => null), /bad name/)
+    assert.deepEqual(knobValues({ knobs: { a: { description: '', default: 1 } }, settings: 's' }, { settings: { s: { a: 2, b: 'x', c: {} } } }), { a: 2, b: 'x' })
+    const lib = agentLibrary(agent)
+    const e = lib.entries.find(x => x.name === 'test_gen_tower')!
+    assert.ok(e.generated, 'marked generated')
+    assert.deepEqual(seen, { floors: 5, stone: 'cobblestone' }, 'defaults, then settings.tower_gen')
+    assert.ok(e.tags.includes('generated') && e.categories.includes('defence'))
+    assert.match(fmtEntry(e), /generated, knobs floors=3 \(1-8\), stone=cobblestone \(cobblestone\|stone_bricks\) \(settings\.tower_gen\)/)
+    assert.ok(lib.blueprints.has('test_gen_tower'), 'build finds it by name')
+    assert.equal(searchLibrary(lib.entries, { text: 'tall tower', category: 'defence' })[0]?.entry.name, 'test_gen_tower')
+    registerGenerated('test_gen_tower', () => { throw new Error('boom') })
+    assert.match(agentLibrary(agent).errors.join(), /generated test_gen_tower: boom/)
+  } finally {
+    unregisterGenerated('test_gen_tower')
+  }
+  assert.ok(!agentLibrary(agent).blueprints.has('test_gen_tower'))
+})
+
+// ------------------------------------------------------------------ library checks and licenses
+
+test('blueprint-check: shipped libraries pass; a shared file needs license, author, source and LICENSES.md', () => {
+  const known = (n: string) => ['cobblestone', 'oak_stairs', 'oak_door'].includes(n)
+  const dir = tmp()
+  const bare = join(dir, 'tiny_hut.yaml')
+  writeFileSync(bare, GOOD)
+  const r = checkBlueprintFile(bare, true, { known })
+  assert.match(r.problems.join(' | '), /meta\.license is missing.*meta\.author is missing.*meta\.source is missing/)
+  const nc = withMeta(GOOD, { tags: ['house'], license: 'CC-BY-NC-4.0', author: 'a', source: 'https://example.org/x', feasibility: 'survival' })
+  writeFileSync(bare, nc)
+  assert.match(checkBlueprintFile(bare, true, { known }).problems.join(), /doesn't allow sharing/)
+  writeFileSync(bare, withMeta(nc, { license: 'CC0-1.0' }))
+  assert.deepEqual(checkBlueprintFile(bare, true, { known, full: true }).problems, [])
+  writeFileSync(bare, withMeta(nc, { license: 'MIT', license_file: 'licenses/x.txt' }))
+  let rep = checkLibraries([{ dir, shared: true }], { known })
+  assert.match(rep.files[0]!.problems.join(), /licenses\/x\.txt doesn't exist/)
+  assert.equal(rep.licenses![0]!.ok, false, 'no LICENSES.md yet')
+  writeFileSync(join(dir, 'LICENSES.md'), rep.licenses![0]!.expected)
+  rep = checkLibraries([{ dir, shared: true }], { known })
+  assert.equal(rep.licenses![0]!.ok, true)
+  assert.match(licensesMarkdown([{ name: 'a', author: 'x|y', license: 'MIT', source: 's' }]), /\| a \| x\\\|y \| MIT \| - \| s \|/)
+  writeFileSync(join(dir, 'other.yaml'), GOOD.replace('default: cobblestone', 'default: cobble_stone'))
+  assert.match(checkLibraries([{ dir, shared: false }], { known }).files.map(f => f.problems.join()).join(), /cobble_stone is not a 1\.21\.1 block/)
+  // the real ones, fast mode
+  const real = checkLibraries([{ dir: BLUEPRINTS_DIR, shared: false }, { dir: COMMUNITY_DIR, shared: true }], { known: () => true })
+  assert.equal(real.problems, 0, real.files.flatMap(f => f.problems.map(p => `${f.file}: ${p}`)).join('\n'))
+})
+
+test('withMeta: rewrites only the meta block, adds one when missing, null removes', () => {
+  const withBlock = withMeta(GOOD, { tags: ['a'], blocks: 3 })
+  assert.match(withBlock, /description: a 3x3 hut\nmeta:\n {2}tags: \[ a \]\n {2}blocks: 3\nfacing: south/)
+  const again = withMeta(withBlock, { blocks: null, rating: 4 })
+  assert.match(again, /meta:\n {2}tags: \[ a \]\n {2}rating: 4\nfacing/)
+  assert.equal(again.replace(/meta:[\s\S]*?facing/, 'facing'), GOOD.replace(/\nfacing/, '\nfacing'), 'the rest stays as written')
+  const json = withMeta(JSON.stringify(parseBlueprint(GOOD) && { name: 'j', description: 'd', layers: [['#']], palette: { '#': 'wall' }, roles: { wall: { default: 'stone' } } }), { tags: ['x'] })
+  assert.equal(parseBlueprint(json).name, 'j')
 })

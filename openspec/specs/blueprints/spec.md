@@ -1,0 +1,49 @@
+# blueprints Specification
+
+## Purpose
+TBD - created by archiving change shared-blueprint-library. Update Purpose after archive.
+
+## Requirements
+
+### Requirement: Library metadata
+The blueprint index SHALL give every blueprint one or more categories from the fixed set house, farm, defence, castle, decoration, infrastructure (from `meta.category` or mapped from its tags), a size class (small under 150 blocks, medium under 600, large under 3000, huge from 3000; at least large from 20 on a side, huge from 40), a style (`meta.style`, else guessed from the name, tags and blocks, or none), and the survival feasibility stored in `meta.feasibility` (`survival`, `mostly`, `creative`) with the number of blocks that need items gather_materials can't make. `blueprint_list` and `blueprint_search` SHALL show them and filter by category, style and feasibility.
+
+#### Scenario: Castle category
+- **WHEN** a blueprint is tagged `keep` and someone searches with `category=castle` or the text "castle"
+- **THEN** it is found, and blueprints outside the category are not
+
+#### Scenario: Survival only
+- **WHEN** `blueprint_search feasibility=survival` is called
+- **THEN** only blueprints a survival bot can gather and place as they are come back
+
+### Requirement: Feasibility is written with the blueprint
+Fetch, the import CLI and action, capture, design and `blueprint-check --fix` SHALL write `meta.feasibility` and the counts behind it (`uncraftable`, `unplaceable`, `floating`), computed by the same build-order simulation and material planner the bot uses.
+
+#### Scenario: Decoration blocks
+- **WHEN** a fetched house needs two lanterns and a composter that gather_materials can't make
+- **THEN** its meta says `feasibility: mostly` and `uncraftable: { lantern: 2, composter: 1 }`
+
+### Requirement: Shared library licensing
+Every blueprint in `blueprints/library/` SHALL carry `meta.license` (MIT, Apache-2.0, CC0-1.0, CC-BY, CC-BY-SA, LGPL, BSD, Unlicense or public domain), `meta.author`, `meta.source` (an https page), tags, feasibility, and, unless the license needs no notice, `meta.license_file` naming its license text under `licenses/`. `LICENSES.md` SHALL be generated from that meta. `blueprint-fetch` SHALL refuse `redistribute: true` for any other license.
+
+#### Scenario: Non-commercial license
+- **WHEN** a source with CC-BY-NC-4.0 is marked `redistribute: true`
+- **THEN** blueprint-fetch stops with an error naming it
+
+#### Scenario: Contribution by hand
+- **WHEN** someone runs `blueprint-import <file> --out blueprints/library --license MIT --author A --source https://... --license-file LICENSE`
+- **THEN** the blueprint, its license text and its LICENSES.md row are written and the library checks run on it; without `--license`, `--author` or `--source` the import is refused
+
+### Requirement: Library check
+`just blueprint-check` SHALL check every file in `blueprints/` and `blueprints/library/`: it parses, every block is a 1.21.1 block or item (modded blocks are errors in the shared library), a preview renders, at most 128 per side, 30000 blocks and 2 MB, unique names, and for the shared library the licensing above and an up-to-date LICENSES.md. It SHALL run in `just check`. `--full` SHALL also run the survival simulation and fail when `meta.feasibility` disagrees; `--fix` SHALL rewrite the computed meta and LICENSES.md.
+
+#### Scenario: Missing attribution
+- **WHEN** a file in `blueprints/library/` has no `meta.author`
+- **THEN** `just blueprint-check` fails naming the file and the field
+
+### Requirement: Generated designs
+`registerGenerated(name, make, info)` SHALL register a parametric design: `make(agent, knobs)` returns a blueprint (or null when it has nothing to offer), `info` names a description, tags, knobs (description, default, values or min and max) and the settings key the knob values are read from. Generated designs SHALL appear in `blueprint_list`, `blueprint_search` and `blueprint_show` with their knobs, marked generated, and `build` SHALL find them by name; they come after every library and win by name. A generator that throws SHALL be reported, not break the library.
+
+#### Scenario: Knobs from settings
+- **WHEN** a design registers knob `floors` with default 3 and `settings: tower_gen`, and the agent has `settings.tower_gen.floors: 5`
+- **THEN** its generator is called with `floors: 5` and `blueprint_list` shows `floors=3 (1-8) (settings.tower_gen)`

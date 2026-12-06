@@ -13,7 +13,10 @@
 #                         under `file`, and the next fetch converts it.
 #
 # Every url is pinned to a commit, so the file can't change under us; sha256 is checked when set.
-# Checked on 2026-11-21: licenses from each repo's LICENSE file (or the mod page where noted).
+# Checked on 2026-11-21 and 2026-12-06: licenses from each repo's LICENSE file and any COPYING or
+# NOTICE file that licenses the structure files apart from the code (or the mod page where noted).
+# Only builds the repo's authors made: block swaps of vanilla structures (Mojang's) are left out.
+# Optional per entry: style (medieval, nordic, asian, desert, ice, nether...) and category.
 # Fields: name, url, page, author, license, license_url (its text, saved to blueprints/library/licenses/),
 # redistribute, manual, file, tags, notes, sha256, terrain (keep ground and plants as they are),
 # crop ("x1 y1 z1 x2 y2 z2"), facing, exact (keep exact woods), max_blocks.
@@ -69,92 +72,10 @@ sources:
     redistribute: true
     tags: [house, hut, round]
     notes: round tent house; smooth quartz, glazed terracotta, banners
-  # --- Moog's Voyager Structures (LGPL-3.0 on GitHub, MIT on Modrinth) ---------------------------
-  - name: mvs_desert_house
-    url: https://raw.githubusercontent.com/Moog-s-Mods/MoogsVoyagerStructures/5edd298fec7bd7e07d950f448f95cac2a92e0dbe/src/main/resources/data/mvs/structure/1_21_0/houses/desert_house.nbt
-    sha256: 4536d39fea6bdc99940087e91b0839639802d7cd52fb1d711fb951ec46f8db8f
-    page: https://github.com/Moog-s-Mods/MoogsVoyagerStructures
-    author: FinnDog_123 (Moog's Mods)
-    license: LGPL-3.0
-    license_url: https://raw.githubusercontent.com/Moog-s-Mods/MoogsVoyagerStructures/5edd298fec7bd7e07d950f448f95cac2a92e0dbe/LICENSE
-    redistribute: true
-    tags: [house, hut, sandstone]
-  - name: mvs_small_swamp_house
-    url: https://raw.githubusercontent.com/Moog-s-Mods/MoogsVoyagerStructures/5edd298fec7bd7e07d950f448f95cac2a92e0dbe/src/main/resources/data/mvs/structure/1_21_0/houses/small_swamp_house.nbt
-    sha256: d66c7617dda5991c16d4495db3f210a6a70e0945fc33084cafe4a428b9226b2e
-    page: https://github.com/Moog-s-Mods/MoogsVoyagerStructures
-    author: FinnDog_123 (Moog's Mods)
-    license: LGPL-3.0
-    license_url: https://raw.githubusercontent.com/Moog-s-Mods/MoogsVoyagerStructures/5edd298fec7bd7e07d950f448f95cac2a92e0dbe/LICENSE
-    redistribute: true
-    tags: [house, hut]
-    notes: has vines and leaves
-  - name: mvs_barn
-    url: https://raw.githubusercontent.com/Moog-s-Mods/MoogsVoyagerStructures/5edd298fec7bd7e07d950f448f95cac2a92e0dbe/src/main/resources/data/mvs/structure/1_21_0/houses/barn.nbt
-    sha256: 1ae87acee01763027ba45f3fec1d0e96f02990f08fb0d098b4adea9c4b79f653
-    page: https://github.com/Moog-s-Mods/MoogsVoyagerStructures
-    author: FinnDog_123 (Moog's Mods)
-    license: LGPL-3.0
-    license_url: https://raw.githubusercontent.com/Moog-s-Mods/MoogsVoyagerStructures/5edd298fec7bd7e07d950f448f95cac2a92e0dbe/LICENSE
-    redistribute: true
-    tags: [farm, barn, house]
-  - name: mvs_house
-    url: https://raw.githubusercontent.com/Moog-s-Mods/MoogsVoyagerStructures/5edd298fec7bd7e07d950f448f95cac2a92e0dbe/src/main/resources/data/mvs/structure/1_21_0/houses/house.nbt
-    sha256: 31a2a55a9a529be7e419d84cc09051f4ca30f1909f033fa5e8d641b9b7c59e87
-    page: https://github.com/Moog-s-Mods/MoogsVoyagerStructures
-    author: FinnDog_123 (Moog's Mods)
-    license: LGPL-3.0
-    license_url: https://raw.githubusercontent.com/Moog-s-Mods/MoogsVoyagerStructures/5edd298fec7bd7e07d950f448f95cac2a92e0dbe/LICENSE
-    redistribute: true
-    tags: [house, cottage, large]
-  - name: mvs_wheat_farm
-    url: https://raw.githubusercontent.com/Moog-s-Mods/MoogsVoyagerStructures/5edd298fec7bd7e07d950f448f95cac2a92e0dbe/src/main/resources/data/mvs/structure/1_21_0/other_decoration/wooden_wheat_farm.nbt
-    sha256: 72aebeb4b7744049d72d59cec55fd352e8a4a21075d03d894f0682e4baa28dd6
-    page: https://github.com/Moog-s-Mods/MoogsVoyagerStructures
-    author: FinnDog_123 (Moog's Mods)
-    license: LGPL-3.0
-    license_url: https://raw.githubusercontent.com/Moog-s-Mods/MoogsVoyagerStructures/5edd298fec7bd7e07d950f448f95cac2a92e0dbe/LICENSE
-    redistribute: true
-    tags: [farm]
-    notes: farmland and wheat in a log frame
-  - name: mvs_small_well
-    url: https://raw.githubusercontent.com/Moog-s-Mods/MoogsVoyagerStructures/5edd298fec7bd7e07d950f448f95cac2a92e0dbe/src/main/resources/data/mvs/structure/1_21_0/well/small_well.nbt
-    sha256: 52b8c27439e2f563d1ecda0887db9144ee853add7ab928bf6d5036857901c4f5
-    page: https://github.com/Moog-s-Mods/MoogsVoyagerStructures
-    author: FinnDog_123 (Moog's Mods)
-    license: LGPL-3.0
-    license_url: https://raw.githubusercontent.com/Moog-s-Mods/MoogsVoyagerStructures/5edd298fec7bd7e07d950f448f95cac2a92e0dbe/LICENSE
-    redistribute: true
-    tags: [well, decoration, small]
-  - name: mvs_horse_pen
-    url: https://raw.githubusercontent.com/Moog-s-Mods/MoogsVoyagerStructures/5edd298fec7bd7e07d950f448f95cac2a92e0dbe/src/main/resources/data/mvs/structure/1_21_0/horse_pen.nbt
-    sha256: 2c3f9907896d698cd14ef954cb792feae8cd7bcb012a75ca76c59b07b4a0744b
-    page: https://github.com/Moog-s-Mods/MoogsVoyagerStructures
-    author: FinnDog_123 (Moog's Mods)
-    license: LGPL-3.0
-    license_url: https://raw.githubusercontent.com/Moog-s-Mods/MoogsVoyagerStructures/5edd298fec7bd7e07d950f448f95cac2a92e0dbe/LICENSE
-    redistribute: true
-    tags: [farm, pen, animals]
-  - name: mvs_sunzi_gate
-    url: https://raw.githubusercontent.com/Moog-s-Mods/MoogsVoyagerStructures/5edd298fec7bd7e07d950f448f95cac2a92e0dbe/src/main/resources/data/mvs/structure/1_21_0/sunzi_gate.nbt
-    sha256: 1db264a9d70ceac9591fef31424c1de6d1babca1c883139d2dc37f9d4551fd13
-    page: https://github.com/Moog-s-Mods/MoogsVoyagerStructures
-    author: FinnDog_123 (Moog's Mods)
-    license: LGPL-3.0
-    license_url: https://raw.githubusercontent.com/Moog-s-Mods/MoogsVoyagerStructures/5edd298fec7bd7e07d950f448f95cac2a92e0dbe/LICENSE
-    redistribute: true
-    tags: [defence, gate, wall]
-    notes: dark prismarine and red terracotta, expensive in survival
-  - name: mvs_watchtower
-    url: https://raw.githubusercontent.com/Moog-s-Mods/MoogsVoyagerStructures/5edd298fec7bd7e07d950f448f95cac2a92e0dbe/src/main/resources/data/mvs/structure/1_21_0/small_pillager_tower.nbt
-    sha256: 27d4c0dcb24fde99cc8f177144a9d9aa349e6c835eaece76c2295d2aae6a9276
-    page: https://github.com/Moog-s-Mods/MoogsVoyagerStructures
-    author: FinnDog_123 (Moog's Mods)
-    license: LGPL-3.0
-    license_url: https://raw.githubusercontent.com/Moog-s-Mods/MoogsVoyagerStructures/5edd298fec7bd7e07d950f448f95cac2a92e0dbe/LICENSE
-    redistribute: true
-    tags: [defence, tower, watchtower]
-    notes: tall; the spawners are left out
+  # --- Moog's Voyager Structures: removed ------------------------------------------------------
+  # The repo's COPYING.md (added 2026-05-03, present at the commit we had pinned) keeps every .nbt
+  # file "All Rights Reserved" (only code and JSON are LGPL-3.0) and forbids modified copies, so the
+  # nine mvs_* builds that were here are gone, from the library and from this list.
   # --- Cinch's Abandoned Houses (MIT) ------------------------------------------------------------
   - name: cinch_basic_house
     url: https://raw.githubusercontent.com/cinchtail/Cinchs_Abandoned_Houses/632b78eb97e1a93cf6af7502e8412425250dc15f/src/main/resources/data/cinchsabandonedhouses/structures/abandoned_houses/normal_abandoned_houses/abandoned_house_basic_1.nbt
@@ -214,6 +135,243 @@ sources:
     redistribute: true
     tags: [bridge]
     notes: 17 long; the mod swaps some stand-in blocks (stained glass, warped fence, prismarine wall) when it places it, here they stay as they are
+  # --- MoreChineseStructures (MIT), large builds -------------------------------------------------
+  - name: mcs_castle_base
+    url: https://raw.githubusercontent.com/Silicon23/MoreChineseStructures/3da53915cd7658b5085f5926ff0205ebd30ee9d9/data/mcs/structure/castle/castle_base.nbt
+    sha256: 0e93024c07c2368347c374221b3ce2900a2787b12b71ddd07eafab598ba5d8c1
+    page: https://github.com/Silicon23/MoreChineseStructures
+    author: Silicon23
+    license: MIT
+    license_url: https://raw.githubusercontent.com/Silicon23/MoreChineseStructures/3da53915cd7658b5085f5926ff0205ebd30ee9d9/LICENSE
+    redistribute: true
+    tags: [castle, keep, tower]
+    style: asian
+    max_blocks: 14000
+    notes: "lower body of a Chinese castle: spruce timber, stone and stone brick; mcs_castle_top is its roof storey"
+  - name: mcs_castle_top
+    url: https://raw.githubusercontent.com/Silicon23/MoreChineseStructures/3da53915cd7658b5085f5926ff0205ebd30ee9d9/data/mcs/structure/castle/castle_top.nbt
+    sha256: 58f131bf3832fe04d32ee41070ae197e8d9d9c7b670eee38ed1588d092ee2666
+    page: https://github.com/Silicon23/MoreChineseStructures
+    author: Silicon23
+    license: MIT
+    license_url: https://raw.githubusercontent.com/Silicon23/MoreChineseStructures/3da53915cd7658b5085f5926ff0205ebd30ee9d9/LICENSE
+    redistribute: true
+    tags: [castle, keep]
+    style: asian
+    notes: "roof and upper storey of the castle (quartz, diorite, stone brick); goes on mcs_castle_base"
+  - name: mcs_sky_palace_2
+    url: https://raw.githubusercontent.com/Silicon23/MoreChineseStructures/3da53915cd7658b5085f5926ff0205ebd30ee9d9/data/mcs/structure/sky_palace/sky_palace_2.nbt
+    sha256: 85b6e5e96fead41e80cc154c909f2c17f212f6c8129c7a9c0d5aef281ebdd1b6
+    page: https://github.com/Silicon23/MoreChineseStructures
+    author: Silicon23
+    license: MIT
+    license_url: https://raw.githubusercontent.com/Silicon23/MoreChineseStructures/3da53915cd7658b5085f5926ff0205ebd30ee9d9/LICENSE
+    redistribute: true
+    tags: [castle, palace]
+    style: asian
+    notes: "palace hall: calcite, diorite and quartz with oak; a section of the sky palace"
+  - name: mcs_sky_palace_3
+    url: https://raw.githubusercontent.com/Silicon23/MoreChineseStructures/3da53915cd7658b5085f5926ff0205ebd30ee9d9/data/mcs/structure/sky_palace/sky_palace_3.nbt
+    sha256: 47daa74d94001df97038c564fee301fb51582aae91c6d99806b9b8ed167bed82
+    page: https://github.com/Silicon23/MoreChineseStructures
+    author: Silicon23
+    license: MIT
+    license_url: https://raw.githubusercontent.com/Silicon23/MoreChineseStructures/3da53915cd7658b5085f5926ff0205ebd30ee9d9/LICENSE
+    redistribute: true
+    tags: [castle, palace]
+    style: asian
+    notes: "palace hall: stone brick and birch; a section of the sky palace"
+  - name: mcs_temple_desert_base
+    url: https://raw.githubusercontent.com/Silicon23/MoreChineseStructures/3da53915cd7658b5085f5926ff0205ebd30ee9d9/data/mcs/structure/temple/temple_desert/base.nbt
+    sha256: e36af14c07a7828fbe379f0204efed1bffbcaa8836ea4798cb932923d760bdb2
+    page: https://github.com/Silicon23/MoreChineseStructures
+    author: Silicon23
+    license: MIT
+    license_url: https://raw.githubusercontent.com/Silicon23/MoreChineseStructures/3da53915cd7658b5085f5926ff0205ebd30ee9d9/LICENSE
+    redistribute: true
+    tags: [temple, decoration, large]
+    style: desert
+    notes: "walled desert temple compound: smooth sandstone and stone brick"
+  - name: mcs_temple_hills
+    url: https://raw.githubusercontent.com/Silicon23/MoreChineseStructures/3da53915cd7658b5085f5926ff0205ebd30ee9d9/data/mcs/structure/temple/temple_hills.nbt
+    sha256: 7fccf2d8d422c275790b4727ada5a716da01eabbdd8e704a141d411b46288290
+    page: https://github.com/Silicon23/MoreChineseStructures
+    author: Silicon23
+    license: MIT
+    license_url: https://raw.githubusercontent.com/Silicon23/MoreChineseStructures/3da53915cd7658b5085f5926ff0205ebd30ee9d9/LICENSE
+    redistribute: true
+    tags: [temple, pagoda, tower]
+    style: asian
+    notes: "hillside temple, 32 tall; the hill it stands on comes along as dirt"
+  - name: mcs_temple_sunflower
+    url: https://raw.githubusercontent.com/Silicon23/MoreChineseStructures/3da53915cd7658b5085f5926ff0205ebd30ee9d9/data/mcs/structure/temple/temple_sunflower.nbt
+    sha256: 2007d34e3f656e43c889a46148869b150f9441b1fc453bac90ee6d363bebfd96
+    page: https://github.com/Silicon23/MoreChineseStructures
+    author: Silicon23
+    license: MIT
+    license_url: https://raw.githubusercontent.com/Silicon23/MoreChineseStructures/3da53915cd7658b5085f5926ff0205ebd30ee9d9/LICENSE
+    redistribute: true
+    tags: [temple, decoration]
+    style: asian
+    notes: temple with white walls and stone brick
+  - name: mcs_temple_savanna
+    url: https://raw.githubusercontent.com/Silicon23/MoreChineseStructures/3da53915cd7658b5085f5926ff0205ebd30ee9d9/data/mcs/structure/temple/temple_savanna.nbt
+    sha256: 808295e63915bebbf487be0a82ecf9e1926f8681524260d32b1e8bb5bdeb9d12
+    page: https://github.com/Silicon23/MoreChineseStructures
+    author: Silicon23
+    license: MIT
+    license_url: https://raw.githubusercontent.com/Silicon23/MoreChineseStructures/3da53915cd7658b5085f5926ff0205ebd30ee9d9/LICENSE
+    redistribute: true
+    tags: [temple, decoration]
+    style: asian
+    notes: savanna temple in oak
+  - name: mcs_temple_plains
+    url: https://raw.githubusercontent.com/Silicon23/MoreChineseStructures/3da53915cd7658b5085f5926ff0205ebd30ee9d9/data/mcs/structure/temple/temple_plains.nbt
+    sha256: a8b74919ed90d6b99beaf9ffcc28a014c746350f461162a3debb5524d1f013c3
+    page: https://github.com/Silicon23/MoreChineseStructures
+    author: Silicon23
+    license: MIT
+    license_url: https://raw.githubusercontent.com/Silicon23/MoreChineseStructures/3da53915cd7658b5085f5926ff0205ebd30ee9d9/LICENSE
+    redistribute: true
+    tags: [temple, decoration]
+    style: asian
+    notes: plains temple
+  - name: mcs_temple_forest
+    url: https://raw.githubusercontent.com/Silicon23/MoreChineseStructures/3da53915cd7658b5085f5926ff0205ebd30ee9d9/data/mcs/structure/temple/temple_forest.nbt
+    sha256: 2d6229ecbc8ab838246837c03a0648a289ff024e39ecff8039cfc30fca425663
+    page: https://github.com/Silicon23/MoreChineseStructures
+    author: Silicon23
+    license: MIT
+    license_url: https://raw.githubusercontent.com/Silicon23/MoreChineseStructures/3da53915cd7658b5085f5926ff0205ebd30ee9d9/LICENSE
+    redistribute: true
+    tags: [temple, decoration]
+    style: asian
+    notes: forest temple
+  - name: mcs_temple_snow
+    url: https://raw.githubusercontent.com/Silicon23/MoreChineseStructures/3da53915cd7658b5085f5926ff0205ebd30ee9d9/data/mcs/structure/temple/temple_snow.nbt
+    sha256: eb5aca881a293262cc99d86be50241c186757bae279e4c5b3485a9d35aff5fe1
+    page: https://github.com/Silicon23/MoreChineseStructures
+    author: Silicon23
+    license: MIT
+    license_url: https://raw.githubusercontent.com/Silicon23/MoreChineseStructures/3da53915cd7658b5085f5926ff0205ebd30ee9d9/LICENSE
+    redistribute: true
+    tags: [temple, decoration]
+    style: ice
+    notes: "snowy temple: snow block, oak, cobblestone, stone brick"
+  - name: mcs_temple_cherry
+    url: https://raw.githubusercontent.com/Silicon23/MoreChineseStructures/3da53915cd7658b5085f5926ff0205ebd30ee9d9/data/mcs/structure/temple/temple_cherry.nbt
+    sha256: 6ac1cedab2f149398f27a5047aa3d3bd19ce2e4dcc37e18078dba0dfb489a747
+    page: https://github.com/Silicon23/MoreChineseStructures
+    author: Silicon23
+    license: MIT
+    license_url: https://raw.githubusercontent.com/Silicon23/MoreChineseStructures/3da53915cd7658b5085f5926ff0205ebd30ee9d9/LICENSE
+    redistribute: true
+    tags: [temple, decoration]
+    style: asian
+    notes: "long, low cherry grove temple"
+  - name: mcs_ganlan_temple
+    url: https://raw.githubusercontent.com/Silicon23/MoreChineseStructures/3da53915cd7658b5085f5926ff0205ebd30ee9d9/data/mcs/structure/village/ganlan/buildings/ganlan_temple.nbt
+    sha256: 6615e07676085b5c0d80fa487c2b735babd384a2cea7336a69c8b6657bdd15ab
+    page: https://github.com/Silicon23/MoreChineseStructures
+    author: Silicon23
+    license: MIT
+    license_url: https://raw.githubusercontent.com/Silicon23/MoreChineseStructures/3da53915cd7658b5085f5926ff0205ebd30ee9d9/LICENSE
+    redistribute: true
+    tags: [temple, decoration]
+    style: asian
+    notes: "Ganlan village temple on stilts, stripped oak"
+  - name: mcs_hui_plains_temple_1
+    url: https://raw.githubusercontent.com/Silicon23/MoreChineseStructures/3da53915cd7658b5085f5926ff0205ebd30ee9d9/data/mcs/structure/village/hui/plains_temple_1.nbt
+    sha256: 505bb765f3b29f0920a5740fd8837cf3413b26c865024a8838ae277ce8a160c2
+    page: https://github.com/Silicon23/MoreChineseStructures
+    author: Silicon23
+    license: MIT
+    license_url: https://raw.githubusercontent.com/Silicon23/MoreChineseStructures/3da53915cd7658b5085f5926ff0205ebd30ee9d9/LICENSE
+    redistribute: true
+    tags: [temple, decoration]
+    style: asian
+    notes: "Hui village temple: polished andesite, deepslate, red accents"
+  # --- YUNG's Better mods (LGPL-3.0) -------------------------------------------------------------
+  - name: ybf_keep
+    url: https://raw.githubusercontent.com/YUNG-GANG/YUNGs-Better-Fortresses/ab41a3ca95801e5cb5e4ac3481c318cbf398acc4/Common/src/main/resources/data/betterfortresses/structure/keep.nbt
+    sha256: 58e0ab3635bb459df87aedad4aa9b520fe8ce97221a112e13ab5375da1135c48
+    page: https://github.com/YUNG-GANG/YUNGs-Better-Fortresses
+    author: YUNGNICKYOUNG (YUNG-GANG)
+    license: LGPL-3.0
+    license_url: https://raw.githubusercontent.com/YUNG-GANG/YUNGs-Better-Fortresses/ab41a3ca95801e5cb5e4ac3481c318cbf398acc4/LICENSE
+    redistribute: true
+    tags: [castle, keep, fortress]
+    style: nether
+    max_blocks: 9000
+    notes: "Better Fortresses keep: nether brick and red nether brick; lava and jigsaws left out"
+  - name: ybf_battle_bridge_gate
+    url: https://raw.githubusercontent.com/YUNG-GANG/YUNGs-Better-Fortresses/ab41a3ca95801e5cb5e4ac3481c318cbf398acc4/Common/src/main/resources/data/betterfortresses/structure/battle_bridge/battle_bridge_gate.nbt
+    sha256: 0dd7f8860adf0498019a65f6d74ba74f0f7f18df605578839740f32d2c6d7fac
+    page: https://github.com/YUNG-GANG/YUNGs-Better-Fortresses
+    author: YUNGNICKYOUNG (YUNG-GANG)
+    license: LGPL-3.0
+    license_url: https://raw.githubusercontent.com/YUNG-GANG/YUNGs-Better-Fortresses/ab41a3ca95801e5cb5e4ac3481c318cbf398acc4/LICENSE
+    redistribute: true
+    tags: [defence, gate, gatehouse, bridge]
+    style: nether
+    notes: fortress bridge gatehouse in nether brick
+  - name: ybei_end_tower
+    url: https://raw.githubusercontent.com/YUNG-GANG/YUNGs-Better-End-Island/549ad39efd0761f7c4ca2584d24d5e8ecf922e24/Common/src/main/resources/data/betterendisland/structure/tower_initial.nbt
+    sha256: 36d155015ca55d1cbef81e3755a082255c37afafaf2c1e024288424d941ef7cf
+    page: https://github.com/YUNG-GANG/YUNGs-Better-End-Island
+    author: YUNGNICKYOUNG (YUNG-GANG)
+    license: LGPL-3.0
+    license_url: https://raw.githubusercontent.com/YUNG-GANG/YUNGs-Better-End-Island/549ad39efd0761f7c4ca2584d24d5e8ecf922e24/LICENSE
+    redistribute: true
+    tags: [defence, tower]
+    style: end
+    notes: "End island tower: end stone bricks, obsidian, gray concrete"
+  - name: ybei_end_tower_broken
+    url: https://raw.githubusercontent.com/YUNG-GANG/YUNGs-Better-End-Island/549ad39efd0761f7c4ca2584d24d5e8ecf922e24/Common/src/main/resources/data/betterendisland/structure/tower_broken.nbt
+    sha256: 8831cedb2b4cad9ab63e1237cb3af1389275f7114f4f3a8f5120f76a8821f4d5
+    page: https://github.com/YUNG-GANG/YUNGs-Better-End-Island
+    author: YUNGNICKYOUNG (YUNG-GANG)
+    license: LGPL-3.0
+    license_url: https://raw.githubusercontent.com/YUNG-GANG/YUNGs-Better-End-Island/549ad39efd0761f7c4ca2584d24d5e8ecf922e24/LICENSE
+    redistribute: true
+    tags: [defence, tower, ruin]
+    style: end
+    notes: the ruined version of the End tower
+  - name: ybom_parthenon_0
+    url: https://raw.githubusercontent.com/YUNG-GANG/YUNGs-Better-Ocean-Monuments/2174d15ed87ac9eb654dfd93dc3744d1288712df/Common/src/main/resources/data/betteroceanmonuments/structure/parthenon/parthenon_0.nbt
+    sha256: 9daa2a23b5cfb2c1f6d09728d4cdcd9196a40147a4e37ad77ecfd36677362147
+    page: https://github.com/YUNG-GANG/YUNGs-Better-Ocean-Monuments
+    author: YUNGNICKYOUNG (YUNG-GANG)
+    license: LGPL-3.0
+    license_url: https://raw.githubusercontent.com/YUNG-GANG/YUNGs-Better-Ocean-Monuments/2174d15ed87ac9eb654dfd93dc3744d1288712df/LICENSE
+    redistribute: true
+    tags: [temple, decoration, monument]
+    style: ocean
+    max_blocks: 12000
+    notes: "prismarine parthenon from Better Ocean Monuments, built for under water"
+  - name: ybwh_witch_hut_double
+    url: https://raw.githubusercontent.com/YUNG-GANG/YUNGs-Better-Witch-Huts/9dae4e7ab320c98fd5925d97e59b87c39f278483/Common/src/main/resources/data/betterwitchhuts/structure/witch_hut_double.nbt
+    sha256: 6dbdd8c6e0a553de8eacdc8df75277466c74897e51740944bd5f3fa3007c67b2
+    page: https://github.com/YUNG-GANG/YUNGs-Better-Witch-Huts
+    author: YUNGNICKYOUNG (YUNG-GANG)
+    license: LGPL-3.0
+    license_url: https://raw.githubusercontent.com/YUNG-GANG/YUNGs-Better-Witch-Huts/9dae4e7ab320c98fd5925d97e59b87c39f278483/LICENSE
+    redistribute: true
+    tags: [house, hut, stilts]
+    style: rustic
+    notes: double witch hut on stilts in oak
+  # --- Ultra Amplified Dimension (LGPL-3.0) ------------------------------------------------------
+  - name: uad_ice_spike_temple
+    url: https://raw.githubusercontent.com/TelepathicGrunt/UltraAmplifiedDimension-Forge/1f953259c93f752f8ae7a37366ef04427da61ca4/src/main/resources/data/ultra_amplified_dimension/structures/ice_spike_temple/body.nbt
+    sha256: e966f24666a4b94b5eaf1397656ea8494a3e27c580f4819f89f039310c448a8a
+    page: https://github.com/TelepathicGrunt/UltraAmplifiedDimension-Forge
+    author: TelepathicGrunt
+    license: LGPL-3.0
+    license_url: https://raw.githubusercontent.com/TelepathicGrunt/UltraAmplifiedDimension-Forge/1f953259c93f752f8ae7a37366ef04427da61ca4/LICENSE
+    redistribute: true
+    tags: [temple, decoration]
+    style: ice
+    notes: "ice spike temple body: packed and blue ice with lapis"
   # --- local only ---------------------------------------------------------------------------------
   - name: abridged_stone_bridge
     url: https://raw.githubusercontent.com/CelestiumMC/abridged/696cbfff9dbf2325167dad82de35425091e961f8/src/common/main/resources/data/abridged/structures/stone/base.nbt

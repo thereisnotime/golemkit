@@ -10,7 +10,7 @@ scopeNote: "Generated from the skills: most are Minecraft; the journal and confi
 Every action is a chat command (`!name args`), an LLM tool and a typed call (`agent.act(name, params)`).
 Positional chat arguments follow the parameter order below; `key=value` works too.
 
-30 skills, 145 actions.
+31 skills, 150 actions.
 
 ## base_projects
 
@@ -828,6 +828,65 @@ Mine a number of blocks of one type nearby and pick up the drops, with the right
 |---|---|---|---|---|
 | `block` | string | yes |  | block name, e.g. oak_log, dirt, stone, cobblestone |
 | `count` | integer (1..64) |  | `1` |  |
+
+## ice_palace
+
+Scouting a snowy site, asking the owner, and building a big ice palace in creative.
+
+### `palace_plan`
+
+The ice palace design: size, block counts by material, the checks (every block held, every walkable cell lit, the entrance reachable, no ice that would melt) and text previews (top view, front view from the south).
+
+*non-exclusive*
+
+| param | type | required | default | description |
+|---|---|---|---|---|
+| `scale` | number (0.35..1.5) |  |  | size: 1 = full (61 x 61, ~70 high); default settings.palace.scale |
+| `preview` | boolean |  | `false` | add the top and front views |
+| `step` | integer (1..4) |  | `2` | preview resolution: 1 every block, 2 every other |
+
+### `palace_scout`
+
+Looks for a site for the ice palace: flies (creative) or walks to points on rings round a start, and checks each square for a snowy biome, flat ground, no water, few trees, no player builds, no protection, no players near, far from world spawn and the places to avoid. Whispers the owner the first good spot and waits for their yes (palace_answer). Calling it again goes on from the next point.
+
+*long-running*
+
+| param | type | required | default | description |
+|---|---|---|---|---|
+| `x` | number |  |  | start of the rings; default where it is (or where the last scouting started) |
+| `z` | number |  |  |  |
+| `restart` | boolean |  | `false` | start the rings over |
+
+### `palace_answer`
+
+The owner's answer to the proposed palace site: yes builds the ice palace there (creative only, takes hours, resumable), no looks for the next site, stop ends the scouting.
+
+*long-running*
+
+| param | type | required | default | description |
+|---|---|---|---|---|
+| `answer` | `yes` \| `no` \| `stop` | yes |  |  |
+
+### `palace_build`
+
+Builds or resumes the ice palace (creative only): at x y z (y = the ground level the terrace stands on, centre of the footprint, entrance south) or at the site the owner approved. Section by section, progress saved, so calling it again resumes. In survival it refuses and says how many blocks it would need.
+
+*long-running*
+
+| param | type | required | default | description |
+|---|---|---|---|---|
+| `x` | number |  |  |  |
+| `y` | number |  |  |  |
+| `z` | number |  |  |  |
+| `facing` | `north` \| `east` \| `south` \| `west` |  |  | side the entrance faces (default south) |
+
+### `palace_status`
+
+Where the ice palace stands: scouting, waiting for the owner, building (sections done) or finished.
+
+*non-exclusive*
+
+No parameters.
 
 ## inventory
 

@@ -8,11 +8,14 @@ meta:
   source: https://github.com/cinchtail/Cinchs_Abandoned_Houses
   url: https://raw.githubusercontent.com/cinchtail/Cinchs_Abandoned_Houses/632b78eb97e1a93cf6af7502e8412425250dc15f/src/main/resources/data/cinchsabandonedhouses/structures/abandoned_houses/normal_abandoned_houses/abandoned_farm_house.nbt
   license: MIT
+  license_file: licenses/cinchtail-Cinchs_Abandoned_Houses.txt
   sha256: 5008ef283e63c11a794d6f4bcb4249209dd32e606a1784d7bca912dc9e799f6e
   created: 2026-11-21
   size: [ 12, 12, 8 ]
   blocks: 446
   materials: { oak_stairs: 173, cobblestone: 92, oak_log: 68, oak_slab: 51, glass_pane: 23, oak_planks: 21 }
+  feasibility: mostly
+  uncraftable: { mossy_cobblestone: 3, red_candle: 1 }
 roles:
   wood_log: { default: oak_log, accept: "^(oak|spruce|birch|jungle|acacia|dark_oak|mangrove|cherry|pale_oak)_(log|wood)$", wood: true }
   wood_planks: { default: oak_planks, accept: "^(oak|spruce|birch|jungle|acacia|dark_oak|mangrove|cherry|pale_oak)_planks$", wood: true }

@@ -8,11 +8,14 @@ meta:
   source: https://github.com/cinchtail/Cinchs_Abandoned_Houses
   url: https://raw.githubusercontent.com/cinchtail/Cinchs_Abandoned_Houses/632b78eb97e1a93cf6af7502e8412425250dc15f/src/main/resources/data/cinchsabandonedhouses/structures/abandoned_houses/normal_abandoned_houses/abandoned_house_basic_1.nbt
   license: MIT
+  license_file: licenses/cinchtail-Cinchs_Abandoned_Houses.txt
   sha256: de02f1974fa1cec1771881498ed8637e0458712b9cd46a3d9a9efcf89bf4786d
   created: 2026-11-21
   size: [ 11, 9, 9 ]
   blocks: 370
   materials: { oak_stairs: 121, cobblestone: 97, bricks: 59, oak_log: 41, glass_pane: 18, oak_planks: 16 }
+  feasibility: mostly
+  uncraftable: { bricks: 59, campfire: 1, oak_pressure_plate: 1 }
 roles:
   wood_log: { default: oak_log, accept: "^(oak|spruce|birch|jungle|acacia|dark_oak|mangrove|cherry|pale_oak)_(log|wood)$", wood: true }
   wood_planks: { default: oak_planks, accept: "^(oak|spruce|birch|jungle|acacia|dark_oak|mangrove|cherry|pale_oak)_planks$", wood: true }

@@ -157,6 +157,8 @@ export class LlmRuntime {
   private current: AbortController | null = null
   private idleWaiters: (() => void)[] = []
   private lastPlayerTurn = new Map<string, number>()
+  /** When an owner last talked to the bot and another brain answered (opens the conversation, no cooldown). */
+  private lastAnswered = new Map<string, number>()
   private lastNotice = 0
   private stopped = false
   lastTurnAt = 0
@@ -370,8 +372,18 @@ export class LlmRuntime {
 
   onChat (msg: ChatMessage): void {
     this.memory.push({ kind: msg.whisper ? 'whisper' : 'chat', from: msg.from, text: msg.message })
-    // Another brain (intents) already handles this message: keep it in memory for context only.
-    if (msg.claimedBy) return
+    // Another brain (intents) already handles this message: keep it in memory for context only. It
+    // still opens the conversation: the owner talked to the bot and got an answer, so a follow-up
+    // without the name is for us (Gex answered "what are you doing" through intents, then ignored
+    // "i told you where to build it, why are you scouting").
+    if (msg.claimedBy) {
+      const t = this.opts.triggers ?? {}
+      if ((t.ownersOnly ?? true) && !this.agent.isOwner(msg.from)) return
+      const listen = t.listen ?? (t.allChat ? 'all' : 'conversation')
+      const tr = chatTrigger(msg, this.agent.username, { commandPrefix: process.env.MC_PREFIX ?? '!', ...t, listen })
+      if (tr && !(tr.kind === 'chat' && tr.addressed === false)) this.lastAnswered.set(msg.from, Date.now())
+      return
+    }
     this.route(msg)
   }
 
@@ -397,7 +409,8 @@ export class LlmRuntime {
     // Alone with an owner (nobody else on the server but bots we can't tell apart): whatever they say
     // in public chat is for us, as long as we listen beyond direct mentions.
     const aloneWithOwner = listen !== 'mention' && this.agent.isOwner(msg.from) && this.othersOnline(msg.from) === 0
-    const inConversation = (aloneWithOwner || (last > 0 && now - last < conversationMs)) && !msg.message.trim().startsWith(prefix)
+    const lastTalk = Math.max(last, this.lastAnswered.get(msg.from) ?? 0)
+    const inConversation = (aloneWithOwner || (lastTalk > 0 && now - lastTalk < conversationMs)) && !msg.message.trim().startsWith(prefix)
     if (inConversation && (!trigger || trigger.kind === 'chat' && trigger.addressed === false)) {
       trigger = { kind: 'chat', from: msg.from, message: msg.message.trim(), whisper: msg.whisper }
     }

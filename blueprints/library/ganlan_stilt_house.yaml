@@ -8,11 +8,16 @@ meta:
   source: https://github.com/Silicon23/MoreChineseStructures
   url: https://raw.githubusercontent.com/Silicon23/MoreChineseStructures/3da53915cd7658b5085f5926ff0205ebd30ee9d9/data/mcs/structure/village/ganlan/buildings/ganlan_house_4.nbt
   license: MIT
+  license_file: licenses/Silicon23-MoreChineseStructures.txt
   sha256: fe3bc324180efddc1f3f758929bbfad3293fe6cb8c753670a88fbcda96995306
   created: 2026-11-21
   size: [ 9, 10, 8 ]
   blocks: 295
   materials: { deepslate_tile_stairs: 82, spruce_trapdoor: 72, oak_log: 67, spruce_planks: 29, spruce_fence_gate: 21, deepslate_tiles: 9 }
+  feasibility: creative
+  uncraftable: { deepslate_tiles: 9, lantern: 2, barrel: 1, spruce_pressure_plate: 1 }
+  unplaceable: 13
+  floating: 3
 roles:
   wood_log: { default: oak_log, accept: "^(oak|spruce|birch|jungle|acacia|dark_oak|mangrove|cherry|pale_oak)_(log|wood)$", wood: true }
   wood_planks: { default: spruce_planks, accept: "^(oak|spruce|birch|jungle|acacia|dark_oak|mangrove|cherry|pale_oak)_planks$", wood: true }

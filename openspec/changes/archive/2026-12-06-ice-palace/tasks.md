@@ -1,0 +1,6 @@
+- [x] icePalacePlan: design, lights, melt-safe ice, validation, blueprint, previews; tests
+- [x] bigBuildPlan: sections, restock, progress, whispers; tests
+- [x] bigBuild: section runner, creative restock, resume, recheck; survival refusal
+- [x] construction build with an in-code blueprint; creative clear slots and cruise
+- [x] palaceSitePlan: rings, avoid points and stores, verdict, settings, answers; tests
+- [x] palace skill actions; palace.* toggles; docs; palace-test script

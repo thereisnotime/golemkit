@@ -8,11 +8,14 @@ meta:
   source: https://github.com/cinchtail/Cinchs_Abandoned_Houses
   url: https://raw.githubusercontent.com/cinchtail/Cinchs_Abandoned_Houses/632b78eb97e1a93cf6af7502e8412425250dc15f/src/main/resources/data/cinchsabandonedhouses/structures/abandoned_houses/abandoned_taiga_houses/abandoned_taiga_house_1.nbt
   license: MIT
+  license_file: licenses/cinchtail-Cinchs_Abandoned_Houses.txt
   sha256: 32d817a43a152c37cb44dabe2da6d26ac2688cb902a7287875480ff306fa4cb5
   created: 2026-11-21
   size: [ 12, 13, 14 ]
   blocks: 688
   materials: { cobblestone: 234, spruce_stairs: 125, spruce_planks: 76, spruce_log: 68, cobblestone_stairs: 44, spruce_trapdoor: 39 }
+  feasibility: mostly
+  uncraftable: { light_gray_stained_glass_pane: 20, bookshelf: 7, chiseled_bookshelf: 2 }
 roles:
   wood_log: { default: spruce_log, accept: "^(oak|spruce|birch|jungle|acacia|dark_oak|mangrove|cherry|pale_oak)_(log|wood)$", wood: true }
   wood_planks: { default: spruce_planks, accept: "^(oak|spruce|birch|jungle|acacia|dark_oak|mangrove|cherry|pale_oak)_planks$", wood: true }

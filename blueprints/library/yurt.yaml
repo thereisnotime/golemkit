@@ -8,11 +8,14 @@ meta:
   source: https://github.com/Silicon23/MoreChineseStructures
   url: https://raw.githubusercontent.com/Silicon23/MoreChineseStructures/3da53915cd7658b5085f5926ff0205ebd30ee9d9/data/mcs/structure/village/yurt/buildings/yurt_05.nbt
   license: MIT
+  license_file: licenses/Silicon23-MoreChineseStructures.txt
   sha256: eb3d18cc1155f5c713e5623cfa35a7999227db8df4954f9c038d2d566e4e8c35
   created: 2026-11-21
   size: [ 13, 13, 8 ]
   blocks: 373
   materials: { smooth_quartz: 162, blue_glazed_terracotta: 59, smooth_quartz_slab: 53, oak_fence: 30, white_banner: 29, smooth_quartz_stairs: 13 }
+  feasibility: creative
+  uncraftable: { smooth_quartz: 162, blue_glazed_terracotta: 59, white_banner: 29, barrel: 3, lantern: 2, loom: 2, scaffolding: 1 }
 roles:
   wood_slab: { default: spruce_slab, accept: "^(oak|spruce|birch|jungle|acacia|dark_oak|mangrove|cherry|pale_oak)_slab$", wood: true }
   wood_trapdoor: { default: spruce_trapdoor, accept: "^(oak|spruce|birch|jungle|acacia|dark_oak|mangrove|cherry|pale_oak)_trapdoor$", wood: true }

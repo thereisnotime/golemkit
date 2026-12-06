@@ -646,6 +646,11 @@ forever for a move event), so tall parts need no scaffolding. A slot the server 
 within 6 s stops the stocking with a note, and what was taken is counted from the inventory. No tools are made; a shovel for the path comes from the creative inventory too.
 Survival is unchanged.
 
+Builds of tens of thousands of blocks (an [ice palace](./ice-palace)) go section by section through
+`buildBig` (`src/skills/bigBuild.ts`): bands of layers small enough for one stock of the
+creative inventory, the inventory cleared and refilled for each, the progress saved so it resumes
+at the next section. Creative only; in survival it says how many blocks it would need.
+
 A creative build has two methods (the `build` action's `method`, else `build.creativeMethod`;
 `auto` means `hand`; survival ignores both and always builds by hand):
 

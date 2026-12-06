@@ -1,0 +1,391 @@
+name: mcs_temple_savanna
+description: "mcs temple savanna: savanna temple in oak"
+facing: east
+site: near
+meta:
+  tags: [ temple, decoration ]
+  style: asian
+  author: Silicon23
+  source: https://github.com/Silicon23/MoreChineseStructures
+  url: https://raw.githubusercontent.com/Silicon23/MoreChineseStructures/3da53915cd7658b5085f5926ff0205ebd30ee9d9/data/mcs/structure/temple/temple_savanna.nbt
+  license: MIT
+  license_file: licenses/Silicon23-MoreChineseStructures.txt
+  sha256: 808295e63915bebbf487be0a82ecf9e1926f8681524260d32b1e8bb5bdeb9d12
+  created: 2026-12-06
+  size: [ 19, 21, 14 ]
+  blocks: 1302
+  materials: { stone_brick_slab: 362, dirt: 256, oak_planks: 143, stripped_spruce_log: 93, waxed_exposed_cut_copper_slab: 71, spruce_planks: 55 }
+  feasibility: mostly
+  uncraftable: { smooth_sandstone: 54, sandstone: 31, polished_andesite: 6, waxed_exposed_copper: 5, loom: 3, barrel: 2, waxed_weathered_copper_grate: 2, bell: 1, waxed_exposed_chiseled_copper: 1, waxed_weathered_copper: 1 }
+  unplaceable: 13
+  floating: 13
+roles:
+  wood_door: { default: mangrove_door, accept: "^(oak|spruce|birch|jungle|acacia|dark_oak|mangrove|cherry|pale_oak)_door$", wood: true, kind: door }
+  wood_trapdoor: { default: spruce_trapdoor, accept: "^(oak|spruce|birch|jungle|acacia|dark_oak|mangrove|cherry|pale_oak)_trapdoor$", wood: true }
+  wood_fence_gate: { default: spruce_fence_gate, accept: "^(oak|spruce|birch|jungle|acacia|dark_oak|mangrove|cherry|pale_oak)_fence_gate$", wood: true }
+palette:
+  "P": {"block":"oak_planks"}
+  "D": {"block":"dirt"}
+  "B": {"block":"stripped_birch_log","state":{"axis":"y"}}
+  "p": {"block":"birch_planks"}
+  "A": {"block":"polished_andesite"}
+  "L": {"block":"loom","state":{"facing":"east"}}
+  "b": {"block":"stripped_birch_log","state":{"axis":"z"}}
+  "S": {"block":"sandstone"}
+  "s": {"block":"smooth_sandstone"}
+  "W": {"block":"waxed_exposed_copper"}
+  "w": {"block":"waxed_weathered_copper_grate"}
+  "C": {"block":"waxed_weathered_copper"}
+  "E": {"block":"stripped_spruce_log","state":{"axis":"y"}}
+  "F": {"block":"stripped_spruce_log","state":{"axis":"z"}}
+  "G": {"block":"spruce_planks"}
+  "H": {"block":"stripped_spruce_log","state":{"axis":"x"}}
+  "I": {"block":"waxed_exposed_chiseled_copper"}
+  "J": {"block":"stone_brick_slab","state":{"type":"double"}}
+  "g": {"block":"polished_granite_slab","state":{"type":"double"}}
+  "K": {"block":"stone_bricks"}
+  "M": {"block":"waxed_exposed_cut_copper_slab","state":{"type":"double"}}
+  "N": {"block":"oak_slab","state":{"type":"double"}}
+  "O": {"block":"spruce_slab","state":{"type":"bottom"}}
+  "d": {"role":"wood_door","state":{"facing":"west","half":"lower","open":"false","hinge":"right"}}
+  "Q": {"role":"wood_door","state":{"facing":"west","half":"lower","open":"false","hinge":"left"}}
+  "R": {"role":"wood_door","state":{"facing":"west","half":"upper","open":"false","hinge":"right"}}
+  "T": {"role":"wood_door","state":{"facing":"west","half":"upper","open":"false","hinge":"left"}}
+  "t": {"role":"wood_trapdoor","state":{"facing":"west","half":"top","open":"true"}}
+  "f": {"role":"wood_fence_gate","state":{"facing":"east","open":"true"}}
+  "U": {"block":"wall_torch","state":{"facing":"east"}}
+  "V": {"block":"wall_torch","state":{"facing":"west"}}
+  "X": {"role":"wood_fence_gate","state":{"facing":"west","open":"true"}}
+  "Y": {"block":"smooth_sandstone_stairs","state":{"facing":"west","half":"top","shape":"straight"}}
+  "Z": {"block":"stone_brick_slab","state":{"type":"top"}}
+  "a": {"block":"polished_granite_slab","state":{"type":"top"}}
+  "c": {"block":"waxed_exposed_cut_copper_slab","state":{"type":"top"}}
+  "e": {"role":"wood_trapdoor","state":{"facing":"west","half":"bottom","open":"true"}}
+  "h": {"role":"wood_trapdoor","state":{"facing":"south","half":"bottom","open":"true"}}
+  "i": {"role":"wood_trapdoor","state":{"facing":"north","half":"bottom","open":"true"}}
+  "j": {"role":"wood_trapdoor","state":{"facing":"south","half":"top","open":"true"}}
+  "k": {"role":"wood_trapdoor","state":{"facing":"east","half":"top","open":"true"}}
+  "l": {"role":"wood_trapdoor","state":{"facing":"east","half":"bottom","open":"true"}}
+  "m": {"block":"waxed_exposed_cut_copper_slab","state":{"type":"bottom"}}
+  "n": {"block":"stone_brick_slab","state":{"type":"bottom"}}
+  "o": {"block":"oak_slab","state":{"type":"bottom"}}
+  "q": {"block":"oak_slab","state":{"type":"top"}}
+  "r": {"block":"polished_granite_slab","state":{"type":"bottom"}}
+  "u": {"block":"stone_brick_stairs","state":{"facing":"east","half":"bottom","shape":"straight"}}
+  "x": {"block":"stone_brick_stairs","state":{"facing":"south","half":"bottom","shape":"straight"}}
+  "y": {"block":"stone_brick_stairs","state":{"facing":"north","half":"bottom","shape":"straight"}}
+  "z": {"block":"stone_brick_stairs","state":{"facing":"west","half":"bottom","shape":"straight"}}
+  "0": {"block":"waxed_exposed_copper_trapdoor","state":{"facing":"west","half":"bottom","open":"false"}}
+  "1": {"block":"waxed_exposed_copper_trapdoor","state":{"facing":"east","half":"bottom","open":"false"}}
+  "2": {"block":"barrel","state":{"facing":"up","open":"false"}}
+  "3": {"block":"bell","state":{"facing":"west","attachment":"single_wall"}}
+  ".": air
+layers:
+  # y=0
+  - ["DDDDDDDDDDDDDDDDDDD",
+     "DDDDDDDDDDDDDDDDDDD",
+     "DDDDDDDDDDDDDDDDDDD",
+     "DDDDDDDDDDDDDDDDDDD",
+     "DDDDPPPPPPPPPPPDDDD",
+     "DDDDPPPPPPPPPPPDDDD",
+     "DDDDPPPPPPPPPPPDDDD",
+     "DDDDPPPPPPPPPPPDDDD",
+     "DDDDPPPPPPPPPPPDDDD",
+     "DDDDPPPPPPPPPPPDDDD",
+     "DDDDPPPPPPPPPPPDDDD",
+     "DDDDPPPPPPPPPPPDDDD",
+     "DDDDPPPPPPPPPPPDDDD",
+     "DDDDPPPPPPPPPPPDDDD",
+     "DDDDPPPPPPPPPPPDDDD",
+     "DDDDPPPPPPPPPPPDDDD",
+     "DDDDPPPPPPPPPPPDDDD",
+     "DDDDDDDDDDDDDDDDDDD",
+     "DDDDDDDDDDDDDDDDDDD",
+     "DDDDDDDDDDDDDDDDDDD",
+     "DDDDDDDDDDDDDDDDDDD"]
+  # y=1
+  - ["  .. ..    ...    .",
+     " .  .   .  .     ..",
+     "   ........ .   ...",
+     "   . .......... ..",
+     " ...BBBBBBpBBBB...",
+     "....B.........pB..",
+     "   .p.........b...",
+     ". ..BOOOOO....B..",
+     ".   BOOO2O....B ..",
+     "    BAAOLO....d...",
+     "  ..BAAOLO....d.  .",
+     ". ..pAAOLO....Q....",
+     "....BOOO2O....B . .",
+     "... BOOOOO....p..",
+     "....B.........B. .",
+     ".  .B.........BB ..",
+     "    BpBBBpBBBBB..",
+     "    .   ...........",
+     "    .    .....  ...",
+     " . .     ...   ....",
+     ".....   . ..   . .."]
+  # y=2
+  - ["....... .......  ..",
+     "....... ........ ..",
+     "  .................",
+     ".. ................",
+     "....ppBsSBspBSB....",
+     "....p.........sp...",
+     "....S.........p....",
+     "....B.........S....",
+     "....s.........B....",
+     ". ..pWw.......R...",
+     "....BW........R....",
+     ". ..swW.......T....",
+     "....s.........B....",
+     "....s.........B....",
+     "....B.........s....",
+     "....S.........pB...",
+     "....sssBSSpSBsB....",
+     "...................",
+     "...................",
+     "......  ...........",
+     "............. ....."]
+  # y=3
+  - ["...................",
+     "...................",
+     "...................",
+     "...................",
+     "....SsSsssSssss....",
+     "....s.........sS...",
+     "....s.........S....",
+     "....s.........s....",
+     "....s.........s....",
+     "....sW........t....",
+     "....sW........t....",
+     "....SC........t....",
+     "....S.........S....",
+     "....s.........s....",
+     "....s.........S....",
+     "....p.........ss...",
+     "....SSsspsSssss....",
+     "...................",
+     "...................",
+     "...................",
+     "..................."]
+  # y=4
+  - ["...................",
+     "...................",
+     "...................",
+     "...................",
+     "....EHHHHHHHHHE....",
+     "....FU.......VFSY..",
+     "....F.........FX...",
+     "....F.........F....",
+     "...fF.........FX...",
+     "....F.........F....",
+     "....GI........F3...",
+     "....F.........F....",
+     "...fF.........FX...",
+     "....F.........F....",
+     "....F.........FX...",
+     "....FU.......VFSY..",
+     "....EHHHHHHHHHE....",
+     "...................",
+     "...................",
+     "...................",
+     "..................."]
+  # y=5
+  - ["...................",
+     "...................",
+     "...................",
+     ".....i.iiiii.i.....",
+     "....EGEGGGGGEGE....",
+     "...eG.........Gss..",
+     "..ZeG.........GkZ..",
+     "...eG.........Gk...",
+     "..ZZE.........E.c..",
+     "...eG.........Gk...",
+     "..aeG.........GkZ..",
+     "...eG.........Gk...",
+     "..ZZE.........EZZ..",
+     "...eG.........Gk...",
+     "..ceG.........GlZ..",
+     "...eG.........Gss..",
+     "....EGEGGGGGEGE....",
+     "....h.h.jjjj.j.....",
+     "...................",
+     "...................",
+     "..................."]
+  # y=6
+  - ["...................",
+     "...................",
+     "...Z.ZnZncnZnZ.Z...",
+     "..Z.ZZJZJZJZJZZ.Z..",
+     "...ZKGZGZGZGZGKZ...",
+     "..JJG..F...F..GJJ..",
+     "...mJZ.F...F..Jn...",
+     "..mgGoqFHHHFqoGMn..",
+     "...mMZ.F...F.ZMn...",
+     "..ngG..F...F..Ggm..",
+     "...nMZ.F...F.ZJr...",
+     "..nJG..F...F..GJn..",
+     "...mMZ.F...F.ZMm...",
+     "..nJGoqFHHHFqNGcn..",
+     "...mJZ.F...F.ZJm...",
+     "..JJG..F...F..GJJ..",
+     "...ZKGZGZGZGZGKZ...",
+     "..Z.ZZJZMZJZJZZ.Z..",
+     "...Z.ZnZnZnZnZ.Z...",
+     "...................",
+     "..................."]
+  # y=7
+  - ["...................",
+     "...................",
+     "..J.n.........n.J..",
+     "...Jxn.n.n.m.nxJ...",
+     "..nuJKnMnJnJnJJzn..",
+     "...nJZZZZZZZZZJn...",
+     "....mJZ.....ZJn....",
+     "....MJZoq.qoZJJ....",
+     "....mMJ.....JJr....",
+     "....MJZ.....ZJM....",
+     "....rJJ.....JMn....",
+     "....MJZ.....ZJg....",
+     "....rJJ.....JJm....",
+     "....JJZoq.qoZJgm...",
+     "....nMZ.....Zgn....",
+     "...nJZZZZZZZZZJn...",
+     "..nuJJnJnMnJnKJzn..",
+     "...Jyn.n.n.m.nyJ...",
+     "..J.n.........n.J..",
+     "...................",
+     "..................."]
+  # y=8
+  - ["...................",
+     "...................",
+     ".. ............. ..",
+     "...................",
+     "....0n........1....",
+     "....nJnJnMnJnJn....",
+     ".....nJJKKKJJn.....",
+     ".....gJZ.N.ZJg.....",
+     ".....rJJ.F.JJn.....",
+     ".....MJZ.F.ZJJ.....",
+     ".....mMJ.F.JJm.....",
+     ".....gJZ.F.ZJM.....",
+     ".....nJJ.F.JMn.....",
+     ".....MJZ.N.ZJM.....",
+     ".....mJJKKKKKr.....",
+     "....nJnJnJnJnJn....",
+     "....1........n1....",
+     "...................",
+     ".. ............. ..",
+     "...................",
+     "..................."]
+  # y=9
+  - ["...................",
+     "...................",
+     "...................",
+     "...................",
+     "...................",
+     ".....nJ.....Jn.....",
+     "......rZ...Zn......",
+     "......MSsSSSJ......",
+     "......nJZ.ZMr......",
+     "......JJ...JM......",
+     "......mJZ.ZMn......",
+     "......MJ...Jg......",
+     "......nMZ.Zcm......",
+     "......JSsSSSM......",
+     "......nZ...Zn......",
+     ".....nJ.....Jn.....",
+     "...................",
+     "...................",
+     "...................",
+     "...................",
+     "..................."]
+  # y=10
+  - ["...................",
+     "...................",
+     "...................",
+     "...................",
+     "...................",
+     "......nJ...Jn......",
+     ".......nZ.Zn.......",
+     ".......MsSsM.......",
+     ".......rJFJm.......",
+     ".......gZFZg.......",
+     ".......nJFJm.......",
+     ".......MZFZg.......",
+     ".......mJFMm.......",
+     ".......gsssM.......",
+     ".......nZ.Zn.......",
+     "......nJ...Jn......",
+     "...................",
+     "...................",
+     "...................",
+     "...................",
+     "..................."]
+  # y=11
+  - ["...................",
+     "...................",
+     "...................",
+     "...................",
+     "...................",
+     ".......nJ.Jn.......",
+     "........nZn........",
+     "........gsM........",
+     "........nZn........",
+     "........MZJ........",
+     "........mZm........",
+     "........MZg........",
+     "........mZm........",
+     "........MsJ........",
+     "........nZn........",
+     ".......nJ.Jn.......",
+     "...................",
+     "...................",
+     "...................",
+     "...................",
+     "..................."]
+  # y=12
+  - ["...................",
+     "...................",
+     "...................",
+     "...................",
+     "...................",
+     "........nJn........",
+     ".........J.........",
+     ".........K.........",
+     ".........J.........",
+     ".........K.........",
+     ".........J.........",
+     ".........K.........",
+     ".........J.........",
+     ".........K.........",
+     ".........J.........",
+     "........nJn........",
+     "...................",
+     "...................",
+     "...................",
+     "...................",
+     "..................."]
+  # y=13
+  - ["...................",
+     "...................",
+     "...................",
+     "...................",
+     "...................",
+     ".........y.........",
+     "...................",
+     "...................",
+     "...................",
+     "...................",
+     "...................",
+     "...................",
+     "...................",
+     "...................",
+     "...................",
+     ".........x.........",
+     "...................",
+     "...................",
+     "...................",
+     "...................",
+     "..................."]

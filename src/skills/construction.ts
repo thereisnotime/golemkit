@@ -21,7 +21,7 @@ import { wantsForRoles, type RoleWants } from './materials.ts'
 import { gatherFromSources } from './materialSources.ts'
 import { takeItemsFromOwnChests } from './containers.ts'
 import { isCreative, takeFromCreative } from './creative.ts'
-import { libraryDirs, loadLibrary } from './blueprint-library.ts'
+import { agentLibrary, libraryDirs } from './blueprint-library.ts'
 import { chooseMethod, creativeSettings, cellBlocks, planCommands, runCommands, handPause, BUILD_METHODS, type BuildMethod } from './creative-build.ts'
 import { baseAnchored } from '../core/baseAnchored.ts'
 
@@ -148,8 +148,8 @@ export function blueprintDirs (agent?: Pick<Agent, 'settings' | 'dataDir'>): str
   return libraryDirs(agent).map(d => d.dir)
 }
 
-/** Every blueprint this bot can build (cached until a file changes). */
-const allBlueprints = (agent: Pick<Agent, 'settings' | 'dataDir'>) => loadLibrary(libraryDirs(agent))
+/** Every blueprint this bot can build (the libraries, cached until a file changes, and the generated ones). */
+const allBlueprints = (agent: Pick<Agent, 'settings' | 'dataDir' | 'storage'>) => agentLibrary(agent)
 
 /** Ground y below a column (for explicit x/z without y). */
 function groundY (bot: Bot, x: number, z: number): number | null {
@@ -169,7 +169,17 @@ interface Plan {
   fills: Pos[]
 }
 
-interface PlanInput { template: string, x?: number, y?: number, z?: number, facing?: Facing, material?: string, theme?: string }
+interface PlanInput {
+  template: string
+  x?: number
+  y?: number
+  z?: number
+  facing?: Facing
+  material?: string
+  theme?: string
+  /** A blueprint made in code (a generated design) instead of one from the libraries. Not in the action schema. */
+  blueprint?: Blueprint
+}
 
 const DIR: Record<Facing, [number, number]> = { north: [0, -1], south: [0, 1], east: [1, 0], west: [-1, 0] }
 
@@ -201,7 +211,7 @@ function frontOpen (bp: Blueprint, origin: Pos, facing: Facing, column: (x: numb
 
 /** Works out where and how a structure goes. Returns a message string when it can't. */
 function planBuild ({ bot, agent, player }: Pick<ActionContext, 'bot' | 'agent' | 'player'>, p: PlanInput): Plan | string {
-  const { blueprints, errors } = allBlueprints(agent)
+  const { blueprints, errors } = p.blueprint ? { blueprints: new Map([[p.template, p.blueprint]]), errors: [] as string[] } : allBlueprints(agent)
   const bp = blueprints.get(p.template)
   if (!bp) return `unknown blueprint "${p.template}"; known: ${[...blueprints.keys()].join(', ') || 'none'}${errors.length ? ` (broken: ${errors.join('; ').slice(0, 200)})` : ''}`
   const me = bot.entity.position

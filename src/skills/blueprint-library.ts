@@ -75,6 +75,19 @@ export interface IndexEntry {
   created?: string
   rating?: number
   notes?: string
+  license?: string
+  /** house, farm, defence, castle, decoration, infrastructure: from meta.category or the tags. */
+  categories: Category[]
+  /** By block count, bumped for tall or wide builds (sizeClass). */
+  sizeClass: SizeClass
+  /** medieval, nordic, asian, desert, ice...: meta.style, else guessed from name, tags and materials. */
+  style?: string
+  /** What a survival bot can make of it (meta.feasibility, written by fetch, import and blueprint-check --fix). */
+  feasibility?: Feasibility
+  /** Blocks that need items gather_materials can't make (meta.uncraftable, summed). */
+  uncraftable?: number
+  /** A generated (parametric) design: its knobs, from registerGenerated. */
+  generated?: GeneratedInfo
 }
 
 export interface Library {
@@ -97,19 +110,110 @@ export function materialSummary (bp: Blueprint): Record<string, number> {
 
 export function indexEntry (bp: Blueprint, library: LibraryKind, file: string): IndexEntry {
   const m = (bp.meta ?? {}) as Record<string, unknown>
+  const tags = Array.isArray(m.tags) ? m.tags.map(String) : []
+  const blocks = solidCells(bp.cells).length
+  const materials = materialSummary(bp)
+  const size: [number, number, number] = [bp.width, bp.depth, bp.height]
   const e: IndexEntry = {
     name: bp.name,
     library,
     file,
     description: bp.description,
-    tags: Array.isArray(m.tags) ? m.tags.map(String) : [],
-    size: [bp.width, bp.depth, bp.height],
-    blocks: solidCells(bp.cells).length,
-    materials: materialSummary(bp)
+    tags,
+    size,
+    blocks,
+    materials,
+    categories: categoriesOf(tags, m.category),
+    sizeClass: sizeClass(blocks, size)
   }
-  for (const k of ['author', 'source', 'created', 'notes'] as const) if (typeof m[k] === 'string') e[k] = m[k] as string
+  for (const k of ['author', 'source', 'created', 'notes', 'license'] as const) if (typeof m[k] === 'string') e[k] = m[k] as string
   if (typeof m.rating === 'number') e.rating = m.rating
+  const style = typeof m.style === 'string' ? m.style.toLowerCase() : guessStyle(`${bp.name} ${tags.join(' ')}`, materials)
+  if (style) e.style = style
+  if (FEASIBILITY.includes(m.feasibility as Feasibility)) e.feasibility = m.feasibility as Feasibility
+  if (m.uncraftable && typeof m.uncraftable === 'object') e.uncraftable = Object.values(m.uncraftable as Record<string, unknown>).reduce<number>((a, v) => a + (Number(v) || 0), 0)
   return e
+}
+
+// ------------------------------------------------------------------ categories, size, style, feasibility
+
+/** The fixed categories every blueprint falls into (one or more), for browsing and search. */
+export const CATEGORIES = ['house', 'farm', 'defence', 'castle', 'decoration', 'infrastructure'] as const
+export type Category = typeof CATEGORIES[number]
+
+/** Tag -> category. A tag that is a category counts as itself. */
+const CATEGORY_OF: Record<string, Category> = {
+  home: 'house', hut: 'house', cottage: 'house', cabin: 'house', shelter: 'house', manor: 'house', mansion: 'house', villa: 'house', tent: 'house', yurt: 'house',
+  barn: 'farm', pen: 'farm', animals: 'farm', field: 'farm', crops: 'farm', stable: 'farm', greenhouse: 'farm',
+  defense: 'defence', tower: 'defence', watchtower: 'defence', wall: 'defence', walls: 'defence', gate: 'defence', gatehouse: 'defence', outpost: 'defence', fort: 'defence', bastion: 'defence', barracks: 'defence',
+  keep: 'castle', palace: 'castle', fortress: 'castle', citadel: 'castle', stronghold: 'castle',
+  well: 'decoration', statue: 'decoration', fountain: 'decoration', garden: 'decoration', monument: 'decoration', shrine: 'decoration', temple: 'decoration', church: 'decoration', cathedral: 'decoration', pagoda: 'decoration', ruin: 'decoration',
+  bridge: 'infrastructure', road: 'infrastructure', path: 'infrastructure', dock: 'infrastructure', harbour: 'infrastructure', mine: 'infrastructure', storage: 'infrastructure', workshop: 'infrastructure', platform: 'infrastructure', market: 'infrastructure', stall: 'infrastructure'
+}
+
+/** Categories from meta.category (a name or a list) and the tags, in CATEGORIES order. */
+export function categoriesOf (tags: string[], explicit?: unknown): Category[] {
+  const out = new Set<Category>()
+  for (const t of [explicit ?? []].flat().map(String).concat(tags)) {
+    const k = t.toLowerCase()
+    if ((CATEGORIES as readonly string[]).includes(k)) out.add(k as Category)
+    else if (CATEGORY_OF[k]) out.add(CATEGORY_OF[k]!)
+  }
+  return CATEGORIES.filter(c => out.has(c))
+}
+
+export const SIZE_CLASSES = ['small', 'medium', 'large', 'huge'] as const
+export type SizeClass = typeof SIZE_CLASSES[number]
+
+/**
+ * small < 150 blocks, medium < 600, large < 3000, huge from 3000. A build 20 or more tall or
+ * wide is at least large, 40 or more at least huge.
+ */
+export function sizeClass (blocks: number, size?: [number, number, number]): SizeClass {
+  let i = blocks < 150 ? 0 : blocks < 600 ? 1 : blocks < 3000 ? 2 : 3
+  const side = size ? Math.max(...size) : 0
+  if (side >= 40) i = Math.max(i, 3)
+  else if (side >= 20) i = Math.max(i, 2)
+  return SIZE_CLASSES[i]!
+}
+
+/** Styles the guesser knows; meta.style may name any other. */
+export const STYLES = ['medieval', 'nordic', 'asian', 'desert', 'ice', 'nether', 'rustic', 'jungle', 'modern'] as const
+
+const STYLE_WORDS: Record<string, string> = {
+  medieval: 'medieval', castle: 'medieval', keep: 'medieval', nordic: 'nordic', viking: 'nordic', taiga: 'nordic', asian: 'asian', chinese: 'asian', japanese: 'asian', pagoda: 'asian',
+  hui: 'asian', ganlan: 'asian', yurt: 'asian', sunzi: 'asian', desert: 'desert', sandstone: 'desert', mesa: 'desert', badlands: 'desert', ice: 'ice', icy: 'ice', snowy: 'ice', igloo: 'ice',
+  nether: 'nether', crimson: 'nether', warped: 'nether', jungle: 'jungle', modern: 'modern'
+}
+
+/** A style from words in the name and tags, else from what most of the blocks are. Undefined when nothing stands out. */
+export function guessStyle (text: string, materials: Record<string, number>): string | undefined {
+  for (const t of tokens(text)) if (STYLE_WORDS[t]) return STYLE_WORDS[t]
+  const total = Object.values(materials).reduce((a, b) => a + b, 0) || 1
+  const share = (re: RegExp) => Object.entries(materials).filter(([k]) => re.test(k)).reduce((a, [, v]) => a + v, 0) / total
+  if (share(/(^|_)(ice|snow)/) > 0.15) return 'ice'
+  if (share(/sandstone|^sand$|terracotta/) > 0.25) return 'desert'
+  if (share(/nether|blackstone|basalt|crimson|warped/) > 0.25) return 'nether'
+  if (share(/bamboo|jungle/) > 0.25) return 'jungle'
+  if (share(/stone_brick|cobblestone|^stone$|andesite|deepslate_brick|tuff_brick/) > 0.35) return 'medieval'
+  if (share(/spruce|dark_oak/) > 0.3) return 'nordic'
+  if (share(/oak|birch|planks|_log$/) > 0.4) return 'rustic'
+  return undefined
+}
+
+/**
+ * What a survival bot makes of a blueprint: `survival` when every block can be placed in build
+ * order, nothing floats and gather_materials makes every item; `mostly` when a few blocks (at
+ * most a quarter, the decoration usually) need items it can't make or can't be placed; `creative`
+ * otherwise. Written into meta by blueprint-survival.ts.
+ */
+export const FEASIBILITY = ['survival', 'mostly', 'creative'] as const
+export type Feasibility = typeof FEASIBILITY[number]
+
+export function feasibilityOf (blocks: number, uncraftable: number, unplaceable: number, floating: number): Feasibility {
+  if (!uncraftable && !unplaceable && !floating) return 'survival'
+  const stuck = unplaceable + floating
+  return stuck <= Math.max(2, blocks * 0.02) && uncraftable <= blocks * 0.25 ? 'mostly' : 'creative'
 }
 
 let cache: { sig: string, lib: Library } | null = null
@@ -153,12 +257,105 @@ export function loadLibrary (dirs: LibraryDir[]): Library {
   return lib
 }
 
+// ------------------------------------------------------------------ generated designs
+
+/** One knob of a generated design: what it changes, its default and the values it takes. */
+export interface Knob {
+  description: string
+  default: string | number | boolean
+  /** The values it takes (a fixed list); else any value of the default's type. */
+  values?: (string | number | boolean)[]
+  min?: number
+  max?: number
+}
+
+export interface GeneratedInfo {
+  /** One line for blueprint_list and search ("a walled fortress sized to its site"). */
+  description?: string
+  tags?: string[]
+  /** The knobs and their defaults. */
+  knobs?: Record<string, Knob>
+  /** Where an agent sets the knobs: settings.<key> (e.g. "fortress" for settings.fortress). */
+  settings?: string
+  /** The file that registers it, for blueprint_show. */
+  source?: string
+}
+
+/** What a generator may read: the agent's settings, data folder and storage. */
+export type GeneratorAgent = SettingsHolder & { storage?: unknown }
+export type KnobValues = Record<string, string | number | boolean>
+/** Makes the blueprint for an agent and the knob values (defaults, then settings.<settings>); null when it has nothing to offer right now. */
+export type Generator = (agent: GeneratorAgent, knobs: KnobValues) => Blueprint | null
+
+const generators = new Map<string, { make: Generator, info: GeneratedInfo }>()
+
+/**
+ * Registers a generated (parametric) design under a name: code that makes a blueprint for an
+ * agent instead of a file. It shows up in blueprint_list, blueprint_search and blueprint_show with
+ * its knobs, and build finds it by name. Generated designs come after every library and win by
+ * name. Call it at module load of the generator (registering a name again replaces it).
+ */
+export function registerGenerated (name: string, make: Generator, info: GeneratedInfo = {}): void {
+  const bad = checkName(name)
+  if (bad) throw new Error(`registerGenerated: ${bad}`)
+  generators.set(name, { make, info })
+}
+
+export function unregisterGenerated (name: string): boolean {
+  return generators.delete(name)
+}
+
+/** The registered generated designs, by name. */
+export function generatedDesigns (): { name: string, info: GeneratedInfo }[] {
+  return [...generators].map(([name, g]) => ({ name, info: g.info }))
+}
+
+/** The knob values for an agent: each knob's default, overlaid with settings.<info.settings> and then `overrides`. */
+export function knobValues (info: GeneratedInfo, agent?: Pick<SettingsHolder, 'settings'>, overrides: KnobValues = {}): KnobValues {
+  const out: KnobValues = {}
+  for (const [k, knob] of Object.entries(info.knobs ?? {})) out[k] = knob.default
+  const set = info.settings && agent ? agent.settings[info.settings] : undefined
+  if (set && typeof set === 'object') for (const [k, v] of Object.entries(set as Record<string, unknown>)) if (['string', 'number', 'boolean'].includes(typeof v)) out[k] = v as string | number | boolean
+  return { ...out, ...overrides }
+}
+
+/** Every blueprint this agent can build: the libraries (cached until a file changes) plus the generated designs. */
+export function agentLibrary (agent: GeneratorAgent): Library {
+  const lib = loadLibrary(libraryDirs(agent))
+  if (!generators.size) return lib
+  const blueprints = new Map(lib.blueprints)
+  const entries = lib.entries.filter(e => !generators.has(e.name))
+  const errors = [...lib.errors]
+  for (const [name, { make, info }] of generators) {
+    try {
+      const bp = make(agent, knobValues(info, agent))
+      if (!bp) continue
+      blueprints.set(name, bp)
+      const e = indexEntry(bp, 'shipped', `generated:${name}`)
+      if (info.description) e.description = info.description
+      if (info.tags?.length) { e.tags = [...new Set([...e.tags, ...info.tags])]; e.categories = categoriesOf(e.tags, (bp.meta as Record<string, unknown> | undefined)?.category) }
+      if (!e.tags.includes('generated')) e.tags.push('generated')
+      e.generated = info
+      e.source ??= info.source ?? 'generated'
+      entries.push(e)
+    } catch (err) { errors.push(`generated ${name}: ${(err as Error).message}`) }
+  }
+  return { entries, blueprints, errors }
+}
+
+/** "levels=2 (1-4), walls=stone|wood" for a generated design. */
+export function fmtKnobs (info: GeneratedInfo): string {
+  return Object.entries(info.knobs ?? {}).map(([k, n]) => `${k}=${n.default}${n.values ? ` (${n.values.join('|')})` : n.min !== undefined || n.max !== undefined ? ` (${n.min ?? ''}-${n.max ?? ''})` : ''}`).join(', ')
+}
+
 /** One compact line per blueprint for chat and the LLM. */
 export function fmtEntry (e: IndexEntry): string {
   const top = Object.entries(e.materials).slice(0, 3).map(([k, n]) => `${n} ${k}`).join(', ')
   const tags = e.tags.length ? ` [${e.tags.join(',')}]` : ''
   const lib = e.library === 'shipped' ? '' : ` (${e.library}${e.rating !== undefined ? `, ${e.rating}/5` : ''})`
-  return `${e.name}${lib}: ${e.size[0]}x${e.size[1]}x${e.size[2]}, ${e.blocks} blocks${tags} - ${e.description}; ${top}`
+  const kind = [e.sizeClass, e.style, e.feasibility && (e.feasibility === 'survival' ? 'survival' : e.feasibility === 'mostly' ? `mostly survival${e.uncraftable ? `, ${e.uncraftable} special` : ''}` : 'creative')].filter(Boolean).join(', ')
+  const knobs = e.generated?.knobs && Object.keys(e.generated.knobs).length ? `; generated, knobs ${fmtKnobs(e.generated)}${e.generated.settings ? ` (settings.${e.generated.settings})` : ''}` : ''
+  return `${e.name}${lib}: ${e.size[0]}x${e.size[1]}x${e.size[2]}, ${e.blocks} blocks, ${kind}${tags} - ${e.description}; ${top}${knobs}`
 }
 
 // ------------------------------------------------------------------ search
@@ -173,22 +370,27 @@ export interface SearchQuery {
   maxSize?: number
   maxHeight?: number
   maxBlocks?: number
-  /** small (< 150 blocks), medium (< 500), large. */
-  size?: 'small' | 'medium' | 'large'
+  /** small (< 150 blocks), medium (< 600), large (< 3000), huge; see sizeClass. Scores, doesn't filter. */
+  size?: SizeClass
   library?: LibraryKind
+  /** Only blueprints in this category (house, farm, defence, castle, decoration, infrastructure). */
+  category?: Category
+  /** Only this style (medieval, nordic, asian, desert, ice...). */
+  style?: string
+  /** survival: only buildable as it is; mostly: also those needing a few special blocks; creative: anything. */
+  feasibility?: Feasibility
 }
 
 const SYNONYMS: Record<string, string> = {
   home: 'house', hut: 'house', cottage: 'house', cabin: 'house', shelter: 'house', base: 'house',
   defense: 'defence', defensive: 'defence', fort: 'defence', fortress: 'defence', castle: 'defence', wall: 'defence', walls: 'defence', tower: 'defence', watchtower: 'defence',
+  keep: 'castle', palace: 'castle', citadel: 'castle', castles: 'castle', bridge: 'infrastructure', road: 'infrastructure',
   farms: 'farm', field: 'farm', crops: 'farm', decor: 'decoration', decorative: 'decoration', statue: 'decoration', fountain: 'decoration'
 }
 
 const STOP = new Set(['a', 'an', 'the', 'of', 'with', 'and', 'for', 'to', 'me', 'us', 'build', 'make', 'please', 'some', 'nice', 'one', 'it', 'my', 'our'])
 
 export const tokens = (s: string) => s.toLowerCase().split(/[^a-z0-9]+/).filter(t => t.length > 1 && !STOP.has(t))
-
-const sizeClass = (blocks: number) => (blocks < 150 ? 'small' : blocks < 500 ? 'medium' : 'large')
 
 export interface SearchHit { entry: IndexEntry, score: number, why: string[] }
 
@@ -202,28 +404,34 @@ export function searchLibrary (entries: IndexEntry[], q: SearchQuery): SearchHit
   const qtext = tokens(q.text ?? '')
   const material = q.material?.toLowerCase().replace(/^minecraft:/, '')
   const hasQuery = qtags.length > 0 || qtext.length > 0 || !!material || !!q.size
+  // a category, style or feasibility alone is a filter: everything that passes it matches
   const hits: SearchHit[] = []
   for (const e of entries) {
     if (q.library && e.library !== q.library) continue
     if (q.maxSize && Math.max(e.size[0], e.size[1]) > q.maxSize) continue
     if (q.maxHeight && e.size[2] > q.maxHeight) continue
     if (q.maxBlocks && e.blocks > q.maxBlocks) continue
+    if (q.category && !e.categories.includes(q.category)) continue
+    if (q.style && e.style !== q.style.toLowerCase()) continue
+    if (q.feasibility && q.feasibility !== 'creative' && !(e.feasibility === 'survival' || (q.feasibility === 'mostly' && e.feasibility === 'mostly'))) continue
     let score = 0
     const why: string[] = []
     const etags = e.tags.map(t => t.toLowerCase())
-    for (const t of qtags) if (etags.includes(t)) { score += 5; why.push(`tag ${t}`) }
+    const cats: string[] = e.categories
+    for (const t of qtags) if (etags.includes(t)) { score += 5; why.push(`tag ${t}`) } else if (cats.includes(t) || cats.includes(CATEGORY_OF[t] ?? '')) { score += 4; why.push(`category ${cats.includes(t) ? t : CATEGORY_OF[t]}`) }
     const name = tokens(e.name)
     const desc = new Set(tokens(e.description))
     const mats = Object.keys(e.materials).join(' ')
     for (const t of qtext) {
       const syn = SYNONYMS[t]
-      if (name.includes(t)) { score += 4; why.push(`name ${t}`) } else if (etags.includes(t) || (syn && etags.includes(syn))) { score += 3; why.push(`tag ${syn && !etags.includes(t) ? syn : t}`) } else if (desc.has(t)) { score += 1.5; why.push(`text ${t}`) } else if (mats.includes(t)) { score += 1; why.push(`uses ${t}`) }
+      if (name.includes(t)) { score += 4; why.push(`name ${t}`) } else if (etags.includes(t) || (syn && etags.includes(syn))) { score += 3; why.push(`tag ${syn && !etags.includes(t) ? syn : t}`) } else if (cats.includes(t) || (syn && cats.includes(syn))) { score += 3; why.push(`category ${cats.includes(t) ? t : syn}`) } else if (desc.has(t)) { score += 1.5; why.push(`text ${t}`) } else if (mats.includes(t)) { score += 1; why.push(`uses ${t}`) }
     }
     if (material) {
       const n = Object.entries(e.materials).filter(([k]) => k.includes(material)).reduce((a, [, v]) => a + v, 0)
       if (n) { score += 3 + Math.min(2, n / Math.max(1, e.blocks) * 4); why.push(`uses ${material}`) }
     }
-    if (q.size && sizeClass(e.blocks) === q.size) { score += 2; why.push(q.size) }
+    if (q.size && e.sizeClass === q.size) { score += 2; why.push(q.size) }
+    if (q.category) why.push(q.category)
     if (hasQuery && score === 0) continue
     // ties: the bot's own first, the fetched community library after the hand-made shipped set
     score += (e.rating ?? 2.5) * 0.1 + (e.library === 'learned' ? 0.2 : 0) - (e.file.startsWith(COMMUNITY_DIR) ? 0.15 : 0)
@@ -237,7 +445,7 @@ export function guessTags (text: string, blocks: string[]): string[] {
   const out = new Set<string>()
   for (const t of tokens(text)) {
     const s = SYNONYMS[t] ?? t
-    if (['house', 'defence', 'farm', 'decoration'].includes(s)) out.add(s)
+    if ((CATEGORIES as readonly string[]).includes(s)) out.add(s)
   }
   const has = (re: RegExp) => blocks.some(b => re.test(b))
   if (!out.size) {
@@ -461,11 +669,79 @@ export function renameLearned (dir: string, from: string, to: string): string {
   return path
 }
 
-/** Sets meta fields in blueprint YAML text, keeping the rest (and its comments) as written. */
+/**
+ * Sets meta fields in blueprint YAML text (undefined leaves a field, null removes it). Only the
+ * top-level `meta:` block is rewritten, one field per line in flow style; the rest of the file
+ * (palette, layers, comments) stays exactly as written.
+ */
 export function withMeta (yaml: string, meta: Record<string, unknown>): string {
+  // JSON or a flow-style document: write it out as block YAML first
+  if (/^\s*[{[]/.test(yaml)) yaml = YAML.stringify(YAML.parse(yaml), { lineWidth: 0 })
   const doc = YAML.parseDocument(yaml)
-  for (const [k, v] of Object.entries(meta)) if (v !== undefined) doc.setIn(['meta', k], v)
-  return doc.toString({ lineWidth: 100 })
+  const cur = (doc.toJS() as { meta?: Record<string, unknown> } | null)?.meta ?? {}
+  const next: Record<string, unknown> = { ...cur }
+  for (const [k, v] of Object.entries(meta)) {
+    if (v === null) delete next[k]
+    else if (v !== undefined) next[k] = v
+  }
+  const block = Object.keys(next).length
+    ? `meta:\n${Object.entries(next).map(([k, v]) => `  ${/^[A-Za-z0-9_]+$/.test(k) ? k : JSON.stringify(k)}: ${YAML.stringify(v, { collectionStyle: 'flow', lineWidth: 0 }).trim()}`).join('\n')}\n`
+    : ''
+  const re = /^meta:[^\n]*\n(?:(?:[ \t]+[^\n]*|[ \t]*)\n)*/m
+  if (re.test(yaml)) return yaml.replace(re, () => block)
+  // no meta yet: after the top-level description (with its continuation lines), else after name
+  const at = /^description:[^\n]*\n(?:[ \t]+[^\n]*\n)*/m.exec(yaml) ?? /^name:[^\n]*\n/m.exec(yaml)
+  if (!at) return `${yaml.endsWith('\n') ? yaml : `${yaml}\n`}${block}`
+  const end = at.index + at[0].length
+  return yaml.slice(0, end) + block + yaml.slice(end)
 }
 
 export const today = () => new Date().toISOString().slice(0, 10)
+
+// ------------------------------------------------------------------ licenses (the shared library)
+
+/**
+ * Licenses a blueprint in blueprints/library/ may carry: they let us share a converted copy with
+ * attribution. No non-commercial or no-derivatives variants, nothing unclear.
+ */
+export const ALLOWED_LICENSES = /^(MIT|MIT-0|Apache-2\.0|CC0-1\.0|CC-BY-(3\.0|4\.0)|CC-BY-SA-(3\.0|4\.0)|LGPL-(2\.1|3\.0)(-only|-or-later)?|BSD-(2|3)-Clause|Unlicense|0BSD|public domain)$/
+
+export function licenseAllowed (license: string): boolean {
+  return ALLOWED_LICENSES.test(license.trim())
+}
+
+/** Licenses whose text needn't ship with the file (no attribution or notice required). */
+export const NO_TEXT_NEEDED = /^(CC0-1\.0|Unlicense|0BSD|public domain|MIT-0)$/
+
+export interface LicenseRow { name: string, author: string, license: string, licenseFile?: string, source: string }
+
+/** blueprints/library/LICENSES.md, from the library's own meta (so a hand-imported blueprint is listed like a fetched one). */
+export function licensesMarkdown (rows: LicenseRow[]): string {
+  const lines = ['# Blueprint library licenses', '',
+    'Generated by `just blueprint-fetch` and `just blueprint-check --fix` from the `meta` of each blueprint here.',
+    'Each blueprint is converted from the file at its source and stays under that file\'s license; the full',
+    'texts are in `licenses/`. Contributing one: docs/guide/blueprints.md#contributing-a-blueprint.', '',
+    '| blueprint | author | license | license text | source |', '|---|---|---|---|---|']
+  const cell = (s: string) => s.replace(/\|/g, '\\|')
+  for (const r of [...rows].sort((a, b) => a.name.localeCompare(b.name))) lines.push(`| ${r.name} | ${cell(r.author)} | ${cell(r.license)} | ${r.licenseFile ?? '-'} | ${r.source} |`)
+  return lines.join('\n') + '\n'
+}
+
+/** The license rows of every blueprint in a folder (blueprints/library/ by default). */
+export function licenseRows (dir = COMMUNITY_DIR): LicenseRow[] {
+  const rows: LicenseRow[] = []
+  const lib = loadLibrary([{ kind: 'shipped', dir }])
+  for (const e of lib.entries) {
+    const m = (lib.blueprints.get(e.name)?.meta ?? {}) as Record<string, unknown>
+    rows.push({ name: e.name, author: e.author ?? '?', license: e.license ?? '?', ...(typeof m.license_file === 'string' ? { licenseFile: m.license_file } : {}), source: e.source ?? '?' })
+  }
+  return rows
+}
+
+/** Rewrites LICENSES.md in a library folder from its blueprints' meta. */
+export function writeLicensesIndex (dir = COMMUNITY_DIR): string {
+  const path = join(dir, 'LICENSES.md')
+  mkdirSync(dir, { recursive: true })
+  writeFileSync(path, licensesMarkdown(licenseRows(dir)))
+  return path
+}

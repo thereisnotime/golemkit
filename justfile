@@ -104,6 +104,12 @@ scenarios category="all" *args:
     @echo "{{BOLD}}{{BLUE}}==> scenarios {{category}} {{args}}{{NORMAL}}"
     node scripts/scenarios/run.ts {{category}} {{args}}
 
+# Ice palace on the local test server: survival refusal, scouting, the owner's yes, a scaled-down creative build, read back: just palace-test [scale] [x] [z]
+[group('scenarios')]
+palace-test *args:
+    @echo "{{BOLD}}{{BLUE}}==> ice palace test {{args}}{{NORMAL}}"
+    node scripts/palace-test.ts {{args}}
+
 # Forget learned NeoForge channels (relearned on next join)
 [group('debug')]
 reset-channels:
@@ -186,6 +192,11 @@ blueprint-fetch *args:
     @echo "{{BOLD}}{{CYAN}}==> fetching blueprints from blueprints/sources.yaml{{NORMAL}}"
     node scripts/blueprint-fetch.ts {{args}}
 
+# Validate every shipped blueprint (parses, 1.21.1 blocks, preview, size limits; blueprints/library/: license, author, source, LICENSES.md). --full adds the survival simulation, --fix rewrites computed meta and LICENSES.md
+[group('blueprints')]
+blueprint-check *args:
+    @node scripts/blueprint-check.ts -q {{args}}
+
 # Build the container image (podman)
 [group('deploy')]
 image tag="golemkit":
@@ -196,9 +207,9 @@ image tag="golemkit":
 check-instance dir=env("GOLEM_INSTANCE", "") *args:
     @node src/cli.ts check {{dir}} {{args}}
 
-# Typecheck + unit tests + the adapter line + hot reload ownership
+# Typecheck + unit tests + the adapter line + hot reload ownership + the blueprint library
 [group('check')]
-check: typecheck test lint-adapters lint-reload lint-steer
+check: typecheck test lint-adapters lint-reload lint-steer blueprint-check
 
 # No Minecraft imports or agent.bot outside src/adapters and src/skills (an error)
 [group('check')]
