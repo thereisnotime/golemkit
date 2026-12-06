@@ -66,17 +66,22 @@ const FLY_STEP = 0.5
 
 /** Feet and head cells at a point are free to fly through (unloaded counts as not free). */
 function flyable (bot: Bot, p: Vec3): boolean {
-  for (const dy of [0, 1]) {
-    const b = bot.blockAt(p.offset(0, dy, 0).floored())
-    if (!b || b.boundingBox !== 'empty') return false
+  // the whole body, not just its centre line (0.6 wide, 1.8 high): a move that clips a block is
+  // refused by the server, which puts the bot back (seen live: 373 pull-backs on one flight)
+  for (const dy of [0, 0.9, 1.79]) {
+    for (const [dx, dz] of [[0, 0], [-0.31, -0.31], [0.31, -0.31], [-0.31, 0.31], [0.31, 0.31]] as const) {
+      const b = bot.blockAt(p.offset(dx, dy, dz).floored())
+      if (!b || b.boundingBox !== 'empty') return false
+    }
   }
   return true
 }
 
 /** One straight leg of a flight; false when something solid is in the way or time runs out. */
-async function flyLeg (bot: Bot, to: Vec3, signal: AbortSignal, deadline: number): Promise<boolean> {
+async function flyLeg (bot: Bot, to: Vec3, signal: AbortSignal, deadline: number, refused?: AbortSignal): Promise<boolean> {
   while (true) {
     checkAborted(signal)
+    if (refused?.aborted) return false
     const pos = bot.entity.position
     const v = to.minus(pos)
     const m = Math.hypot(v.x, v.y, v.z)
@@ -234,13 +239,14 @@ export async function flyNear (bot: Bot, dest: Vec3, signal: AbortSignal): Promi
   const deadline = Date.now() + Math.min(45_000, 3000 + len * 250)
   try { bot.creative?.startFlying?.() } catch {}
   let pulledBack = 0
-  const onForced = () => { pulledBack++ }
+  const flightAbort = new AbortController()
+  const onForced = () => { if (++pulledBack >= 10) flightAbort.abort() } // the server refuses it: stop instead of trying for 45 s
   const scope = new Scope('fly', signal)
   if (typeof (bot as any).on === 'function') scope.on(bot, 'forcedMove', onForced)
   let blockedLeg = -1
   try {
     for (let i = 0; i < legs.length; i++) {
-      if (!await flyLeg(bot, start.clone().set(legs[i]!.x, legs[i]!.y, legs[i]!.z), signal, deadline)) { blockedLeg = i; break }
+      if (flightAbort.signal.aborted || !await flyLeg(bot, start.clone().set(legs[i]!.x, legs[i]!.y, legs[i]!.z), signal, deadline, flightAbort.signal)) { blockedLeg = i; break }
     }
     await sleep(100, signal) // a physics tick to send the position
   } finally {
