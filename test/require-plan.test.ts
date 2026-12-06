@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
 import {
   knowledgeFrom, planRequirements, goalNamed, goalMet, nextRequirement, craftChain, describeStep, searchKey, starveClock, reservedFor, goalsOverlap, PLANKS, LOGS, DEFAULT_GOALS,
+  terrainGoals, goalBand,
   type Knowledge, type ReqWorld, type ReqStep, type Goal, type Recipe, type Source
 } from '../src/skills/requirePlan.ts'
 
@@ -419,4 +420,20 @@ test('nextRequirement: a goal whose next step is a search waits for a later goal
   // nothing at hand for the pickaxe either (no trees): back to the bed's search
   const m = nextRequirement(['bed', 'pickaxe'], { inv: { oak_planks: 7 }, ...day }, kb, { searchCost: { logs: -1 } })
   assert.equal(m.goal, 'bed', m.plan?.text ?? '')
+})
+
+test('snowy ground: a shovel joins the survival goals after the shelter blocks, and it is cheap to make', () => {
+  assert.deepEqual(terrainGoals(DEFAULT_GOALS, { snowy: false }), [...DEFAULT_GOALS])
+  const snowy = terrainGoals(DEFAULT_GOALS, { snowy: true })
+  assert.equal(snowy[snowy.indexOf('shelter') + 1], 'shovel')
+  assert.equal(snowy.filter(g => g === 'shovel').length, 1)
+  assert.deepEqual(terrainGoals(['iron_pickaxe'], { snowy: true }), ['iron_pickaxe'], 'a list without shelter is left alone')
+  assert.deepEqual(terrainGoals(snowy, { snowy: true }), snowy, 'not twice')
+  assert.equal(goalBand('shovel'), 'survival')
+  assert.ok(goalMet(goal('shovel'), { stone_shovel: 1 }, kb))
+  assert.ok(!goalMet(goal('shovel'), { stone_pickaxe: 1 }, kb))
+  // with planks to hand it is two crafts away: sticks, then the shovel
+  const p = plan('shovel', { inv: { oak_planks: 4, crafting_table: 1 } })
+  assert.ok(p.ok, JSON.stringify(p))
+  assert.ok(p.steps.some(s => s.do === 'craft' && /_shovel$/.test(s.item)), JSON.stringify(p.steps))
 })

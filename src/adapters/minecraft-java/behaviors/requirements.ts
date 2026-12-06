@@ -6,7 +6,7 @@
 import type { Bot } from 'mineflayer'
 import { z, needsSurvival } from '../../../core/index.ts'
 import { defineBehavior } from '../../../brains/behaviors/types.ts'
-import { goalBand } from '../../../skills/requirePlan.ts'
+import { goalBand, terrainGoals } from '../../../skills/requirePlan.ts'
 import { planNext, meetRequirements, requirementConfig } from '../../../skills/requirements.ts'
 import type { NextRequirement } from '../../../skills/requirePlan.ts'
 import { heldCounts } from '../../../skills/gear.ts'
@@ -19,7 +19,7 @@ export const meetNeeds = defineBehavior({
   capabilities: ['craft'],
   category: 'survival',
   description: 'Gets what the bot needs, most important first (settings requirements.goals): a weapon, food to carry, a bed (until the respawn point is at home), ' +
-    'a pickaxe, blocks for a shelter, then stone and iron tools, a shield and iron armour. For each it works out the cheapest way from what is around ' +
+    'a pickaxe, blocks for a shelter (and a shovel on snowy ground), then stone and iron tools, a shield and iron armour. For each it works out the cheapest way from what is around ' +
     '(its chests, crafting, a reachable tree, stone, ore, animals, sheep, fishing, a farm) and does one step at a time. ' +
     'A goal it can\'t meet right now is passed over with the reason (no sheep in sight at night) instead of waiting on it.',
   options: z.object({
@@ -44,7 +44,9 @@ export const meetNeeds = defineBehavior({
       if (!bot.entity || !needsSurvival(bot) || !requirementConfig(agent).enabled) return null
       const key = Object.entries(heldCounts(bot)).map(([k, v]) => `${k}:${v}`).join(',')
       if (!fresh && cached && cached.key === key && now - cached.at < o.senseSeconds * 1000) return cached.next
-      const next = planNext(bot, agent, goals(bot))
+      // on snowy ground a shovel joins the survival goals (terrainGoals)
+      const list = goals(bot)
+      const next = planNext(bot, agent, w => terrainGoals(list, w))
       cached = { at: now, key, next }
       const report = next.skipped.map(k => `${k.goal}: ${k.why}`).join('; ')
       if (report !== lastReport && report) agent.log.child('behaviors').debug(`meet_needs: can't now: ${report}`)

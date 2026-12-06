@@ -21,7 +21,9 @@
 //            by day for undead that burn)
 //   shelter  enclose itself until morning (or until the mobs leave): dig down and seal, wall
 //            itself in with carried blocks, or a pillar against melee mobs only; walks to land
-//            first on ice or water and out of a protected area first; costs `shelterCost`
+//            first on ice or water and out of a protected area first; digs in only where the
+//            hole can be sealed (sealPlan.ts), else walks to the nearest ground that can (digSpot);
+//            costs `shelterCost`
 //   go_home  the walk at `walkFactor` x the distance, exposed to whatever the night spawns
 //   sleep    at night with a bed close and no mob within 8
 //   hold     stay put (under a roof, in its hole, resting at low health)
@@ -146,8 +148,12 @@ export interface SafetySituation {
   inWater?: boolean
   /** Head under water and the air running out (airPlan.airTrigger). */
   drowning?: boolean
-  /** The floor can be dug down and the hole sealed: a block carried, the floor drops one, or a pickaxe. */
+  /** A dug shelter can be sealed here (sealPlan.sealRead): a block carried, the shaft drops one with the tools carried, or snowballs for a snow block; never over powder snow. */
   diggable?: boolean
+  /** Seconds to dig in and seal here (sealRead's digS); unknown: 3.5. */
+  digS?: number
+  /** Walk to the nearest ground where a dug shelter can be sealed, blocks, when it can't be here (null: none within 8). */
+  digSpot?: number | null
   /** Blocks needed to wall itself in where it stands (open cells around feet and head, plus a roof). */
   encloseBlocks?: number
   protectedHere?: boolean
@@ -482,22 +488,26 @@ function shelter (c: Ctx): Cost {
     params.land = true
     notes.push(`get to land ${Math.round(s.landDist)} blocks off`)
   }
-  // the bunker refuses under a roof: it would dig into a cave
-  const dig = s.canDig && (wet ? !enclose : !!s.diggable && !s.roofed)
+  // the bunker refuses under a roof: it would dig into a cave. Where the hole can't be sealed (snow
+  // dug by hand, ice, powder snow under, stone without a pickaxe) it digs only after walking to
+  // ground that can (digSpot), never here
+  const digHere = !!s.diggable && !s.roofed
+  const digWalk = !wet && !digHere && s.digSpot != null ? s.digSpot : 0
+  const dig = s.canDig && (wet ? !enclose : digHere || s.digSpot != null)
   const pillarOk = s.canPlace && s.blocks >= 2 && (s.headroom ?? 4) >= 2 && !s.inWater &&
     !s.threats.some(t => ranged(t) || FLYERS.has(t.name) || CLIMBERS.has(t.name))
-  const methods: [ShelterMethod, number][] = []
-  if (dig) methods.push(['dig', 3.5])
-  if (enclose) methods.push(['enclose', need * 0.45])
-  if (pillarOk && !params.land && s.threats.length) methods.push(['pillar', 1.2])
+  const methods: [ShelterMethod, number, number][] = []
+  if (dig) methods.push(['dig', s.digS ?? 3.5, digWalk])
+  if (enclose) methods.push(['enclose', need * 0.45, 0])
+  if (pillarOk && !params.land && s.threats.length) methods.push(['pillar', 1.2, 0])
   if (!methods.length) {
     if (!s.canDig && !s.canPlace) return 'may neither dig nor place'
-    return s.blocks < need && !s.diggable ? `nothing to seal with (${s.blocks} blocks, the ground drops none)` : 'no way to close itself in here'
+    return s.blocks < need && !s.diggable ? `nothing to seal with (${s.blocks} blocks, the ground here drops none and no ground near does)` : 'no way to close itself in here'
   }
   const sprint = s.food > SPRINT_FOOD
   let best: { damage: number, extra: number, method: ShelterMethod } | null = null
-  for (const [method, build] of methods) {
-    const busy = walk * o.walkFactor / WALK + build
+  for (const [method, build, toSpot] of methods) {
+    const busy = (walk + toSpot) * o.walkFactor / WALK + build
     let damage = exposure(c, here(s)) * busy
     for (const t of s.threats) {
       if (t.lit) continue
@@ -513,6 +523,7 @@ function shelter (c: Ctx): Cost {
     if (!best || damage + extra < best.damage + best.extra) best = { damage, extra, method }
   }
   params.method = best!.method
+  if (best!.method === 'dig' && digWalk) { params.spot = true; notes.push(`walk ${Math.round(digWalk)} to ground it can seal`) }
   const verb = best!.method === 'dig' ? 'dig in and seal the hole' : best!.method === 'enclose' ? `wall itself in (${need} blocks)` : 'pillar up out of reach'
   return { damage: best!.damage, extra: best!.extra, params, why: [...notes, verb].join(', then ') + (endingNight(s) ? ' until morning' : s.night ? ' until the mobs leave' : '') }
 }

@@ -11,7 +11,9 @@ import { floodsIfDug } from './airPlan.ts'
 import { pillarRefusalHere, stuckIn } from './hazard.ts'
 import { installDescend } from './descend.ts'
 import { unstickGoals, type LocalGoal } from './localPlan.ts'
-import { localMove, installLocalMove, situationHere, fillerBlock, pillarUp } from './localMove.ts'
+import { localMove, installLocalMove, situationHere, fillerBlock, pillarUp, isFiller } from './localMove.ts'
+import { sealRead, sealSpotOffsets, type SealCell, type SealKit, type SealRead } from './sealPlan.ts'
+import { findStandable } from './navigation.ts'
 
 export { fillerBlock, isFiller, pillarUp, isClimbingOut } from './localMove.ts'
 
@@ -177,13 +179,109 @@ export function assertNotSheltered (ctx: Pick<ActionContext, 'bot'> & { agent?: 
   if (shelteredHere(ctx.bot, false, ctx.agent)) throw new ShelteredError()
 }
 
+// ---------------------------------------------------------------- can a dug shelter be sealed (sealPlan.ts)
+
+/** The cells from `feet` down for sealRead: the feet cell, the shaft, what is under it, and room for snow layers on top. */
+export function sealColumn (bot: Bot, feet: { offset: (x: number, y: number, z: number) => any }, depth = 3): SealCell[] {
+  const out: SealCell[] = []
+  for (let dy = 0; dy >= -(depth + 3); dy--) {
+    const b = bot.blockAt(feet.offset(0, dy, 0))
+    if (!b) break
+    const layers = b.name === 'snow' ? Number((b.getProperties?.() as { layers?: unknown } | undefined)?.layers ?? 1) : undefined
+    out.push({ name: b.name, solid: b.boundingBox === 'block', hardness: b.hardness === null ? -1 : b.hardness, ...(layers ? { layers } : {}) })
+  }
+  return out
+}
+
+/** What it carries towards a lid: filler blocks, snowballs, tools. */
+export function sealKitOf (bot: Bot): SealKit {
+  const items = bot.inventory.items()
+  return {
+    blocks: items.filter(i => isFiller(i.name)).reduce((n, i) => n + i.count, 0),
+    snowballs: items.filter(i => i.name === 'snowball').reduce((n, i) => n + i.count, 0),
+    tools: items.filter(i => /_(pickaxe|shovel|axe)$/.test(i.name)).map(i => i.name)
+  }
+}
+
+const shelterSpots = new WeakMap<Bot, Map<string, number>>()
+const spotKey = (p: { x: number, y: number, z: number }) => `${Math.floor(p.x)},${Math.floor(p.y)},${Math.floor(p.z)}`
+/** A bunker started here and did not end sealed (it died, the ground gave out): passed over for `minutes`; sealed clears it. */
+export function markShelterSpot (bot: Bot, p: { x: number, y: number, z: number }, failed: boolean, minutes = 10): void {
+  const m = shelterSpots.get(bot) ?? new Map<string, number>()
+  if (failed) m.set(spotKey(p), Date.now() + minutes * 60_000); else m.delete(spotKey(p))
+  shelterSpots.set(bot, m)
+}
+export function failedShelterSpot (bot: Bot, p: { x: number, y: number, z: number }): boolean {
+  const until = shelterSpots.get(bot)?.get(spotKey(p))
+  return until !== undefined && until > Date.now()
+}
+
+/** Water or lava where it would run into the opening above the lid (the feet cell's sides and the ones under them), or null. */
+function wetOpening (bot: Bot, start: any): any | null {
+  const opening = [start, ...SIDES.map(([dx, dz]) => start.offset(dx, 0, dz)), ...SIDES.map(([dx, dz]) => start.offset(dx, -1, dz))]
+  return opening.find(q => /water|lava/.test(bot.blockAt(q)?.name ?? '')) ?? null
+}
+
+/** sealRead where it stands (or at `feet`), with a spot that failed before counting as no good. */
+export function sealHere (bot: Bot, feet = bot.entity.position.floored(), depth = 3): SealRead {
+  const r = sealRead(sealColumn(bot, feet, depth), sealKitOf(bot), { depth })
+  return r.ok && failedShelterSpot(bot, feet) ? { ...r, ok: false, source: 'none', why: 'a shelter failed on this spot a moment ago' } : r
+}
+
+export interface SealSpot { x: number, y: number, z: number, dist: number, read: SealRead }
+const spotSeen = new WeakMap<Bot, { at: number, key: string, spot: SealSpot | null }>()
+/**
+ * The nearest spot within `max` blocks where a dug shelter can be sealed (sealHere ok, standable,
+ * open sky above, no water by the opening, not protected, no failed bunker there), null with none.
+ * Cached 5 s per block it stands on.
+ */
+export function sealSpotNear (bot: Bot, agent: { protectedAreas?: { isProtected: (p: any) => boolean } }, max = 8): SealSpot | null {
+  const me = bot.entity.position.floored()
+  const key = me.toString()
+  const c = spotSeen.get(bot)
+  if (c && c.key === key && Date.now() - c.at < 5000) return c.spot
+  let spot: SealSpot | null = null
+  for (const [dx, dz] of sealSpotOffsets(max)) {
+    const st = findStandable(bot, me.x + dx, me.y, me.z + dz, 3, true)
+    if (!st) continue
+    const feet = me.offset(dx, st.y - me.y, dz)
+    if (agent.protectedAreas?.isProtected(feet)) continue
+    const read = sealHere(bot, feet)
+    if (!read.ok || wetOpening(bot, feet)) continue
+    let roofed = false
+    for (let dy = 2; dy <= 12 && !roofed; dy++) { const b = bot.blockAt(feet.offset(0, dy, 0)); roofed = !!b && b.boundingBox === 'block' && !/leaves|glass/.test(b.name) }
+    if (roofed) continue
+    spot = { x: feet.x, y: feet.y, z: feet.z, dist: Math.hypot(dx, dz) + Math.abs(st.y - me.y), read }
+    break
+  }
+  spotSeen.set(bot, { at: Date.now(), key, spot })
+  return spot
+}
+
+/** Crafts snow blocks from carried snowballs (4 each, the inventory grid) until it has `want` filler blocks; how many it made. */
+async function craftSnowBlocks (bot: Bot, want = 1): Promise<number> {
+  const id = (bot.registry as any).itemsByName?.snow_block?.id
+  if (id === undefined) return 0
+  let made = 0
+  while (made < want) {
+    const balls = bot.inventory.items().filter(i => i.name === 'snowball').reduce((n, i) => n + i.count, 0)
+    if (balls < 4) break
+    const recipe = bot.recipesFor(id, null, 1, null)[0]
+    if (!recipe) break
+    try { await bot.craft(recipe, 1, undefined) } catch { break }
+    made++
+  }
+  return made
+}
+
 const isNight = (bot: Bot) => { const t = bot.time.timeOfDay; return t >= 12_500 && t <= 23_500 }
 
 const bunker = defineAction({
   name: 'bunker',
   capabilities: ['dig', 'place'],
   description: 'Hide from phantoms and other mobs: dig straight down 3 blocks, seal the hole above with a dug ' +
-    'block, wait until morning (or until no hostiles are near), then climb out. Needs digging; not in protected areas.',
+    'or carried block (or a snow block crafted from snowballs), wait until morning (or until no hostiles are near), then climb out. ' +
+    'Clears snow layers first, never digs into or over powder snow, and moves to the nearest ground where the hole can be sealed. Needs digging; not in protected areas.',
   params: z.object({
     depth: z.number().int().min(2).max(4).default(3),
     maxMinutes: z.number().min(0.5).max(15).default(8).describe('give up waiting after this long'),
@@ -194,53 +292,81 @@ const bunker = defineAction({
     const { bot, agent, signal, log } = ctx
     if (!agent.canDig) return fail('digging is disabled for this bot')
     if (agent.protectedAreas.isProtected(bot.entity.position)) return fail("can't dig in here (protected area); move away first")
-    const start = bot.entity.position.floored()
+    let start = bot.entity.position.floored()
     const roof = roofAbove(bot, 12)
     if (roof !== null) return fail(`already under cover (a block ${roof - start.y} above me); use climb_out to get to the surface`)
-    // Only worth it if we'll be able to seal the top: we carry a block, or the ground drops one
-    // by hand (dirt, sand...). Stone without a pickaxe drops nothing.
-    const top = bot.blockAt(start.offset(0, -1, 0))
-    const handDrops = /^(dirt|grass_block|coarse_dirt|rooted_dirt|mud|clay|sand|red_sand|snow_block|podzol|mycelium)$/.test(top?.name ?? '')
-    const pickaxe = bot.inventory.items().some(i => /_pickaxe$/.test(i.name))
-    if (!fillerBlock(bot) && !handDrops && !pickaxe) return fail(`no block to seal a shelter with and the ground here (${top?.name ?? 'unknown'}) won't give me one`)
+    // Only worth it if the hole can be sealed (sealPlan.ts): a carried block, a block the shaft
+    // drops with the tools it has, or snowballs for a snow block. Snow dug by hand drops nothing,
+    // snow layers are no depth, powder snow under the surface is a pit to freeze in (Pax, snowy
+    // slopes, 6 Dec 2026). Where it can't, or a bunker failed on this very spot, the nearest spot
+    // that can within 8 blocks, walked to with the local planner's help.
+    let read = sealHere(bot, start, depth)
+    const wet = wetOpening(bot, start)
+    let moved = ''
+    if (!read.ok || wet) {
+      const why = !read.ok ? read.why : `${bot.blockAt(wet)?.name} next to this spot at ${fmtPos(wet)}; it would flood a shelter here`
+      const spot = sealSpotNear(bot, agent)
+      if (!spot) return fail(`${why}, and no ground within 8 blocks where a shelter can be sealed`)
+      try { await goto(bot, new goals.GoalBlock(spot.x, spot.y, spot.z), signal) } catch (e) { checkAborted(signal) }
+      start = bot.entity.position.floored()
+      read = sealHere(bot, start, depth)
+      if (!read.ok) return fail(`${why}; walked towards ${fmtPos(spot)} but here: ${read.why}`)
+      if (wetOpening(bot, start)) return fail(`${why}; and water by the spot at ${fmtPos(start)} too`)
+      moved = `moved ${Math.round(spot.dist)} blocks to ${fmtPos(start)} (${why}), `
+    }
     // Not where water can run into the opening above the lid: Pax's bunker by a pond on 29 Nov 2026
-    // flooded over the seal and it sat in the shaft for four hours.
-    const opening = [start, ...SIDES.map(([dx, dz]) => start.offset(dx, 0, dz)), ...SIDES.map(([dx, dz]) => start.offset(dx, -1, dz))]
-    const wetBy = opening.find(q => /water|lava/.test(bot.blockAt(q)?.name ?? ''))
-    if (wetBy) return fail(`${bot.blockAt(wetBy)?.name} next to this spot at ${fmtPos(wetBy)}; it would flood a shelter here`)
-    // Dig down under our feet, but never into liquid, air pockets or bedrock.
+    // flooded over the seal and it sat in the shaft for four hours (checked above).
+    markShelterSpot(bot, start, true) // until it ends sealed: a death or a give-up here sends the next try elsewhere
+    /** Digs a block with the best tool: 'ok', 'failed', or the refusal (protected ground). */
+    const dig = async (block: any): Promise<string> => {
+      try {
+        const tool = (bot.pathfinder as any).bestHarvestTool?.(block)
+        if (tool) await bot.equip(tool, 'hand').catch(() => {})
+        await digBlock(bot, block, signal)
+        return 'ok'
+      } catch (e) {
+        checkAborted(signal)
+        if (e instanceof DigRefusedError) { agent.markProtected(block.position); return e.message }
+        return 'failed'
+      }
+    }
+    // snow layers on top first: no depth, and they would bury the lid's cell
+    for (let i = 0; i < 3 && bot.blockAt(bot.entity.position.floored())?.name === 'snow'; i++) {
+      const r = await dig(bot.blockAt(bot.entity.position.floored()))
+      if (r === 'failed') break
+      if (r !== 'ok') return fail(r)
+      await sleep(250, signal)
+    }
+    // Dig down under our feet, but never into liquid, air pockets, powder snow or bedrock.
     let dug = 0
-    for (let i = 1; i <= depth; i++) {
+    for (let i = 0; i < depth + 3 && dug < depth; i++) {
       checkAborted(signal)
       const feet = bot.entity.position.floored()
       const below = bot.blockAt(feet.offset(0, -1, 0))
+      if (below?.name === 'snow') { if (await dig(below) !== 'ok') break; await sleep(300, signal); continue }
       const under = bot.blockAt(feet.offset(0, -2, 0))
       if (!below || below.boundingBox !== 'block' || below.name === 'bedrock' || below.hardness === null || below.hardness < 0) break
-      if (!under || under.boundingBox !== 'block' || /water|lava/.test(under.name)) break // don't open into a cave or liquid
+      if (!under || under.boundingBox !== 'block' || /water|lava|powder_snow/.test(under.name)) break // don't open into a cave, liquid or powder snow
       // nor beside water or ice: Pax's bunker by the frozen farm pond flooded and it drowned in it later
       const flood = floodsIfDug(SIDES.map(([dx, dz]) => bot.blockAt(below.position.offset(dx, 0, dz))?.name))
       if (flood) { log.debug(`bunker: stopped digging at ${fmtPos(below.position)}, ${flood}`); break }
-      try {
-        const tool = (bot.pathfinder as any).bestHarvestTool?.(below)
-        if (tool) await bot.equip(tool, 'hand').catch(() => {})
-        await digBlock(bot, below, signal)
-      } catch (e) {
-        checkAborted(signal)
-        if (e instanceof DigRefusedError) { agent.markProtected(below.position); return fail(e.message) }
-        break
-      }
+      const r = await dig(below)
+      if (r === 'failed') break
+      if (r !== 'ok') return fail(r)
       await sleep(500, signal) // fall into the hole
       dug++
     }
-    if (dug < 2) return fail('ground here is too thin or unsafe to dig a shelter')
+    if (dug < 2) return fail(`${moved}ground here is too thin or unsafe to dig a shelter (${read.why})`)
     await sleep(900, signal) // let the dug blocks drop into our inventory
     // Seal the opening: the block at the original feet level, two above our head is open sky.
     const feet = bot.entity.position.floored()
     const cover = feet.offset(0, 2, 0)
+    if (!fillerBlock(bot)) await craftSnowBlocks(bot)
     const filler = fillerBlock(bot)
-    if (!filler) return fail('dug in but have no block to seal the hole with')
+    if (!filler) return fail(`${moved}dug in but have no block to seal the hole with (${read.why})`)
     try { await placeAt(bot, filler, cover, signal) } catch (e) { checkAborted(signal); log.debug('seal failed', { error: (e as Error).message }) }
     const sealed = bot.blockAt(cover)?.boundingBox === 'block'
+    if (sealed) markShelterSpot(bot, start, false)
     log.info(`bunkered ${dug} deep${sealed ? ', sealed' : ', NOT sealed'}`, { at: fmtPos(start) })
     // Wait it out. With the clock stopped there is no morning: until the mobs leave, at most
     // safety.frozenHoldMinutes (production Pax held a bunker 18 hours at a frozen night).
@@ -259,7 +385,7 @@ const bunker = defineAction({
     // air for it), then check we're really back at the surface.
     const outside = () => bot.entity.position.y >= start.y - 0.2
     if (!outside()) await localMove(ctx, { kind: 'sky' }).catch(() => { checkAborted(signal) })
-    return ok(`sheltered ${dug} blocks down${sealed ? ' (sealed)' : ''} and ${outside() ? 'climbed back out' : `am still in the hole at ${fmtPos(bot.entity.position)} (couldn't climb out)`}`)
+    return ok(`${moved}sheltered ${dug} blocks down${sealed ? ' (sealed)' : ''} and ${outside() ? 'climbed back out' : `am still in the hole at ${fmtPos(bot.entity.position)} (couldn't climb out)`}`)
   }
 })
 

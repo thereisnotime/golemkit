@@ -612,7 +612,7 @@
       },
       {
         "name": "bunker",
-        "description": "Hide from phantoms and other mobs: dig straight down 3 blocks, seal the hole above with a dug block, wait until morning (or until no hostiles are near), then climb out. Needs digging; not in protected areas.",
+        "description": "Hide from phantoms and other mobs: dig straight down 3 blocks, seal the hole above with a dug or carried block (or a snow block crafted from snowballs), wait until morning (or until no hostiles are near), then climb out. Clears snow layers first, never digs into or over powder snow, and moves to the nearest ground where the hole can be sealed. Needs digging; not in protected areas.",
         "inputSchema": {
           "$schema": "https://json-schema.org/draft/2020-12/schema",
           "type": "object",
@@ -1504,7 +1504,7 @@
       },
       {
         "name": "bunker",
-        "description": "Hide from phantoms and other mobs: dig straight down 3 blocks, seal the hole above with a dug block, wait until morning (or until no hostiles are near), then climb out. Needs digging; not in protected areas.",
+        "description": "Hide from phantoms and other mobs: dig straight down 3 blocks, seal the hole above with a dug or carried block (or a snow block crafted from snowballs), wait until morning (or until no hostiles are near), then climb out. Clears snow layers first, never digs into or over powder snow, and moves to the nearest ground where the hole can be sealed. Needs digging; not in protected areas.",
         "inputSchema": {
           "$schema": "https://json-schema.org/draft/2020-12/schema",
           "type": "object",
@@ -2437,7 +2437,7 @@
       },
       {
         "name": "bunker",
-        "description": "Hide from phantoms and other mobs: dig straight down 3 blocks, seal the hole above with a dug block, wait until morning (or until no hostiles are near), then climb out. Needs digging; not in protected areas.",
+        "description": "Hide from phantoms and other mobs: dig straight down 3 blocks, seal the hole above with a dug or carried block (or a snow block crafted from snowballs), wait until morning (or until no hostiles are near), then climb out. Clears snow layers first, never digs into or over powder snow, and moves to the nearest ground where the hole can be sealed. Needs digging; not in protected areas.",
         "inputSchema": {
           "$schema": "https://json-schema.org/draft/2020-12/schema",
           "type": "object",
@@ -3433,7 +3433,7 @@
       },
       {
         "name": "bunker",
-        "description": "Hide from phantoms and other mobs: dig straight down 3 blocks, seal the hole above with a dug block, wait until morning (or until no hostiles are near), then climb out. Needs digging; not in protected areas.",
+        "description": "Hide from phantoms and other mobs: dig straight down 3 blocks, seal the hole above with a dug or carried block (or a snow block crafted from snowballs), wait until morning (or until no hostiles are near), then climb out. Clears snow layers first, never digs into or over powder snow, and moves to the nearest ground where the hole can be sealed. Needs digging; not in protected areas.",
         "inputSchema": {
           "$schema": "https://json-schema.org/draft/2020-12/schema",
           "type": "object",
@@ -7629,7 +7629,7 @@
       },
       {
         "name": "bunker",
-        "description": "Hide from phantoms and other mobs: dig straight down 3 blocks, seal the hole above with a dug block, wait until morning (or until no hostiles are near), then climb out. Needs digging; not in protected areas.",
+        "description": "Hide from phantoms and other mobs: dig straight down 3 blocks, seal the hole above with a dug or carried block (or a snow block crafted from snowballs), wait until morning (or until no hostiles are near), then climb out. Clears snow layers first, never digs into or over powder snow, and moves to the nearest ground where the hole can be sealed. Needs digging; not in protected areas.",
         "inputSchema": {
           "$schema": "https://json-schema.org/draft/2020-12/schema",
           "type": "object",
@@ -11477,7 +11477,7 @@
       },
       {
         "name": "bunker",
-        "description": "Hide from phantoms and other mobs: dig straight down 3 blocks, seal the hole above with a dug block, wait until morning (or until no hostiles are near), then climb out. Needs digging; not in protected areas.",
+        "description": "Hide from phantoms and other mobs: dig straight down 3 blocks, seal the hole above with a dug or carried block (or a snow block crafted from snowballs), wait until morning (or until no hostiles are near), then climb out. Clears snow layers first, never digs into or over powder snow, and moves to the nearest ground where the hole can be sealed. Needs digging; not in protected areas.",
         "inputSchema": {
           "$schema": "https://json-schema.org/draft/2020-12/schema",
           "type": "object",
@@ -12410,7 +12410,7 @@
       },
       {
         "name": "bunker",
-        "description": "Hide from phantoms and other mobs: dig straight down 3 blocks, seal the hole above with a dug block, wait until morning (or until no hostiles are near), then climb out. Needs digging; not in protected areas.",
+        "description": "Hide from phantoms and other mobs: dig straight down 3 blocks, seal the hole above with a dug or carried block (or a snow block crafted from snowballs), wait until morning (or until no hostiles are near), then climb out. Clears snow layers first, never digs into or over powder snow, and moves to the nearest ground where the hole can be sealed. Needs digging; not in protected areas.",
         "inputSchema": {
           "$schema": "https://json-schema.org/draft/2020-12/schema",
           "type": "object",
@@ -13406,7 +13406,7 @@
       },
       {
         "name": "bunker",
-        "description": "Hide from phantoms and other mobs: dig straight down 3 blocks, seal the hole above with a dug block, wait until morning (or until no hostiles are near), then climb out. Needs digging; not in protected areas.",
+        "description": "Hide from phantoms and other mobs: dig straight down 3 blocks, seal the hole above with a dug or carried block (or a snow block crafted from snowballs), wait until morning (or until no hostiles are near), then climb out. Clears snow layers first, never digs into or over powder snow, and moves to the nearest ground where the hole can be sealed. Needs digging; not in protected areas.",
         "inputSchema": {
           "$schema": "https://json-schema.org/draft/2020-12/schema",
           "type": "object",
