@@ -6,7 +6,7 @@ import type { Bot } from 'mineflayer'
 import { Vec3 } from 'vec3'
 import type { Agent, ActionContext } from '../core/index.ts'
 import { defineAction, ok, fail, z, fmtPos, goals, goto, sleep, checkAborted, timeFrozen } from '../core/index.ts'
-import { safetyPlan, burningSeconds, safetySettings, exitPoint, toDawnS, runRoom, newSafetyProgress, noteSafetyRun, ineffectiveOptions, threatNames, type SafetySituation, type SafetyDecision, type SafetyOption, type SafetySettings, type SafetyProgress } from './safetyPlan.ts'
+import { safetyPlan, encloseOrder, burningSeconds, safetySettings, exitPoint, toDawnS, runRoom, newSafetyProgress, noteSafetyRun, ineffectiveOptions, threatNames, type SafetySituation, type SafetyDecision, type SafetyOption, type SafetySettings, type SafetyProgress } from './safetyPlan.ts'
 import { homeThroughThreats } from './retreatPlan.ts'
 import { threatsAround, defenceOf, difficultyOf, bestCarriedWeapon, retreatOf } from './retreat.ts'
 import { recoverStep } from './retreatPlan.ts'
@@ -17,7 +17,8 @@ import { creeperSettingsOf, nearBase, litFor } from './creeper.ts'
 import { escorting } from './bodyguard.ts'
 import { pillarRefusalHere, wearOf } from './hazard.ts'
 import { burning } from './clutch.ts'
-import { placeAt, digBlock } from './world.ts'
+import { placeAt, digBlock, isPlaceFace } from './world.ts'
+import { feetCell, centreInCell } from './localMove.ts'
 import { runInline, sprintAway } from './escape.ts'
 import { hasRanged, weaponFlags } from './weapons.ts'
 
@@ -43,13 +44,18 @@ export function freeAbove (bot: Bot, max = 4): number {
   return max
 }
 
-/** The cells to fill to wall the bot in where it stands: open sides at feet and head, then the roof. */
-function encloseCells (bot: Bot): any[] {
-  const p = bot.entity.position.floored()
-  const cells: any[] = []
-  for (const dy of [0, 1]) for (const [dx, dz] of SIDES) if (!solid(bot, p.offset(dx, dy, dz))) cells.push(p.offset(dx, dy, dz))
-  if (!solid(bot, p.offset(0, 2, 0))) cells.push(p.offset(0, 2, 0))
-  return cells
+/**
+ * The cells to fill to wall the bot in around `at` (the cell its feet are in, feetCell: on a path
+ * block or farmland that is the layer above), in an order each can be placed in
+ * (safetyPlan.encloseOrder), and the ones with nothing to place against.
+ */
+function encloseCells (bot: Bot, at: Vec3 = feetCell(bot)): { order: Vec3[], stuck: Vec3[] } {
+  const cells: Vec3[] = []
+  for (const dy of [0, 1]) for (const [dx, dz] of SIDES) if (!solid(bot, at.offset(dx, dy, dz))) cells.push(at.offset(dx, dy, dz))
+  if (!solid(bot, at.offset(0, 2, 0))) cells.push(at.offset(0, 2, 0))
+  const own = (c: { x: number, y: number, z: number }) => c.x === at.x && c.z === at.z && (c.y === at.y || c.y === at.y + 1)
+  const p = new Vec3(0, 0, 0)
+  return encloseOrder(cells, c => !own(c) && isPlaceFace(bot.blockAt(p.set(c.x, c.y, c.z))))
 }
 
 /** The nearest dry, diggable spot to walk to (off ice or out of water), null when none within `max`. */
@@ -95,6 +101,7 @@ export interface SituationOpts {
   allow?: SafetySituation['allow']
   homeRange?: number
   shelterFails?: number
+  shelterFailed?: SafetySituation['shelterFailed']
   homeBlocked?: boolean
 }
 
@@ -182,7 +189,7 @@ export function readSituation (bot: Bot, agent: Agent, o: SituationOpts = {}): S
     diggable,
     digS: diggable ? seal!.digS : undefined,
     digSpot,
-    encloseBlocks: encloseCells(bot).length,
+    ...(e => ({ encloseBlocks: e.order.length + e.stuck.length, encloseStuck: e.stuck.length }))(encloseCells(bot)),
     protectedHere,
     exitDist: protectedHere ? exitPoint(me, homeHere, p => !!agent.protectedAreas?.isProtected({ x: p.x, y: me.y, z: p.z }), { maxDist: s.maxExitWalk, margin: 6 })?.dist ?? null : null,
     landDist: onIce || inWater ? landNear(bot)?.dist ?? null : null,
@@ -195,6 +202,7 @@ export function readSituation (bot: Bot, agent: Agent, o: SituationOpts = {}): S
     escorting: !!escorting(agent),
     nearBase: nearBase(bot, agent, creeperSettingsOf(agent)),
     shelterFails: o.shelterFails,
+    shelterFailed: o.shelterFailed,
     homeBlocked: o.homeBlocked,
     current: o.current,
     ineffective: ineffectiveOptions(progressOf(bot), Date.now()),
@@ -271,22 +279,32 @@ async function waitItOut (bot: Bot, agent: Agent, signal: AbortSignal, untilDay:
 /** Walls the bot in where it stands with carried blocks; true when every open side and the roof are filled. */
 async function enclose (ctx: ActionContext): Promise<{ ok: boolean, note: string }> {
   const { bot, signal } = ctx
-  const cells = encloseCells(bot)
+  // the body must sit inside its own column, or the server refuses the side blocks it pokes into
+  await centreInCell(bot, signal)
+  // one cell, kept: a walk or a knock mid-build must not move the walls it is counting
+  const at = feetCell(bot)
+  const { order, stuck } = encloseCells(bot, at)
+  if (stuck.length) return { ok: false, note: `${stuck.length} of ${order.length + stuck.length} open sides have nothing to build against` }
   let placed = 0
-  for (const cell of cells) {
+  let why = ''
+  for (const cell of order) {
     checkAborted(signal)
     const filler = fillerBlock(bot)
-    if (!filler) break
+    if (!filler) { why = 'out of blocks'; break }
     try {
       // a snow layer of 2 or more can't be placed into (one layer is replaced): dig it away first
       const b = bot.blockAt(cell)
       if (b?.name === 'snow' && Number((b.getProperties?.() as { layers?: unknown } | undefined)?.layers ?? 1) > 1) await digBlock(bot, b, signal)
       await placeAt(bot, filler, cell, signal); placed++
-    } catch (e) { checkAborted(signal) }
+    } catch (e) { checkAborted(signal); why ||= (e as Error).message }
+    if (!sameCell(feetCell(bot), at)) { why = `pushed off its spot to ${fmtPos(bot.entity.position)}`; break }
   }
-  const left = encloseCells(bot).length
-  return left === 0 ? { ok: true, note: `walled in with ${placed} blocks` } : { ok: false, note: `walled in ${placed} of ${cells.length}, ${left} open` }
+  const left = encloseCells(bot, at)
+  const open = left.order.length + left.stuck.length
+  return open === 0 ? { ok: true, note: `walled in with ${placed} blocks` } : { ok: false, note: `walled in ${placed} of ${order.length}, ${open} open${why ? ` (${why})` : ''}` }
 }
+
+const sameCell = (a: Vec3, b: Vec3) => a.x === b.x && a.y === b.y && a.z === b.z
 
 /** A melee mob within 3 blocks: sprint off a few blocks first, or its hits knock the bot off its spot while it builds or digs. */
 async function breakContact (bot: Bot, signal: AbortSignal): Promise<void> {

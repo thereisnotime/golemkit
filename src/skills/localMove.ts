@@ -272,6 +272,15 @@ async function steer (bot: Bot, target: Vec3, signal: AbortSignal, ms: number, c
   }
 }
 
+/**
+ * Steps to the middle of the cell its feet are in, so its body (0.6 wide) stays inside that one
+ * column: a block placed in the next column is refused while the body pokes into it. True when there.
+ */
+export async function centreInCell (bot: Bot, signal: AbortSignal, ms = 1500): Promise<boolean> {
+  const to = center(feetCell(bot))
+  return steer(bot, to, signal, ms, {}, () => flat(bot, to) < 0.15)
+}
+
 async function digCells (bot: Bot, cells: readonly V[], signal: AbortSignal, floating: boolean): Promise<void> {
   for (const c of cells) {
     checkAborted(signal)

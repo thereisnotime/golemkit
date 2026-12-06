@@ -158,6 +158,8 @@ export interface SafetySituation {
   digSpot?: number | null
   /** Blocks needed to wall itself in where it stands (open cells around feet and head, plus a roof). */
   encloseBlocks?: number
+  /** Of those, cells with nothing to place against, even after the others are in (encloseOrder's stuck): it can't wall in here. */
+  encloseStuck?: number
   protectedHere?: boolean
   /** Walk to the nearest spot outside the protected area, blocks. */
   exitDist?: number | null
@@ -185,6 +187,8 @@ export interface SafetySituation {
   nearBase?: boolean
   /** Shelter attempts that failed in a row. */
   shelterFails?: number
+  /** Shelter methods that failed this night: the planner picks another way while one is left. */
+  shelterFailed?: readonly ShelterMethod[]
   /** go_home failed recently and is backing off. */
   homeBlocked?: boolean
   /** The option running now (hysteresis). */
@@ -484,7 +488,10 @@ function shelter (c: Ctx): Cost {
   }
   const need = s.encloseBlocks ?? 9
   // walled in, it digs its way out again: no enclosing without digging
-  const enclose = s.canPlace && s.canDig && s.blocks >= need && !s.inWater
+  const failed = new Set(s.shelterFailed ?? [])
+  // every open cell must have something to place against (a side over a drop has nothing), and a
+  // way that already failed tonight is not tried again while another is left
+  const enclose = s.canPlace && s.canDig && s.blocks >= need && !s.inWater && !s.encloseStuck && !failed.has('enclose')
   const wet = s.onIce || s.inWater
   if (wet && !enclose) {
     if (s.landDist == null) return s.onIce ? 'on ice (it drops nothing) and no land known' : 'in water and no land known'
@@ -497,8 +504,8 @@ function shelter (c: Ctx): Cost {
   // ground that can (digSpot), never here
   const digHere = !!s.diggable && !s.roofed
   const digWalk = !wet && !digHere && s.digSpot != null ? s.digSpot : 0
-  const dig = s.canDig && (wet ? !enclose : digHere || s.digSpot != null)
-  const pillarOk = s.canPlace && s.blocks >= 2 && (s.headroom ?? 4) >= 2 && !s.inWater &&
+  const dig = s.canDig && (wet ? !enclose : digHere || s.digSpot != null) && !failed.has('dig')
+  const pillarOk = s.canPlace && s.blocks >= 2 && (s.headroom ?? 4) >= 2 && !s.inWater && !failed.has('pillar') &&
     !s.threats.some(t => ranged(t) || FLYERS.has(t.name) || CLIMBERS.has(t.name))
   const methods: [ShelterMethod, number, number][] = []
   if (dig) methods.push(['dig', s.digS ?? 3.5, digWalk])
@@ -506,6 +513,7 @@ function shelter (c: Ctx): Cost {
   if (pillarOk && !params.land && s.threats.length) methods.push(['pillar', 1.2, 0])
   if (!methods.length) {
     if (!s.canDig && !s.canPlace) return 'may neither dig nor place'
+    if (failed.size) return `${[...failed].join(' and ')} failed tonight, no other way to close itself in here`
     return s.blocks < need && !s.diggable ? `nothing to seal with (${s.blocks} blocks, the ground here drops none and no ground near does)` : 'no way to close itself in here'
   }
   const sprint = s.food > SPRINT_FOOD
@@ -835,3 +843,29 @@ export function ineffectiveOptions (p: SafetyProgress, now: number): SafetyOptio
 
 /** The kinds of mob about, sorted and once each, for SafetyRun.threats (a second pillager wandering in and out is no change). Pure. */
 export const threatNames = (threats: readonly { name: string }[]): string => [...new Set(threats.map(t => t.name))].sort().join(',')
+
+type Cell = { x: number, y: number, z: number }
+const FACES: readonly [number, number, number][] = [[0, -1, 0], [0, 1, 0], [1, 0, 0], [-1, 0, 0], [0, 0, 1], [0, 0, -1]]
+
+/**
+ * The order to fill the open cells of an enclosure in: each cell once something next to it can be
+ * placed against (`face`, or a cell filled before it). A side cell over a drop waits for the one
+ * above it, a roof for a side. `stuck`: cells nothing ever touches; with any, it can't wall in
+ * there. Pure.
+ */
+export function encloseOrder<C extends Cell> (open: readonly C[], face: (c: Cell) => boolean): { order: C[], stuck: C[] } {
+  const key = (c: Cell) => `${c.x},${c.y},${c.z}`
+  const placed = new Set<string>()
+  const order: C[] = []
+  let left = [...open]
+  for (let changed = true; changed && left.length;) {
+    changed = false
+    const next: C[] = []
+    for (const c of left) {
+      const ok = FACES.some(([dx, dy, dz]) => { const n = { x: c.x + dx, y: c.y + dy, z: c.z + dz }; return placed.has(key(n)) || face(n) })
+      if (ok) { order.push(c); placed.add(key(c)); changed = true } else next.push(c)
+    }
+    left = next
+  }
+  return { order, stuck: left }
+}

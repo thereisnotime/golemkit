@@ -10,7 +10,7 @@ import { defineBehavior } from '../../../brains/behaviors/types.ts'
 import type { BehaviorContext } from '../../../brains/npc/index.ts'
 import { failureCooldown } from '../../../brains/npc/index.ts'
 import { safetyNow, noteSafetyOutcome, type SituationOpts } from '../../../skills/safety.ts'
-import { FLEE_DISTANCE, type SafetyDecision } from '../../../skills/safetyPlan.ts'
+import { FLEE_DISTANCE, type SafetyDecision, type ShelterMethod } from '../../../skills/safetyPlan.ts'
 
 /** After a failed go_home, how long before stay_safe tries it again (doubles per failure, capped). */
 export const HOME_BACKOFF_MS = 60_000
@@ -50,13 +50,14 @@ export const staySafe = defineBehavior({
     let homeFails = 0
     let homeBackoffUntil = 0
     let shelterFails = 0
+    let shelterFailed: ShelterMethod[] = []
     let lastNight = false
     let current: SafetyDecision['option'] | null = null
     const decide = (bot: Bot): SafetyDecision => {
       const night = (bot.time?.timeOfDay ?? 0) >= 12_542 && (bot.time?.timeOfDay ?? 0) <= 23_460
-      if (night !== lastNight) { shelterFails = 0; lastNight = night }
+      if (night !== lastNight) { shelterFails = 0; shelterFailed = []; lastNight = night }
       const opts: SituationOpts = {
-        current, homeRange: o.homeRange, shelterFails, homeBlocked: Date.now() < homeBackoffUntil,
+        current, homeRange: o.homeRange, shelterFails, shelterFailed, homeBlocked: Date.now() < homeBackoffUntil,
         allow: { ...(o.homeAtNight ? {} : { go_home: false }), ...(o.shelter ? {} : { shelter: false }), ...(o.ranged ? {} : { cover: false }), ...(o.sleep ? {} : { sleep: false }), ...(o.fight ? {} : { fight: false }) }
       }
       return safetyNow(bot, agent, opts)
@@ -71,8 +72,11 @@ export const staySafe = defineBehavior({
         case 'sleep': return ctx.act('sleep', {})
         case 'creeper': return ctx.act('creeper', { mode: d.params.mode ?? 'bait' })
         case 'shelter': {
-          const r = await ctx.act('shelter', { method: d.params.method ?? 'auto', untilDay: d.params.untilDay !== false })
+          const method = d.params.method as ShelterMethod | undefined
+          const r = await ctx.act('shelter', { method: method ?? 'auto', untilDay: d.params.untilDay !== false })
           shelterFails = r.ok ? 0 : shelterFails + 1
+          // the planner tries another way after this one failed (safetyPlan's shelterFailed)
+          if (!r.ok && method && !shelterFailed.includes(method)) shelterFailed = [...shelterFailed, method]
           return r
         }
         case 'go_home': {
