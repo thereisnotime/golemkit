@@ -420,6 +420,11 @@ export class MinecraftJavaAdapter implements GameAdapter {
     }
   }
 
+  worldSpawn (): { x: number, y: number, z: number } | null {
+    const p = this.bot?.spawnPoint
+    return p ? { x: p.x, y: p.y, z: p.z } : null
+  }
+
   replan (): void {
     const bot = this.bot
     const goal = bot?.pathfinder?.goal

@@ -674,6 +674,17 @@ export class Agent extends TypedEmitter<AgentEvents> {
    * pathfinder stops planning digs in that area and re-plans right away.
    */
   markProtected (pos: { x: number, y: number, z: number }, opts: { confirmed?: boolean, crop?: boolean } = {}): void {
+    // settings.world.protection 'spawn': the server has no protection plugin or mod, only vanilla
+    // spawn protection; a break undone anywhere else is lag, never a zone
+    const w = (this.settings as { world?: { protection?: unknown, spawnProtection?: unknown } }).world
+    if (w?.protection === 'spawn') {
+      const sp = this.adapter.worldSpawn?.()
+      const r = (Number(w.spawnProtection) || 16) + 8
+      if (sp && (Math.abs(pos.x - sp.x) > r || Math.abs(pos.z - sp.z) > r)) {
+        this.log.debug('break undone away from spawn: lag, not protection (world.protection: spawn)', { at: fmtPos(pos) })
+        return
+      }
+    }
     if (!this.protectedAreas.add(pos, opts)) {
       if (opts.crop) this.log.debug('crop or plant break rolled back (lag), not a protected area', { at: fmtPos(pos) })
       else this.log.debug('break refused once here (lag or protection), watching for a second refusal', { at: fmtPos(pos) })

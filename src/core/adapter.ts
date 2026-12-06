@@ -182,6 +182,8 @@ export interface GameAdapter {
   settingsChanged? (key: string): void
   /** The protected areas changed: re-plan movement around them. */
   replan? (): void
+  /** The world's spawn point, where vanilla spawn protection is (null before it's known). */
+  worldSpawn? (): { x: number, y: number, z: number } | null
   /** Humanize: stand still for `ms`, facing `speaker` if set and visible. */
   holdStill? (ms: number, speaker?: string): Promise<void>
   /** Humanize: an idle glance around. */
