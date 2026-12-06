@@ -636,6 +636,8 @@ export async function buildStructure (ctx: BuildCtx, params: BuildParams): Promi
     const msg = (e as Error).message
     errors.push(`${msg} at ${fmtPos(c)}`)
     if (UNREACHABLE.test(msg)) unreachable.add(key(c))
+    // the first few and then every 25th, so a section that places nothing says why while it runs
+    if (errors.length <= 5 || errors.length % 25 === 0) log.info('build: cell failed', { n: errors.length, at: fmtPos(c), role: (c as WorldCell).role, error: msg.slice(0, 160) })
   }
   const front = (c: Pos) => ({ x: c.x + DIR[facing][0] * 2, y: origin.y, z: c.z + DIR[facing][1] * 2 })
 
@@ -643,7 +645,7 @@ export async function buildStructure (ctx: BuildCtx, params: BuildParams): Promi
   const placeCell = async (c: WorldCell, relax: boolean): Promise<'done' | 'skip' | 'later' | 'failed'> => {
     const state = cellState(c, at(c), roles, agent.canDig, mine(c), foreign(c))
     if (state === 'done') return 'done'
-    if (state === 'blocked') { errors.push(`${at(c)} in the way at ${fmtPos(c)}`); return 'failed' }
+    if (state === 'blocked') { noteFail(c, new Error(`${at(c)} in the way`)); return 'failed' }
     const r = c.role === 'air' || c.passive ? null : roles[c.role]!
     const pick = r ? pickItem(bot, r, c.state) : null
     if (r && !pick) {
