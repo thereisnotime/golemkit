@@ -34,7 +34,10 @@ export const STABLE_PATHS: readonly string[] = [
   'src/skills/enchants.ts',
   'src/skills/hazard.ts',
   'src/skills/hazardPlan.ts',
-  'src/skills/sprintPlan.ts'
+  'src/skills/sprintPlan.ts',
+  // the guarded movement keys (own air steers through them) and the step guard
+  'src/skills/steer.ts',
+  'src/skills/stepGuard.ts'
 ]
 
 /** Directories (relative, trailing '/') whose files hot reload can replace, minus the stable paths. */

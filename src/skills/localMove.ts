@@ -14,6 +14,11 @@ import { digBlock, DigRefusedError, findItem } from './world.ts'
 import { inSquare } from './descendPlan.ts'
 import { spawnSquareOf } from './descend.ts'
 import { keepWhenPathing } from '../adapters/minecraft-java/noBreak.ts'
+import { drive, halt } from './steer.ts'
+
+// localPlan plans its moves around hazards (never into or beside lava on a drop, out of fire): the step guard
+// would stall a planned step (steer.ts)
+const PLANNED = { unguarded: 'localPlan planned the moves' }
 
 // ---------------------------------------------------------------- blocks to build with
 
@@ -72,7 +77,7 @@ export async function pillarUp (bot: Bot, signal: AbortSignal, block: string, he
       await bot.equip(it, 'hand')
       const ground = bot.blockAt(feet.offset(0, -1, 0))
       if (!ground || ground.boundingBox !== 'block') return stop(`nothing solid under the feet (${ground?.name ?? 'unloaded'})`)
-      bot.setControlState('jump', true)
+      drive(bot, { jump: true }, PLANNED)
       // in water it swims up rather than jumps: slower
       const until = Date.now() + (inWaterNow(bot) ? 3000 : 1500)
       while (bot.entity.position.y < feet.y + 1.05 && Date.now() < until) await sleep(50, signal)
@@ -84,12 +89,12 @@ export async function pillarUp (bot: Bot, signal: AbortSignal, block: string, he
         if (bot.blockAt(ground.position.offset(0, 1, 0))?.boundingBox === 'block') placed++
         else return stop(`could not place under itself: ${(e as Error).message}`)
       } finally {
-        bot.setControlState('jump', false)
+        drive(bot, { jump: false }, PLANNED)
       }
       await sleep(250, signal)
     }
   } finally {
-    bot.setControlState('jump', false)
+    drive(bot, { jump: false }, PLANNED)
   }
   return placed
 }
@@ -112,20 +117,20 @@ async function raiseFloor (bot: Bot, signal: AbortSignal, block: string, log?: (
   if (!it) { log?.(`no ${block} left`); return false }
   await bot.equip(it, 'hand')
   try {
-    bot.setControlState('jump', true)
+    drive(bot, { jump: true }, PLANNED)
     const until = Date.now() + 3000
     while (bot.entity.position.y < target.y + 1.05 && Date.now() < until) await sleep(50, signal)
-    bot.setControlState('jump', false)
+    drive(bot, { jump: false }, PLANNED)
     try { await bot.placeBlock(ground, new Vec3(0, 1, 0)) } catch { await sleep(200, signal) }
     if (bot.blockAt(target)?.boundingBox !== 'block') { log?.('could not place under itself in the water'); return false }
     // sink onto it (sneaking in water goes down)
-    bot.setControlState('sneak', true)
+    drive(bot, { sneak: true }, PLANNED)
     const settle = Date.now() + 2000
     while (!(bot.entity.onGround && feetCell(bot).y === target.y + 1) && Date.now() < settle) await sleep(50, signal)
     return true
   } finally {
-    bot.setControlState('jump', false)
-    bot.setControlState('sneak', false)
+    drive(bot, { jump: false }, PLANNED)
+    drive(bot, { sneak: false }, PLANNED)
   }
 }
 
@@ -251,21 +256,21 @@ const standingOnBlock = (bot: Bot) => bot.blockAt(feetCell(bot).offset(0, -1, 0)
 async function steer (bot: Bot, target: Vec3, signal: AbortSignal, ms: number, controls: { jump?: boolean, sprint?: boolean, sneak?: boolean, forward?: boolean }, done: () => boolean): Promise<boolean> {
   const until = Date.now() + ms
   try {
-    bot.setControlState('sprint', !!controls.sprint)
-    bot.setControlState('sneak', !!controls.sneak)
+    drive(bot, { sprint: !!controls.sprint }, PLANNED)
+    drive(bot, { sneak: !!controls.sneak }, PLANNED)
     while (Date.now() < until) {
       checkAborted(signal)
       if (done()) return true
       if (controls.forward !== false && flat(bot, target) > 0.15) {
         await bot.lookAt(target.offset(0, 1.6, 0), true)
-        bot.setControlState('forward', true)
-      } else bot.setControlState('forward', false)
-      if (controls.jump) bot.setControlState('jump', true)
+        drive(bot, { forward: true }, PLANNED)
+      } else drive(bot, { forward: false }, PLANNED)
+      if (controls.jump) drive(bot, { jump: true }, PLANNED)
       await sleep(50, signal)
     }
     return done()
   } finally {
-    bot.clearControlStates()
+    halt(bot)
   }
 }
 
@@ -277,8 +282,8 @@ async function digCells (bot: Bot, cells: readonly V[], signal: AbortSignal, flo
     const tool = (bot.pathfinder as { bestHarvestTool?: (b: unknown) => unknown } | undefined)?.bestHarvestTool?.(b)
     if (tool) await bot.equip(tool as never, 'hand').catch(() => {})
     // afloat: keep swimming so it doesn't sink out of reach of the block
-    if (floating) bot.setControlState('jump', true)
-    try { await digBlock(bot, b, signal) } finally { bot.setControlState('jump', false) }
+    if (floating) drive(bot, { jump: true }, PLANNED)
+    try { await digBlock(bot, b, signal) } finally { drive(bot, { jump: false }, PLANNED) }
   }
 }
 
@@ -317,8 +322,8 @@ async function runStep (bot: Bot, st: LStep, signal: AbortSignal): Promise<boole
       let jumped = false
       return await steer(bot, to, signal, 1000 + 400 * d, { sprint: true }, () => {
         const gone = Math.hypot(bot.entity.position.x - start.x, bot.entity.position.z - start.z)
-        if (!jumped && gone >= 0.5) { bot.setControlState('jump', true); jumped = true }
-        else if (jumped && gone >= 1) bot.setControlState('jump', false)
+        if (!jumped && gone >= 0.5) { drive(bot, { jump: true }, PLANNED); jumped = true }
+        else if (jumped && gone >= 1) drive(bot, { jump: false }, PLANNED)
         return jumped && bot.entity.onGround && near()
       }) || at()
     }
@@ -375,7 +380,7 @@ export async function localMove (ctx: MoveCtx, goal: LocalGoal, o: LocalMoveOpti
   const tries = o.maxReplans ?? s.maxReplans
   const refused = refusedOf(bot)
   const scope = new Scope('local-move', signal)
-  scope.add(() => { try { bot.clearControlStates() } catch {} })
+  scope.add(() => { try { halt(bot) } catch {} })
   if (goal.kind === 'sky') { climbingBots.add(bot); scope.add(() => climbingBots.delete(bot)) }
   try { bot.pathfinder?.setGoal(null) } catch {}
   const moved = () => Math.round(bot.entity.position.distanceTo(start))

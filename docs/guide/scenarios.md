@@ -90,7 +90,7 @@ A generator (`scripts/scenarios/generators/<category>.ts`) turns a seed into a `
   `doDaylightCycle: false` keeps it there), `settings` blocks merged over the bot's (a cap that fits
   the time limit), mobs to summon once it is in (tagged, persistent, helmeted
   where the sun would burn them), the task (an action given as an owner would, with player
-  priority, given again up to 3 times while the goal is open; a "busy" refusal while a reflex holds the body, or "not connected" while it reconnects, is not counted), an optional no-dig zone and `maxActions` (an action started more often than that, `{ flee: 3 }`, is a loop);
+  priority, given again up to 3 times while the goal is open; a "busy" refusal while a reflex holds the body, or "not connected" while it reconnects, is not counted), an optional no-dig zone, `maxActions` (an action started more often than that, `{ flee: 3 }`, is a loop) and `noFire` (burning, or a feet or head cell in lava, is a broken rule);
 - `goal`: `reach` (a point within a radius), `items` (every group of alternatives held),
   `food` (at least), `tagGone` (the scenario's mobs dead), `bed` (held or placed near home),
   `acting` (an action other than the listed safety ones running for `minS` seconds: on its work),
@@ -98,7 +98,7 @@ A generator (`scripts/scenarios/generators/<category>.ts`) turns a seed into a `
 - `pass`: `reach` scenarios pass when the goal holds before the time limit; `survive` scenarios
   pass when the bot is alive at the time limit (their goal, if any, ends them early) and their
   `endGoal`, if any, holds then (`sheltered`: closed in near a point);
-- a death or a broken rule (digging in a `told` protected zone, an action over its `maxActions`) fails it at once.
+- a death or a broken rule (digging in a `told` protected zone, an action over its `maxActions`, on fire or in lava with `noFire`) fails it at once.
 
 The driver (`scripts/scenarios/driver.ts`) builds it over RCON (by day, so nothing spawns into it
 meanwhile), logs the bot in brainless first to place it (teleport, clear, kit, health, food, then
@@ -147,6 +147,8 @@ whatever the planner did and proved nothing.
 | `drowned_water` | middle of a pool 13 to 19 wide, 4 to 6 deep, 1 or 2 drowned |
 | `sealed_patrol` | by day, 2 deep in a 1-wide pit (a lid or open), a pillager and a helmeted skeleton 15 to 25 out on the surface with no line in, empty-handed, a tree 18 to 22 out: out of the pit or on its work for 5 s within 90 s, at most 3 `flee` |
 | `ranged_far` | by day on open ground, a helmeted skeleton 22 out with a line but out of range, trees about, a sword or not; survive 90 s with at most 1 `flee` and 1 `ranged_defense` |
+| `lava_fight` | by day, a lava stream (flush with the ground, sometimes spilling over) or a lava pool edge 1 to 3 behind the bot, 1 or 2 helmeted zombies 5 to 9 in front so it stands between them and the lava, a sword or not; alive at 90 s, never on fire, never in lava (`noFire`; live: Pax walked through a lava stream fighting a zombie, 06 Dec 2026) |
+| `lava_flee` | at 4 to 7 health by day, 2 or 3 helmeted zombies 6 to 10 out on one side, lava on the way away from them (a pool 1 to 2 beside the straight line, or a stream across it 5 to 9 out); alive at 90 s, never on fire, never in lava (`noFire`) |
 | `frozen_night` | midnight with `doDaylightCycle` off (a night that never ends), sealed 3 deep or on open ground with 8 dirt, food 10 to 14, a stone sword, sheep 25 to 35 out, sometimes a zombie, `safety.frozenHoldMinutes` 1; must be alive at 4 min and not sealed in near the start then |
 
 ### Needs

@@ -16,6 +16,9 @@ import { DODGE_DEFAULTS } from './dodgePlan.ts'
 import { bestFood } from './survival.ts'
 import { retreatCheck } from './retreat.ts'
 import { agentFor, safetyNow } from './safety.ts'
+import { drive, halt, blockReader } from './steer.ts'
+import { stepGuard, keysDirection } from './stepGuard.ts'
+import { wearOf } from './hazard.ts'
 import { enchantsOf } from './enchants.ts'
 
 export type FightEnd = 'killed' | 'escaped' | 'timeout' | 'gave_up' | 'heal' | 'outnumbered' | 'retarget'
@@ -57,7 +60,6 @@ function bunchedAround (bot: Bot, t: Entity, r = 1.5): number {
 
 const EYE = 1.62
 const LIQUID = /^(water|lava|bubble_column)$/
-const DANGER = /^(lava|fire|soul_fire|magma_block|campfire|soul_campfire|sweet_berry_bush|cactus|powder_snow|wither_rose)$/
 
 /** Distance from the bot's eyes to the closest point of the target's hitbox (what the server checks). */
 export function eyeReach (bot: Bot, t: Entity): number {
@@ -77,24 +79,28 @@ const hDist = (a: { x: number, z: number }, b: { x: number, z: number }) => Math
 
 type Dir = 'forward' | 'back' | 'left' | 'right'
 
-/** Is a step in this direction (relative to where the bot faces) onto safe ground? No liquid, no fire, no drop over 2. */
+/**
+ * Is a step in this direction (relative to where the bot faces) onto safe ground? The step guard
+ * (stepGuard.ts: no lava within a block, no fire, magma, powder snow or other hazard, nothing
+ * under a drop) with drops of at most 1 block, and in a fight also no water and no wall.
+ */
 export function safeStep (bot: Bot, dir: Dir, dist = 1): boolean {
-  const y = bot.entity.yaw
-  const f = { x: -Math.sin(y), z: -Math.cos(y) }
-  const v = dir === 'forward' ? f : dir === 'back' ? { x: -f.x, z: -f.z } : dir === 'left' ? { x: f.z, z: -f.x } : { x: -f.z, z: f.x }
-  const p = bot.entity.position.offset(v.x * dist, 0, v.z * dist).floored()
-  const feet = bot.blockAt(p)
-  const head = bot.blockAt(p.offset(0, 1, 0))
+  if (!bot.entity) return false
+  const d = keysDirection({ [dir]: true }, bot.entity.yaw)
+  const read = blockReader(bot)
+  const me = bot.entity.position
+  if (!stepGuard({ pos: me, dir: d, read, health: bot.health ?? 20, wear: wearOf(bot), reach: dist, maxFall: 1 }).allow) return false
+  const x = Math.floor(me.x + d.x * dist)
+  const y = Math.floor(me.y + 0.01)
+  const z = Math.floor(me.z + d.z * dist)
+  const feet = read(x, y, z)
+  const head = read(x, y + 1, z)
   if (!feet || !head) return false
-  if (LIQUID.test(feet.name) || DANGER.test(feet.name) || LIQUID.test(head.name)) return false
-  if (feet.boundingBox === 'block') return bot.blockAt(p.offset(0, 2, 0))?.boundingBox === 'empty' && head.boundingBox === 'empty' // a step up
-  for (let dy = 1; dy <= 3; dy++) {
-    const b = bot.blockAt(p.offset(0, -dy, 0))
-    if (!b) return false
-    if (LIQUID.test(b.name) || DANGER.test(b.name)) return false
-    if (b.boundingBox === 'block') return dy <= 2 // dropping 1 is fine, 2 is a small fall
-  }
-  return false // cliff
+  if (LIQUID.test(feet.name) || LIQUID.test(head.name) || LIQUID.test(read(x, y - 1, z)?.name ?? '')) return false
+  if (feet.solid) return !head.solid && read(x, y + 2, z)?.solid === false // a step up, not a wall
+  if (head.solid) return false
+  if (!read(x, y - 1, z)?.solid && LIQUID.test(read(x, y - 2, z)?.name ?? '')) return false
+  return true
 }
 
 export function headroom (bot: Bot): boolean {
@@ -177,10 +183,10 @@ export async function eatAppleInFight (bot: Bot, from: Entity, signal: AbortSign
   try {
     await bot.equip(apple, 'hand')
     await bot.lookAt(from.position.offset(0, (from.height ?? 1.8) * 0.8, 0), true).catch(() => {})
-    if (safeStep(bot, 'back')) bot.setControlState('back', true)
+    if (safeStep(bot, 'back')) drive(bot, { back: true })
     await bot.consume()
     return true
-  } catch { return false } finally { bot.setControlState('back', false) }
+  } catch { return false } finally { drive(bot, { back: false }) }
 }
 
 /** Food for a fight: a golden apple when hurt, otherwise the best normal food (if hungry enough to eat). */
@@ -203,7 +209,7 @@ export async function eatNow (bot: Bot, signal: AbortSignal): Promise<boolean> {
 }
 
 export function clearMoves (bot: Bot): void {
-  for (const c of ['forward', 'back', 'left', 'right', 'sprint', 'jump', 'sneak'] as const) bot.setControlState(c, false)
+  halt(bot)
 }
 
 export interface FightOptions {
@@ -274,8 +280,7 @@ export async function fightTarget (bot: Bot, target: Entity, signal: AbortSignal
     mode = 'manual'
   }
   const press = (dir: Dir | null, sprint = false) => {
-    for (const d of ['forward', 'back', 'left', 'right'] as const) bot.setControlState(d, d === dir && safeStep(bot, d))
-    bot.setControlState('sprint', sprint && dir === 'forward')
+    drive(bot, { forward: dir === 'forward' && safeStep(bot, 'forward'), back: dir === 'back' && safeStep(bot, 'back'), left: dir === 'left' && safeStep(bot, 'left'), right: dir === 'right' && safeStep(bot, 'right'), sprint: sprint && dir === 'forward' })
   }
   const lowerShield = () => { if (shieldUp) { try { bot.deactivateItem() } catch {} shieldUp = false } }
   const raiseShield = async (melee = false) => {
@@ -353,10 +358,10 @@ export async function fightTarget (bot: Bot, target: Entity, signal: AbortSignal
           const until = Date.now() + 1700
           while (Date.now() < until && (target as any).isValid !== false && creeperFuseLit(target)) {
             await bot.lookAt(target.position.offset(0, 1, 0), true).catch(() => {})
-            if (safeStep(bot, 'back')) bot.setControlState('back', true)
+            if (safeStep(bot, 'back')) drive(bot, { back: true })
             await sleep(50, signal)
           }
-          bot.setControlState('back', false)
+          drive(bot, { back: false })
           lowerShield()
           continue
         }
@@ -490,12 +495,12 @@ export async function fightTarget (bot: Bot, target: Entity, signal: AbortSignal
           else {
             if (Date.now() > strafeFlip) { strafeDir = strafeDir === 'left' ? 'right' : 'left'; strafeFlip = Date.now() + 450 + Math.random() * 300 }
             press('forward', true)
-            bot.setControlState(strafeDir, safeStep(bot, strafeDir))
+            drive(bot, { [strafeDir]: safeStep(bot, strafeDir) })
           }
         } else {
           lowerShield()
           press('forward', true) // sprinting into reach makes the first hit a knockback hit
-          if (target.position.y - me.y > 0.6 && bot.entity.onGround) { bot.setControlState('jump', true); actScope.timeout(() => bot.setControlState('jump', false), 60) }
+          if (target.position.y - me.y > 0.6 && bot.entity.onGround) { drive(bot, { jump: true }); actScope.timeout(() => drive(bot, { jump: false }), 60) }
         }
         await sleep(50, signal)
         continue
@@ -533,16 +538,15 @@ export async function fightTarget (bot: Bot, target: Entity, signal: AbortSignal
       const sprinting = style === 'sprint' && decision !== 'jump' && cdLeft <= SPRINT_LEAD_MS && bot.entity.onGround && dodged !== 'back'
       if (sprinting && !bot.getControlState('sprint')) {
         lowerShield()
-        bot.setControlState('forward', safeStep(bot, 'forward'))
-        bot.setControlState('sprint', true)
+        drive(bot, { forward: safeStep(bot, 'forward'), sprint: true })
       }
       // a sweep needs a slow ground hit: stop moving the tick before
       if (style === 'sweep' && cdLeft <= 100 && cdLeft > 0) clearMoves(bot)
       if (decision === 'sprint_hit' || decision === 'swing') {
         lowerShield()
         const sprintHit = decision === 'sprint_hit' || (style === 'sprint' && bot.getControlState('sprint'))
-        if (!sprintHit) bot.setControlState('sprint', false)
-        else { bot.setControlState('forward', true); bot.setControlState('sprint', true) }
+        if (!sprintHit) drive(bot, { sprint: false })
+        else { drive(bot, { forward: true, sprint: true }) }
         if (style === 'sweep' && decision === 'swing') clearMoves(bot)
         const crit = decision === 'swing' && !sprintHit && !bot.entity.onGround && bot.entity.velocity.y < 0
         bot.attack(target)
@@ -553,7 +557,7 @@ export async function fightTarget (bot: Bot, target: Entity, signal: AbortSignal
         else if (style === 'sweep' && held?.endsWith('_sword') && bot.entity.onGround) res.sweeps!++
         firstHit = false
         // let go of sprint right away (the "W" of a W-tap): the server ends the sprint on a knockback hit anyway
-        bot.setControlState('sprint', false)
+        drive(bot, { sprint: false })
         if (opts.stopAfterHits && res.hits >= opts.stopAfterHits) return finish('retarget', 'tagged')
         if (target.name === 'creeper') {
           // hit and step back: knockback plus distance keeps us out of the blast
@@ -563,9 +567,9 @@ export async function fightTarget (bot: Bot, target: Entity, signal: AbortSignal
         }
         if (strafe && !archer) backUntil = Date.now() + 350 // step out of its swing
       } else if (decision === 'jump') {
-        bot.setControlState('sprint', false)
-        bot.setControlState('jump', true)
-        actScope.timeout(() => bot.setControlState('jump', false), 60)
+        drive(bot, { sprint: false })
+        drive(bot, { jump: true })
+        actScope.timeout(() => drive(bot, { jump: false }), 60)
       } else if (archer && flags.shield && cdLeft > 200) {
         await raiseShield() // point-blank skeleton: block between swings
       } else if (!sprinting && shieldAgainstMelee({

@@ -14,6 +14,7 @@ import {
   type TreeSpot, type SearchRecord
 } from './treePlan.ts'
 import { baseAnchored } from '../core/baseAnchored.ts'
+import { drive } from './steer.ts'
 
 /** Storage key of the trees it couldn't reach lately (treePlan.UnreachableTree). */
 const UNREACHABLE_KEY = 'woodcutting.unreachable'
@@ -275,7 +276,7 @@ async function jumpPlace (bot: Bot, signal: AbortSignal, item: string): Promise<
   await bot.equip(it, 'hand')
   await bot.look(bot.entity.yaw, -Math.PI / 2, true)
   try {
-    bot.setControlState('jump', true)
+    drive(bot, { jump: true })
     const until = Date.now() + 1500
     while (bot.entity.position.y < feet.y + 1.05 && Date.now() < until) await sleep(50, signal)
     try {
@@ -284,7 +285,7 @@ async function jumpPlace (bot: Bot, signal: AbortSignal, item: string): Promise<
       await sleep(200, signal)
     }
   } finally {
-    bot.setControlState('jump', false)
+    drive(bot, { jump: false })
   }
   await sleep(250, signal)
   return bot.blockAt(feet)?.boundingBox === 'block'

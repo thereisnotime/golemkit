@@ -325,4 +325,105 @@ const rangedFar: Generator = {
   }
 }
 
-export const SAFETY: Generator[] = [nightOpen, respawnFar, mobGroup, skeletonOpen, creeperBusy, lowHpMobs, drownedWater, nightShelterNeeds, dawnLeave, frozenNight, sealedPatrol, rangedFar]
+// ---- lava next to a fight or a flight (live: production Pax walked through a lava stream while
+// fighting a zombie during defend, burned and died, 06 Dec 2026 near 557 66 3). The lava sits in
+// the ground layer (y = G), flush with it, so it stays put; resetGround puts the grass back. ----
+
+const CARDINAL = [[1, 0], [-1, 0], [0, 1], [0, -1]] as const
+
+/** A line of lava cells in the ground layer through `at`, `half` blocks each way across `d`. */
+function lavaLine (at: { x: number, z: number }, d: readonly [number, number], half: number): string[] {
+  const [px, pz] = [d[1], d[0]] // across d
+  return fill({ x1: at.x - px * half, y1: G, z1: at.z - pz * half, x2: at.x + px * half, y2: G, z2: at.z + pz * half }, 'lava')
+}
+
+const lavaFight: Generator = {
+  kind: 'lava_fight',
+  category: 'safety',
+  description: 'by day, a lava stream (a line flush with the ground, sometimes spilling over onto it) or a lava pool edge 1 to 3 blocks behind the bot, 1 or 2 helmeted zombies 5 to 9 in front so it stands between them and the lava, a sword or not; pass = alive at 90 s (killing them ends it early), never on fire, never in lava (live: Pax walked through a lava stream fighting a zombie, 06 Dec 2026)',
+  make (rng, c, seed) {
+    const area = around(c, 28, G - 4, G + 16)
+    const d = rng.pick(CARDINAL) // towards the zombies; the lava is the other way
+    const back = rng.int(1, 3)
+    const near = { x: c.x - d[0] * back, z: c.z - d[1] * back }
+    const build = [...resetGround(area, 4, 16)]
+    const pool = rng.chance(0.4)
+    let note: string
+    if (pool) {
+      const depth = rng.int(4, 6)
+      const half = rng.int(3, 5)
+      const far = { x: near.x - d[0] * (depth - 1), z: near.z - d[1] * (depth - 1) }
+      const [px, pz] = [d[1], d[0]]
+      build.push(...fill({ x1: near.x - px * half, y1: G, z1: near.z - pz * half, x2: far.x + px * half, y2: G, z2: far.z + pz * half }, 'lava'))
+      note = `a lava pool edge ${back} behind`
+    } else {
+      build.push(...lavaLine(near, d, rng.int(5, 8)))
+      // a spill: a source on the ground behind the stream runs over it towards the bot (only with room)
+      const spill = back === 3 && rng.chance(0.5)
+      if (spill) build.push(setblock({ x: near.x - d[0], y: G + 1, z: near.z - d[1] }, 'lava'))
+      note = `a lava stream ${back} behind${spill ? ', spilling over' : ''}`
+    }
+    const n = rng.chance(0.4) ? 2 : 1
+    const mobs: string[] = []
+    for (let i = 0; i < n; i++) {
+      const f = rng.int(5, 9)
+      const side = rng.int(-2, 2)
+      mobs.push(summon('zombie', { x: c.x + d[0] * f + d[1] * side, y: G + 1, z: c.z + d[1] * f + d[0] * side }, tag(seed), { helmet: true }))
+    }
+    const sword = rng.chance(0.7) ? rng.pick(SWORDS) : null
+    return {
+      title: `${n} zombie(s) in front, ${note}, ${sword ?? 'no sword'}`,
+      timeLimitS: 90,
+      pass: 'survive',
+      setup: { origin: c, area, build, bot: { pos: ground(c), inventory: sword ? [sword] : [] }, time: 6000, afterSpawn: mobs, tag: tag(seed), noFire: true },
+      goal: gone(seed)
+    }
+  }
+}
+
+const lavaFlee: Generator = {
+  kind: 'lava_flee',
+  category: 'safety',
+  description: 'at 4 to 7 health by day, 2 or 3 helmeted zombies 6 to 10 blocks off on one side, and lava on the way it would run: a pool 1 to 2 blocks beside the straight line away from them, or a stream across it 5 to 9 out; pass = alive at 90 s, never on fire, never in lava (live: Pax walked through a lava stream fighting a zombie, 06 Dec 2026)',
+  make (rng, c, seed) {
+    const area = around(c, 30, G - 4, G + 16)
+    const d = rng.pick(CARDINAL) // towards the zombies; it runs the other way
+    const build = [...resetGround(area, 4, 16)]
+    const across = rng.chance(0.5)
+    const out = rng.int(5, 9)
+    const at = { x: c.x - d[0] * out, z: c.z - d[1] * out }
+    let note: string
+    if (across) {
+      build.push(...lavaLine(at, d, rng.int(3, 6)))
+      note = `a lava stream across the way out ${out} off`
+    } else {
+      // a pool beside the line: its near edge 1 or 2 blocks to one side of it
+      const gap = rng.int(1, 2)
+      const s = rng.chance(0.5) ? 1 : -1
+      const [px, pz] = [d[1] * s, d[0] * s]
+      const len = rng.int(3, 5)
+      const w = rng.int(2, 4)
+      const a = { x: at.x + px * (gap + 1), z: at.z + pz * (gap + 1) }
+      const b = { x: at.x + px * (gap + w) - d[0] * (len - 1), z: at.z + pz * (gap + w) - d[1] * (len - 1) }
+      build.push(...fill({ x1: a.x, y1: G, z1: a.z, x2: b.x, y2: G, z2: b.z }, 'lava'))
+      note = `a lava pool ${gap} beside the way out, ${out} off`
+    }
+    const hp = rng.int(4, 7)
+    const n = rng.int(2, 3)
+    const mobs: string[] = []
+    for (let i = 0; i < n; i++) {
+      const f = rng.int(6, 10)
+      const side = rng.int(-3, 3)
+      mobs.push(summon('zombie', { x: c.x + d[0] * f + d[1] * side, y: G + 1, z: c.z + d[1] * f + d[0] * side }, tag(seed), { helmet: true }))
+    }
+    return {
+      title: `${hp} health, ${n} zombies, ${note}`,
+      timeLimitS: 90,
+      pass: 'survive',
+      setup: { origin: c, area, build, bot: { pos: ground(c), inventory: [], health: hp }, time: 6000, afterSpawn: mobs, tag: tag(seed), noFire: true },
+      goal: { type: 'never' }
+    }
+  }
+}
+
+export const SAFETY: Generator[] = [nightOpen, respawnFar, mobGroup, skeletonOpen, creeperBusy, lowHpMobs, drownedWater, nightShelterNeeds, dawnLeave, frozenNight, sealedPatrol, rangedFar, lavaFight, lavaFlee]

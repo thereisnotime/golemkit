@@ -10,6 +10,7 @@ import { bestFood } from './survival.ts'
 import { threatsAround, noteRetreat } from './retreat.ts'
 import { recoverStep, type RetreatSettings } from './retreatPlan.ts'
 import { safetyNow, ESCAPES } from './safety.ts'
+import { drive } from './steer.ts'
 
 /** Runs another action's body inline (agent.act from inside an action would preempt this one). */
 export async function runInline (ctx: ActionContext, name: string, params: Record<string, unknown>): Promise<{ ok: boolean, message: string } | null> {
@@ -65,12 +66,11 @@ export async function sprintAway (bot: Bot, signal: AbortSignal, distance: numbe
         await bot.look(away + off, 0, true).catch(() => {})
         if (safeStep(bot, 'forward') && safeStep(bot, 'forward', 2)) { picked = true; break }
       }
-      bot.setControlState('forward', picked)
-      bot.setControlState('sprint', picked)
+      drive(bot, { forward: picked, sprint: picked })
       const moved = Math.hypot(me.x - last.x, me.z - last.z)
       last = me.clone()
       if (moved < 0.1 && picked) { if (!stuckSince) stuckSince = Date.now() } else stuckSince = 0
-      bot.setControlState('jump', !!stuckSince && Date.now() - stuckSince > 150)
+      drive(bot, { jump: !!stuckSince && Date.now() - stuckSince > 150 })
       await sleep(100, signal)
     }
   } finally { clearMoves(bot) }

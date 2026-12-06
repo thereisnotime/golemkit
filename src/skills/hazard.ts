@@ -43,3 +43,4 @@ export function pillarRefusalHere (bot: Bot): string | null {
 export function stuckIn (bot: Bot): string | null {
   return inHazard(cellsAt(bot), wearOf(bot))
 }
+

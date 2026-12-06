@@ -8,7 +8,11 @@ import { safetySettings } from './safetyPlan.ts'
 import type { ClockAgent } from '../core/index.ts'
 import { air } from './air.ts'
 import { floodsIfDug } from './airPlan.ts'
-import { pillarRefusalHere, stuckIn } from './hazard.ts'
+import { pillarRefusalHere, stuckIn, wearOf } from './hazard.ts'
+import { burnRefuge, burnMove } from './stepGuard.ts'
+import { blockReader } from './steer.ts'
+import { burning, hasWaterBucket } from './clutch.ts'
+import { lavaDigRefusal, DIG_NEIGHBOURS } from './hazardPlan.ts'
 import { installDescend } from './descend.ts'
 import { unstickGoals, type LocalGoal } from './localPlan.ts'
 import { localMove, installLocalMove, situationHere, fillerBlock, pillarUp } from './localMove.ts'
@@ -140,6 +144,17 @@ export const climbOut = defineAction({
   }
 })
 
+/**
+ * Burning (out of the fire block itself) with no water bucket: where to go, or null when there is
+ * nothing to do (stepGuard.burnMove): water within 4 blocks, else away from fire or lava within 2.
+ */
+export function burnNeed (bot: Bot): { move: 'water' | 'away', refuge: ReturnType<typeof burnRefuge> } | null {
+  if (!bot.entity || !burning(bot) || wearOf(bot).fireResistance) return null
+  const refuge = burnRefuge(blockReader(bot), bot.entity.position)
+  const move = burnMove({ burning: true, hasBucket: hasWaterBucket(bot), water: refuge.water.length, clear: refuge.clear.length, fireHere: refuge.fireHere })
+  return move ? { move, refuge } : null
+}
+
 /** What a block cell is, for the shelter check. */
 function cellAt (bot: Bot, p: { x: number, y: number, z: number }): Cell {
   const b = bot.blockAt(p as any)
@@ -220,6 +235,11 @@ const bunker = defineAction({
       // nor beside water or ice: Pax's bunker by the frozen farm pond flooded and it drowned in it later
       const flood = floodsIfDug(SIDES.map(([dx, dz]) => bot.blockAt(below.position.offset(dx, 0, dz))?.name))
       if (flood) { log.debug(`bunker: stopped digging at ${fmtPos(below.position)}, ${flood}`); break }
+      // never a block with lava on any side, below or diagonally beside it, nor with lava at the
+      // opening by now (lava flows): looked at again before every block (hazardPlan.lavaDigRefusal)
+      const lava = lavaDigRefusal(Object.fromEntries(Object.entries(DIG_NEIGHBOURS).map(([w, [dx, dy, dz]]) => [w, bot.blockAt(below.position.offset(dx, dy, dz))?.name])))
+        ?? lavaDigRefusal(Object.fromEntries(opening.map(q => [`at the opening ${fmtPos(q)}`, bot.blockAt(q)?.name])))
+      if (lava) { log.info(`bunker: stopped digging at ${fmtPos(below.position)}, ${lava}`); break }
       try {
         const tool = (bot.pathfinder as any).bestHarvestTool?.(below)
         if (tool) await bot.equip(tool, 'hand').catch(() => {})
@@ -352,12 +372,20 @@ const getDown = defineAction({
 const leaveHazard = defineAction({
   name: 'leave_hazard',
   capabilities: ['move'],
-  description: 'Get out of powder snow, fire, a cobweb or another hazard block the bot is standing in, to the nearest safe spot (used by reflexes).',
+  description: 'Get out of powder snow, fire, a cobweb or another hazard block the bot is standing in, to the nearest safe spot; burning, into water close by or away from the fire or lava (used by reflexes).',
   params: noParams,
   internal: true,
   async run (ctx) {
     const what = stuckIn(ctx.bot)
-    if (!what) return ok('not in a hazard')
+    if (!what) {
+      // burning out of the fire: water within a few blocks puts it out, else away from the fire or
+      // lava it stands by (stepGuard.burnRefuge; production Pax burned by a lava stream)
+      const burn = burnNeed(ctx.bot)
+      if (!burn) return ok('not in a hazard')
+      const cells = burn.move === 'water' ? burn.refuge.water : burn.refuge.clear
+      const r = await localMove(ctx, { kind: 'cells', cells }, { why: `leave_hazard: burning, ${burn.move === 'water' ? 'into water' : 'away from the fire'}`, maxReplans: 2 })
+      return r.ok ? ok(burn.move === 'water' ? 'got into water to put the fire out' : 'got away from the fire') : fail(`burning: ${r.message}`)
+    }
     const r = await localMove(ctx, { kind: 'dry' }, { why: 'leave_hazard', maxReplans: 4 })
     const still = stuckIn(ctx.bot)
     return still ? fail(`still in ${still}: ${r.message}`) : ok(`got out of ${what}`)

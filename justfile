@@ -198,7 +198,7 @@ check-instance dir=env("GOLEM_INSTANCE", "") *args:
 
 # Typecheck + unit tests + the adapter line + hot reload ownership
 [group('check')]
-check: typecheck test lint-adapters lint-reload
+check: typecheck test lint-adapters lint-reload lint-steer
 
 # No Minecraft imports or agent.bot outside src/adapters and src/skills (an error)
 [group('check')]
@@ -209,6 +209,11 @@ lint-adapters:
 [group('check')]
 lint-reload:
     @node scripts/reload-lint.ts | tail -1
+
+# Movement keys only through the guarded steer helper (src/skills/steer.ts: no steps into lava)
+[group('check')]
+lint-steer:
+    @node scripts/steer-lint.ts | tail -1
 
 # Offline parity checks for the adapter split: tsc, tests, golden snapshots, replay, intents bench
 [group('check')]

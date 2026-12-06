@@ -1,0 +1,8 @@
+- [x] stepGuard.ts: stepGuard, saferDirection, keys/direction mapping, burnRefuge, burnMove; tests
+- [x] steer.ts drive/halt with the per-tick guard; tests with a fake bot
+- [x] convert fight, pvp-fight, dodge, creeper, escape, movement, projects, woodcutting, ranged, localMove (unguarded), air, fun, scene
+- [x] steer lint rule (src/core/lint.ts, scripts/steer-lint.ts, just check, autonomy check); test
+- [x] safeStep and the dodge leap check on the guard
+- [x] burn reflex via leave_hazard; safety planner burningS; tests
+- [x] bunker lavaDigRefusal every block; test
+- [x] scenarios noFire, lava_fight, lava_flee; docs (world.md, scenarios.md, hot-reload.md)

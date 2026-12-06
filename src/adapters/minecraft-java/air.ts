@@ -7,6 +7,7 @@ import { Vec3 } from 'vec3'
 import { checkAborted } from '../../core/action.ts'
 import { airPlan, airDone, isIce, waterStepCost, type AirCell, type AirPlan, type V } from '../../skills/airPlan.ts'
 import { enchantsOf } from '../../skills/enchants.ts'
+import { drive, halt } from '../../skills/steer.ts'
 
 const WATERY = /^(water|bubble_column|kelp|kelp_plant|seagrass|tall_seagrass)$/
 
@@ -146,11 +147,11 @@ function steer (bot: Bot, to: { x: number, z: number }, near = 0.2): boolean {
   const p = bot.entity.position
   const dx = to.x + 0.5 - p.x
   const dz = to.z + 0.5 - p.z
-  if (Math.hypot(dx, dz) < near) { bot.setControlState('forward', false); return false }
+  if (Math.hypot(dx, dz) < near) { drive(bot, { forward: false }); return false }
   // mineflayer yaw: 0 faces -z, turning toward -x
   const yaw = Math.atan2(-dx, -dz)
   void bot.look(yaw, Math.PI / 4, true)
-  bot.setControlState('forward', true)
+  drive(bot, { forward: true })
   return true
 }
 
@@ -167,7 +168,7 @@ export interface AirResult {
  */
 export async function getAir (bot: Bot, signal: AbortSignal, o: AirOptions = {}): Promise<AirResult> {
   try { bot.pathfinder.setGoal(null) } catch {}
-  bot.clearControlStates()
+  halt(bot)
   // a furnace or crafting table left open (smelting when the air ran out): close it first
   closeWindow(bot, o.log)
   const broke: string[] = []
@@ -183,8 +184,8 @@ export async function getAir (bot: Bot, signal: AbortSignal, o: AirOptions = {})
       if (airDone(oxygen(bot), inWater)) break
       if (!inWater) {
         // breathing: hold position at the surface (keep swimming up) until the air is back
-        bot.setControlState('jump', true)
-        bot.setControlState('forward', false)
+        drive(bot, { jump: true })
+        drive(bot, { forward: false })
         await tick(bot)
         continue
       }
@@ -193,15 +194,15 @@ export async function getAir (bot: Bot, signal: AbortSignal, o: AirOptions = {})
       if (said !== last) { o.log?.(`air ${oxygen(bot)}/20 at ${fmtV(bot.entity.position)}: ${said}`); last = said }
       if (plan.act === 'up' || plan.act === 'none') {
         did.add(plan.act === 'up' ? 'swam up' : 'swam up blind')
-        bot.setControlState('jump', true)
+        drive(bot, { jump: true })
         if (plan.act === 'up') steer(bot, plan.to)
-        else bot.setControlState('forward', false)
+        else drive(bot, { forward: false })
         await tick(bot)
         continue
       }
       if (plan.act === 'swim') {
         did.add('swam to an opening')
-        bot.setControlState('jump', plan.next.y >= Math.floor(bot.entity.position.y + 1.62))
+        drive(bot, { jump: plan.next.y >= Math.floor(bot.entity.position.y + 1.62) })
         steer(bot, plan.next, 0.05)
         await tick(bot)
         continue
@@ -210,12 +211,12 @@ export async function getAir (bot: Bot, signal: AbortSignal, o: AirOptions = {})
       // but sinking out of reach is worse); from the floor when the floor is close and the block stays in reach
       const target = bot.blockAt(new Vec3(plan.block.x, plan.block.y, plan.block.z))
       if (!target) { await tick(bot); continue }
-      if (steer(bot, plan.block, 0.25)) { bot.setControlState('jump', true); await tick(bot); continue }
-      bot.setControlState('forward', false)
+      if (steer(bot, plan.block, 0.25)) { drive(bot, { jump: true }); await tick(bot); continue }
+      drive(bot, { forward: false })
       const feet = bot.entity.position.floored()
       const floor = [1, 2].map(d => bot.blockAt(feet.offset(0, -d, 0))).findIndex(b => !!b && b.boundingBox === 'block')
       const fromFloor = floor >= 0 && plan.block.y + 0.5 - (feet.y - floor + 1.62) <= 4.2
-      bot.setControlState('jump', !fromFloor)
+      drive(bot, { jump: !fromFloor })
       const settle = Date.now() + (fromFloor ? 1500 : 400)
       while (Date.now() < settle && (fromFloor ? !bot.entity.onGround : true)) { checkAborted(signal); await tick(bot) }
       const tool = bestTool(bot, target)
@@ -233,10 +234,10 @@ export async function getAir (bot: Bot, signal: AbortSignal, o: AirOptions = {})
       } finally {
         signal.removeEventListener('abort', onAbort)
       }
-      bot.setControlState('jump', true)
+      drive(bot, { jump: true })
     }
   } finally {
-    bot.clearControlStates()
+    halt(bot)
   }
   const okNow = airDone(oxygen(bot), headInWater(bot))
   const parts: string[] = []

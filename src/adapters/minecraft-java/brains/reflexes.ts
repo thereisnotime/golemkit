@@ -17,7 +17,7 @@
 // (defend) or baited (the creeper action), whatever else runs. Stuck in powder snow, fire or a
 // cobweb for over a second, it steps out (leave_hazard), whatever runs.
 import { defineBrain, PRIORITY, nearestHostile, isHostile, FLYING, needsSurvival, fmtPos, type ActionInfo, type ActionResult } from '../../../core/index.ts'
-import { bestFood, isClimbingOut, keepClimbing, shelteredHere, surroundingsText } from '../../../skills/survival.ts'
+import { bestFood, isClimbingOut, keepClimbing, shelteredHere, surroundingsText, burnNeed } from '../../../skills/survival.ts'
 import { situationHere } from '../../../skills/localMove.ts'
 import { newStuckWatch, noteStuckResult, noteStuckSample, unstickDue, afterUnstick, unstickSettings } from '../../../skills/unstickPlan.ts'
 import { isRangedMob } from '../../../skills/weapons.ts'
@@ -442,14 +442,17 @@ export const reflexes = (defaults: ReflexOptions = {}) => {
       }
       scope.interval(() => { try { creeperCheck() } catch {} }, 250)
 
-      // ---- stuck in a hazard block (powder snow, fire, a cobweb: hazardPlan.ts): step out ----
+      // ---- stuck in a hazard block (powder snow, fire, a cobweb: hazardPlan.ts): step out; burning
+      // with no bucket: into water within a few blocks, or away from the fire or lava ----
       let hazardSince = 0
       let hazardBusy = false
       const hazardCheck = () => {
         if (hazardBusy || !bot.entity || bot.health <= 0 || !needsSurvival(bot) || !agent.getAction('leave_hazard')) return
-        const what = stuckIn(bot)
+        // burning beside fire or lava with no bucket counts at once: into water close by or away (burnNeed)
+        const burn = stuckIn(bot) ? null : burnNeed(bot)
+        const what = stuckIn(bot) ?? (burn ? `fire (burning, ${burn.move === 'water' ? 'water close by' : 'fire or lava beside it'})` : null)
         if (!what) { hazardSince = 0; return }
-        if (!hazardSince) hazardSince = Date.now()
+        if (!hazardSince) hazardSince = burn ? Date.now() - 1000 : Date.now()
         const cur = agent.currentAction?.name ?? ''
         if (Date.now() - hazardSince < 1000 || cur === 'leave_hazard' || cur === 'water_bucket' || cur === 'air') return
         if (!arbitrate('leave_hazard', true)) return

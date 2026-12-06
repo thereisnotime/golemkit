@@ -38,6 +38,7 @@ import {
   coverCell, pickCoverBlock, feetCellY, digInRefusal, digInSeconds, holdDecision,
   type ShooterView, type RangedDecision, type RangedAct, type V3, type WallPlan, type GearView
 } from './ranged-plan.ts'
+import { halt } from './steer.ts'
 
 const EYE = 1.62
 /** How long a projectile hit or an incoming arrow keeps the bot "under fire". */
@@ -323,7 +324,7 @@ export function coverWallFor (bot: Bot, agent: Agent, shooters: readonly Entity[
 /** Stops walking and waits (briefly) until it stands still on the ground, so a plan made now still fits. */
 async function settle (bot: Bot, signal: AbortSignal, ms = 800): Promise<void> {
   bot.pathfinder.setGoal(null)
-  bot.clearControlStates()
+  halt(bot)
   const until = Date.now() + ms
   while (Date.now() < until) {
     const v = bot.entity.velocity
@@ -348,7 +349,7 @@ async function clearSnow (bot: Bot, agent: Agent, x: number, y: number, z: numbe
  */
 async function buildWall (bot: Bot, agent: Agent, plan: WallPlan & { block: string }, signal: AbortSignal): Promise<{ placed: number, why?: string }> {
   bot.pathfinder.setGoal(null)
-  bot.clearControlStates()
+  halt(bot)
   let placed = 0
   if (plan.pillar) {
     const f = plan.blocks[0]!

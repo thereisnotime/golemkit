@@ -167,3 +167,10 @@ An option that finishes `safety.noProgressRepeats` times in a row within `safety
 #### Scenario: The flee loop
 - **WHEN** flee finished three times in a row from the same pit against the same pillager and skeleton with no damage taken
 - **THEN** the planner passes over flee for 3 minutes and does something else (carries on, or another option once that is not working either)
+
+### Requirement: Burning is damage over time
+The safety snapshot SHALL carry the seconds of burning ahead (`burningS`: 8 after fire, 15 after lava, none in water or with fire resistance), and the planner SHALL add a point of damage a second of it, within the horizon, to every option.
+
+#### Scenario: Burning with a zombie close
+- **WHEN** the bot burns with 8 s of fire left and a zombie 4 blocks off
+- **THEN** every option expects at least 8 more damage than when not burning
