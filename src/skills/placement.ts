@@ -155,7 +155,9 @@ async function standFor (bot: Bot, refPos: Vec3, target: Vec3, occupied: { x: nu
     } else if (memory?.breakOut && mayBreakOut(memory, target)) {
       // once per target: out under the sky and still no flight back means the cell waits for the
       // retry pass (Jax flew out and back into a tunnel every few seconds, breaking nothing)
-      const out = await breakOut(bot, signal, memory.breakOut, log)
+      // shut in by a group mate's work too (Rax in a pocket of Jax's blocks): what a tunnel may break, a way out may too
+      const tunnel = memory.tunnel
+      const out = await breakOut(bot, signal, tunnel ? p => memory.breakOut!(p) || tunnel(p) : memory.breakOut, log)
       if (out) {
         memory.brokeOut!.add(standKey(P(target)))
         if (out.breaks === 0) memory.openBreakouts = (memory.openBreakouts ?? 0) + 1
