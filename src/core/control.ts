@@ -62,8 +62,10 @@ export class ControlSocket {
   private server: Server | null = null
   private readonly sockets = new Set<Socket>()
   readonly file: string
+  private readonly agent: Agent
 
-  constructor (private readonly agent: Agent) {
+  constructor (agent: Agent) {
+    this.agent = agent
     this.file = controlSocketPath(agent.dataDir)
   }
 
