@@ -10,7 +10,7 @@
 import type { ActionContext, ActionResult } from '../core/index.ts'
 import { ok, fail, checkAborted, fmtPos, travel } from '../core/index.ts'
 import { vec } from './world.ts'
-import { rotate, placeCells, bounds, solidCells, diffCells, resolveRoles, type Blueprint, type Facing, type Pos, type WorldCell } from './blueprint.ts'
+import { rotate, placeCells, bounds, solidCells, diffCells, resolveRoles, roleAccepts, type Blueprint, type Facing, type Pos, type WorldCell } from './blueprint.ts'
 import { buildStructure, ownBlocks } from './construction.ts'
 import { isCreative, takeFromCreative, clearCreativeSlots, cruiseTo } from './creative.ts'
 import { planSections, creativeRestock } from './bigBuildPlan.ts'
@@ -171,11 +171,25 @@ export async function buildBig (ctx: Ctx, bp: Blueprint, origin: Pos, facing: Fa
     return groups.get(s.index) ?? []
   }
   const marksOf = (job: BuildJob) => new Set(job.playerMade ?? [])
+  // the bot remembers only its last few thousand blocks; in the job's own cells a block of the
+  // design's materials is the job's too unless the watcher saw a player put it there (so a changed
+  // design, or upkeep long after, can take out what the job built where it is no longer wanted)
+  const jobOwns = (job: BuildJob, s: JobSection) => {
+    const roles = variant(job, s).roles
+    const marks = marksOf(job)
+    return (p: Pos) => {
+      if (marks.has(key(p))) return false
+      const n = blockAt(ctx, p)
+      return !!n && Object.values(roles).some(r => roleAccepts(r, n))
+    }
+  }
   const remaining = (job: BuildJob, s: JobSection, loadedOnly = false) => {
     const own = ownBlocks(agent)
     const marks = marksOf(job)
     const cells = loadedOnly ? sectionCells(job, s).filter(c => bot.blockAt(vec(bot, c.x, c.y, c.z)) !== null) : sectionCells(job, s)
-    return diffCells(cells, p => blockAt(ctx, p), variant(job, s).roles, agent.canDig, p => own.has(p), p => marks.has(key(p)))
+    const roles = variant(job, s).roles
+    const owns = jobOwns(job, s)
+    return diffCells(cells, p => blockAt(ctx, p), roles, agent.canDig, p => own.has(p) || owns(p), p => marks.has(key(p)))
   }
   const todoCount = (d: ReturnType<typeof remaining>) => solidCells([...d.place, ...d.dig]).length
 
@@ -203,7 +217,7 @@ export async function buildBig (ctx: Ctx, bp: Blueprint, origin: Pos, facing: Fa
       before = left
       const stockErr = await restock(ctx, [...diff.place, ...diff.dig], v.roles, o.keep)
       if (stockErr) return `creative inventory: ${stockErr}`
-      const r = await buildStructure(ctx, { template: v.bp.name, blueprint: v.bp, x: origin.x, y: origin.y, z: origin.z, facing, gather: false, path: false, only: c => keys.has(key(c)), foreign: p => marks.has(key(p)), skipBlocked: true })
+      const r = await buildStructure(ctx, { template: v.bp.name, blueprint: v.bp, x: origin.x, y: origin.y, z: origin.z, facing, gather: false, path: false, only: c => keys.has(key(c)), foreign: p => marks.has(key(p)), owned: jobOwns(job, s), skipBlocked: true })
       log.info('big build: section', { name: bp.name, section: s.index, of: total, ok: r.ok, result: r.message.slice(0, 200) })
       if (r.ok) return null
       if (/protected area|too close to spawn|won't build|may not dig/.test(r.message)) return r.message

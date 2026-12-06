@@ -380,6 +380,8 @@ export interface BuildParams extends PlanInput {
   autonomous?: boolean
   /** Cells a player was seen building (build jobs): never dug, left out like other blocked spots. Not in the action schema. */
   foreign?: (p: Pos) => boolean
+  /** Cells whose blocks count as this bot's own besides the ones it remembers (a build job's own cells). */
+  owned?: (p: Pos) => boolean
   /** Leave blocked spots out instead of refusing the whole build (big builds' sections). Not in the action schema. */
   skipBlocked?: boolean
 }
@@ -514,7 +516,8 @@ export async function buildStructure (ctx: BuildCtx, params: BuildParams): Promi
   const respect = respectsBuilds(agent)
   const ownerAsked = !!params.replace && !!ctx.player && agent.isOwner(ctx.player)
   if (respect && params.replace && !ownerAsked) return fail('replace=true is only for my owners: I don\'t dig up blocks I can\'t tell are mine otherwise')
-  const mine = params.autonomous ? (p: Pos) => own.has(p) : (p: Pos) => own.has(p) || ((!respect || ownerAsked) && !agent.protectedAreas.isProtected(p))
+  const owned = params.owned ?? (() => false)
+  const mine = params.autonomous ? (p: Pos) => own.has(p) || owned(p) : (p: Pos) => own.has(p) || owned(p) || ((!respect || ownerAsked) && !agent.protectedAreas.isProtected(p))
   const foreign = params.foreign ?? (() => false)
   let diff = diffCells(cells, at, roles, agent.canDig, mine, foreign)
   let leftOut = ''
