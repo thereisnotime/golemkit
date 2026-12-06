@@ -168,6 +168,8 @@ test('upkeep: due after the interval since the finish or the last check, only wh
   assert.equal(upkeepDue(j, 30 * 60_000, { enabled: false, everyMin: 30 }), false)
   assert.equal(upkeepDue({ ...j, upkeep: { at: 25 * 60_000, checked: 1, missing: 0, repaired: 0, left: 0, kept: 0 } }, 30 * 60_000, { enabled: true, everyMin: 30 }), false)
   assert.equal(upkeepDue(job3(), 99 * 60_000, { enabled: true, everyMin: 1 }), false)
+  // a pass cut short (cursor left) goes on right away, whenever the last one started
+  assert.equal(upkeepDue({ ...j, upkeepCursor: 18, upkeep: { at: 29 * 60_000, checked: 1, missing: 0, repaired: 0, left: 0, kept: 0 } }, 30 * 60_000, { enabled: true, everyMin: 30 }), true)
   const reg = archive(archive({ history: [] }, j), { ...job3(), id: 'x', status: 'stopped' })
   assert.equal(upkeepJob(reg)?.id, j.id)
   assert.equal(findJob(reg, 'last')?.id, 'x')

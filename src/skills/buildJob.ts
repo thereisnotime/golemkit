@@ -423,7 +423,7 @@ function setupJobs (agent: Agent, bot: Bot, scope: Scope): void {
           if (owner) agent.whisper(owner, r.message.slice(0, 200))
         }
         // a failed upkeep waits for the next round; one cut short (a code reload, a preemption) goes again soon
-        if (!r.ok && !/reloading code|aborted|preempted|interrupted/i.test(r.message)) updateJob(agent, job.id, j => ({ ...j, upkeep: { ...(j.upkeep ?? { checked: 0, missing: 0, repaired: 0, left: 0, kept: j.playerMade?.length ?? 0 }), at: Date.now() } }))
+        if (!r.ok && !/reloading code|aborted|preempted|interrupted|replaced|cancel/i.test(r.message)) updateJob(agent, job.id, j => ({ ...j, upkeep: { ...(j.upkeep ?? { checked: 0, missing: 0, repaired: 0, left: 0, kept: j.playerMade?.length ?? 0 }), at: Date.now() } }))
       })
       .catch(() => {})
       .finally(() => { upkeepBusy = false })
