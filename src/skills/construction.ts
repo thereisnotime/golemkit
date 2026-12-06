@@ -818,12 +818,30 @@ export async function buildStructure (ctx: BuildCtx, params: BuildParams): Promi
         if (++consecutiveFails >= 8) { errors.push('too many placements failed in a row'); break }
       }
     }
-    // whatever never got a proper neighbour goes in plain (the quality pass reports the state)
-    for (const d of deferred) {
+    // whatever never got a proper neighbour goes in plain (the quality pass reports the state),
+    // in passes while they make progress: one going in gives the next something to hang on (a
+    // light set in a floor whose blocks were left here too). What still has nothing gets props,
+    // one at a time, each followed by plain passes again.
+    const plainPasses = async () => {
+      let progress = true
+      while (progress && deferred.length) {
+        progress = false
+        const still: WorldCell[] = []
+        for (const d of deferred) {
+          checkAborted(signal)
+          const r = await placeCell(d, true).catch(e => { checkAborted(signal); noteFail(d, e); return 'failed' as const })
+          if (r === 'later') still.push(d)
+          else if (r === 'done') { placed++; relaxed++; progress = true }
+        }
+        deferred = still
+      }
+    }
+    await plainPasses()
+    while (deferred.length) {
+      const d = deferred.shift()!
       checkAborted(signal)
-      let r = await placeCell(d, true).catch(e => { checkAborted(signal); noteFail(d, e); return 'failed' as const })
-      if (r === 'later') r = await propped(d).catch(e => { checkAborted(signal); noteFail(d, e); return 'failed' as const })
-      if (r === 'done') { placed++; relaxed++ }
+      const r = await propped(d).catch(e => { checkAborted(signal); noteFail(d, e); return 'failed' as const })
+      if (r === 'done') { placed++; relaxed++; await plainPasses() }
       // still nothing to click (a ladder or wall torch whose wall isn't there): say so, instead of a bare "stopped"
       else if (r === 'later') errors.push(`nothing to place ${roles[d.role]?.item ?? d.role} against at ${fmtPos(d)} (the block it hangs on is missing)`)
     }
