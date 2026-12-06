@@ -743,7 +743,29 @@ export async function buildStructure (ctx: BuildCtx, params: BuildParams): Promi
     // doors go in at the very end, after the retries and the quality pass: a closed door is a wall to the
     // pathfinder, so anything still missing inside would be out of reach once it's in
     const isDoor = (c: WorldCell) => !c.passive && roles[c.role]?.kind === 'door'
-    const ordered = orderCells([...clearing, ...diff.dig, ...diff.place], roles, solidAt, solidAt)
+    const distTo = (c: Pos) => bot.entity.position.distanceTo(vec(bot, c.x + 0.5, c.y, c.z + 0.5))
+    // cells to clear go first, in waves from the outside in: only what touches open air can be
+    // reached, and each one cleared opens the next (a tower packed solid gets dug from its door)
+    let pendingClear: WorldCell[] = clearing.filter(c => !isReplaceable(at(c)))
+    const triedClear = new Map<string, number>()
+    while (pendingClear.length) {
+      checkAborted(signal)
+      const exposed = pendingClear.filter(c => (triedClear.get(key(c)) ?? 0) < 2 &&
+        [[0, 1, 0], [0, -1, 0], [1, 0, 0], [-1, 0, 0], [0, 0, 1], [0, 0, -1]].some(([dx, dy, dz]) => isReplaceable(at({ x: c.x + dx!, y: c.y + dy!, z: c.z + dz! }))))
+      if (!exposed.length) break
+      exposed.sort((a, b) => b.y - a.y || distTo(a) - distTo(b)) // top down, nearest first
+      let progress = false
+      for (const c of exposed) {
+        checkAborted(signal)
+        if (isReplaceable(at(c))) continue
+        triedClear.set(key(c), (triedClear.get(key(c)) ?? 0) + 1)
+        const r = await placeCell(c, false).catch(e => { checkAborted(signal); log.debug('build: clear failed', { at: fmtPos(c), error: (e as Error).message }); return 'failed' as const })
+        if (r === 'done' && isReplaceable(at(c))) { dug++; progress = true }
+      }
+      pendingClear = pendingClear.filter(c => !isReplaceable(at(c)))
+      if (!progress) break
+    }
+    const ordered = orderCells([...pendingClear, ...diff.dig, ...diff.place], roles, solidAt, solidAt)
     const doors = ordered.filter(isDoor)
     const todo = ordered.filter(c => !isDoor(c))
     // resuming with the door already in: take it out so the bot can get in and out, it goes back in at
