@@ -142,7 +142,9 @@ function viaSky (start: Pt, dest: Pt, free: (p: Pt) => boolean, radius = 10, hei
   const cellOf = (p: Pt) => ({ x: Math.floor(p.x), y: Math.floor(p.y), z: Math.floor(p.z) })
   const A = a.path.at(-1) ?? cellOf(start)
   const B = b.path.at(-1) ?? cellOf(dest)
-  for (let cruise = Math.max(A.y, B.y); cruise <= Math.min(A.y, B.y) + height; cruise++) {
+  // how high each end's open column really goes (a bot low beside a tall build, a way out high up)
+  const openTo = (c: Pt) => { let y = c.y; while (y < c.y + 64 && fc({ ...c, y: y + 1 })) y++; return y }
+  for (let cruise = Math.max(A.y, B.y); cruise <= Math.min(openTo(A), openTo(B)) - 2; cruise++) {
     const upA = mid({ ...A, y: cruise })
     const upB = mid({ ...B, y: cruise })
     if (!legClear(upA, upB, free)) continue

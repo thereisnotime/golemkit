@@ -136,3 +136,19 @@ test('planFlight goes out to the sky and back in when both ends are under a wide
   assert.deepEqual(legs!.at(-1), { x: 20.5, y: 64, z: 0.5 })
   assert.ok(legs!.some(p => p.y > 70), 'it goes over the roof')
 })
+
+test('planFlight via the sky: a low start beside a tall build, the way in high up', () => {
+  // a tower x 5..15 up to y 100, hollow inside from y 90 with an open top: dest inside at y 95
+  const world = (p: { x: number, y: number, z: number }) => {
+    const x = Math.floor(p.x); const y = Math.floor(p.y); const z = Math.floor(p.z)
+    if (y < 60) return false
+    const inTower = x >= 5 && x <= 15 && z >= -5 && z <= 5
+    if (!inTower) return true
+    const hollow = x >= 7 && x <= 13 && z >= -3 && z <= 3 && y >= 90
+    return hollow
+  }
+  const body = (p: { x: number, y: number, z: number }) => [0, 0.9, 1.79].every(dy => world({ x: p.x, y: p.y + dy, z: p.z }))
+  const legs = planFlight({ x: 0.5, y: 64, z: 0.5 }, { x: 10.5, y: 95, z: 0.5 }, body)
+  assert.ok(legs, 'over the top and down in')
+  assert.deepEqual(legs!.at(-1), { x: 10.5, y: 95, z: 0.5 })
+})
