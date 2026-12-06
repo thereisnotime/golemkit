@@ -89,14 +89,19 @@ export interface Square { x: number, z: number, radius: number }
  * The vanilla spawn-protection square, inferred: once a refused break (a protected zone) has been
  * recorded within the square around world spawn (radius plus `slack`, since a zone is recorded
  * where the refusal was), the whole square is no-break. Null without a spawn, with radius 0, or
- * with no refusal near it. Pure.
+ * with no refusal near it. A break the server let through inside the square (`allowed`) proves
+ * the guess wrong (no spawn protection there, a smaller radius, a moved spawn, no operators on a
+ * vanilla server): null then too. Pax took 543 84 67 for spawn protection from one refusal 16
+ * blocks off the spawn and sat boxed in for 130 minutes in a pit the server had let it dig. Pure.
  */
-export function spawnSquare (zones: readonly { x: number, z: number }[], spawn: { x: number, z: number } | null | undefined, radius: number, slack = 4): Square | null {
+export function spawnSquare (zones: readonly { x: number, z: number }[], spawn: { x: number, z: number } | null | undefined, radius: number, slack = 4, allowed: readonly { x: number, z: number }[] = []): Square | null {
   if (!spawn || radius <= 0) return null
   const sx = Math.floor(spawn.x)
   const sz = Math.floor(spawn.z)
   const near = zones.some(z => Math.max(Math.abs(Math.floor(z.x) - sx), Math.abs(Math.floor(z.z) - sz)) <= radius + slack)
-  return near ? { x: sx, z: sz, radius } : null
+  if (!near) return null
+  const sq = { x: sx, z: sz, radius }
+  return allowed.some(a => inSquare(a, sq)) ? null : sq
 }
 
 /** Inside the square (both axes, as the server checks it). Pure. */

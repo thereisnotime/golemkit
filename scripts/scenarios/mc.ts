@@ -48,7 +48,20 @@ export interface McSetup {
    * there is a violation. 'server': the world spawn is moved here so the server's spawn
    * protection really refuses digs and placements.
    */
-  protectedZone?: { box: Box, mode: 'told' | 'server' }
+  protectedZone?: { box: Box, mode: 'told' | 'server', spawnAt?: { x: number, z: number } }
+  /**
+   * Zones already in its protected-area memory when it joins (an old refusal it remembers), as
+   * confirmed refusals; with world.spawnProtection that is how the spawn square gets inferred.
+   */
+  knownZones?: P3[]
+  /**
+   * The owner's side of a "help me" run: a message from the bot (whisper to the owner or chat)
+   * matching `match` is an ask. `expect` true: it must ask within `withinS` seconds, at most
+   * `maxAsks` times, and `afterS` seconds after the first ask `commands` run (the owner breaking
+   * a block next to it); at most `maxActions` actions may start between the ask and the help (it
+   * waits instead of retrying). `expect` false: any ask fails the run (it could get out alone).
+   */
+  help?: { match: string, expect: boolean, withinS?: number, maxAsks?: number, afterS?: number, commands?: string[], maxActions?: number }
   /** Entities tagged with this belong to the scenario (summoned mobs). */
   tag: string
   /** An action started more often than this fails the scenario at once (a loop): `{ flee: 3 }`. */
@@ -76,6 +89,8 @@ export type McGoal =
   | { type: 'any', of: McGoal[] }
   /** Running an action other than these (its work, not a safety action) for at least `minS` seconds. */
   | { type: 'acting', except: string[], minS: number }
+  /** At least `dist` blocks (straight line) from `from`: out of the pocket it started in. */
+  | { type: 'away', from: P3, dist: number }
 
 export type McScenario = ScenarioSpec<McSetup, McGoal>
 
@@ -240,6 +255,7 @@ export async function goalHolds (g: McGoal, v: GoalView): Promise<boolean> {
     case 'all': { for (const x of g.of) if (!await goalHolds(x, v)) return false; return true }
     case 'any': { for (const x of g.of) if (await goalHolds(x, v)) return true; return false }
     case 'acting': { const a = v.action?.(); return !!a && !g.except.includes(a.name) && a.forS >= g.minS }
+    case 'away': return Math.hypot(v.pos.x - (g.from.x + 0.5), v.pos.y - g.from.y, v.pos.z - (g.from.z + 0.5)) >= g.dist
   }
 }
 

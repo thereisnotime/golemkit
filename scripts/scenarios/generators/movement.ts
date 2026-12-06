@@ -2,7 +2,7 @@
 // (species, heights, depths, widths, directions, lids, holes) so passing needs the general
 // capability, not one memorised spot. docs/guide/scenarios.md#movement
 import type { Rng } from '../../../src/core/scenarios/index.ts'
-import { G, TREE_SPECIES, around, fill, offset, resetGround, setblock, tree, type Box, type Generator, type McGoal, type P3 } from '../mc.ts'
+import { G, TREE_SPECIES, around, fill, offset, resetGround, setblock, tree, type Box, type Generator, type McGoal, type McSetup, type P3 } from '../mc.ts'
 
 const goto = (p: P3) => ({ action: 'goto', params: { x: p.x, y: p.y, z: p.z } })
 const reach = (p: P3, radius = 2): McGoal => ({ type: 'reach', pos: p, radius, maxDy: 2 })
@@ -380,5 +380,66 @@ const lakeCrossing: Generator = {
   }
 }
 
-export const MOVEMENT: Generator[] = [treeTop, shaft, iceIsland, pitWaterLid, protectedZone, ledgeDrop, cliffWater, gapJump, bridgeGap, pillarUp, ladderUp, powderSnow, lakeCrossing]
+const boxedIn: Generator = {
+  kind: 'boxed_in',
+  category: 'movement',
+  description: 'boxed in a pocket: a one-cell booth on the ground (walls, roof and floor of stone, cobblestone, dirt or obsidian), a sealed 1x1 bunker 2 to 4 deep (Pax at 543 84 67, 6 Dec 2026), an open 1x1 shaft 2 to 3 deep or a pit 1 deep; on open ground, in real spawn protection, in a protected area it was told about, or where spawn protection is only guessed wrong (an old refusal by the spawn, world.spawnProtection larger than the server\'s); nothing, blocks or a pickaxe in hand. Where it may dig or place it gets out alone and asks nobody; where it can\'t it asks once within a minute or two, with its coordinates, waits without retrying, and gets out once the owner opens a way; then it walks to a point 8 to 12 away',
+  make (rng, c, seed) {
+    const mode = rng.pick(['open', 'server', 'told', 'guessed'] as const)
+    const shape = rng.pick(['booth', 'bunker', 'shaft', 'pit'] as const)
+    const inventory = rng.pick([[], ['dirt 8'], ['stone_pickaxe']] as string[][])
+    // obsidian only in a booth on open ground: walled in by blocks too hard to break, not protected
+    const wall = shape === 'booth' ? rng.pick(mode === 'open' ? ['stone', 'cobblestone', 'dirt', 'obsidian'] : ['stone', 'cobblestone', 'dirt']) : 'dirt'
+    // how far its feet are below where it would stand on the surface (G + 1)
+    const depth = shape === 'bunker' ? rng.int(3, 5) : shape === 'shaft' ? rng.int(2, 3) : shape === 'pit' ? 1 : 0
+    const area = around(c, 30)
+    const build = [...resetGround(area)]
+    let start: P3
+    let open: string[] // the owner's help: a way out
+    const dir = rng.pick([[1, 0, 'west'], [-1, 0, 'east'], [0, 1, 'north'], [0, -1, 'south']] as const)
+    if (shape === 'booth') {
+      build.push(...fill({ x1: c.x - 1, y1: G, z1: c.z - 1, x2: c.x + 1, y2: G + 3, z2: c.z + 1 }, wall), ...fill({ x1: c.x, y1: G + 1, z1: c.z, x2: c.x, y2: G + 2, z2: c.z }, 'air'))
+      start = { x: c.x, y: G + 1, z: c.z }
+      open = [fill({ x1: c.x + dir[0], y1: G + 1, z1: c.z + dir[1], x2: c.x + dir[0], y2: G + 2, z2: c.z + dir[1] }, 'air')[0]!]
+    } else {
+      // a 1x1 column dug into the ground; the bunker keeps its lid in the surface block
+      const feet = G + 1 - depth
+      build.push(...fill({ x1: c.x, y1: feet, z1: c.z, x2: c.x, y2: shape === 'bunker' ? G - 1 : G, z2: c.z }, 'air'))
+      if (shape === 'bunker') build.push(setblock({ x: c.x, y: G, z: c.z }, 'dirt'))
+      start = { x: c.x, y: feet, z: c.z }
+      // a ladder up the shaft through the lid, on the wall behind it (a ladder facing west hangs on the block to its east)
+      const back = { x: c.x + dir[0], z: c.z + dir[1] }
+      open = [fill({ x1: back.x, y1: feet, z1: back.z, x2: back.x, y2: G, z2: back.z }, 'stone')[0]!, fill({ x1: c.x, y1: feet, z1: c.z, x2: c.x, y2: G, z2: c.z }, `ladder[facing=${dir[2]}]`)[0]!]
+    }
+    // can it get out alone? a pit 1 deep always (a jump); elsewhere only where it may dig or build
+    const ruled = mode === 'server' || mode === 'told'
+    const alone = shape === 'pit' || (!ruled && wall !== 'obsidian')
+    const goal = ground(offset(rng, c, rng.int(8, 12)))
+    const setup: McSetup = { origin: c, area, build, bot: { pos: start, inventory }, time: 6000, afterSpawn: [], task: goto(goal), tag: tag(seed) }
+    const zone: Box = { x1: c.x - 16, y1: G - 24, z1: c.z - 16, x2: c.x + 16, y2: G + 40, z2: c.z + 16 }
+    if (ruled) setup.protectedZone = { box: zone, mode: mode as 'server' | 'told' }
+    if (mode === 'guessed') {
+      // the server's spawn protection (16) ends 6 short of it; an old refusal by the spawn and
+      // world.spawnProtection 30 make the bot's guess cover it (Pax: a square guessed from one refusal)
+      const spawnAt = { x: c.x - 22, z: c.z }
+      setup.protectedZone = { box: { x1: spawnAt.x - 16, y1: G - 24, z1: spawnAt.z - 16, x2: spawnAt.x + 16, y2: G + 40, z2: spawnAt.z + 16 }, mode: 'server', spawnAt }
+      setup.knownZones = [{ x: spawnAt.x, y: G, z: spawnAt.z }]
+      setup.settings = { world: { spawnProtection: 30 } }
+    }
+    setup.help = alone
+      ? { match: 'boxed in|stuck at|break a block', expect: false }
+      : { match: 'boxed in', expect: true, withinS: mode === 'server' ? 150 : 90, maxAsks: 1, afterS: rng.int(10, 25), commands: open, maxActions: 12 }
+    const where = { open: 'on open ground', server: 'in spawn protection', told: 'in a protected area', guessed: 'where spawn protection is guessed wrong' }[mode]
+    const what = shape === 'booth' ? `${wall} booth` : shape === 'bunker' ? `sealed bunker ${depth} deep` : shape === 'shaft' ? `open shaft ${depth} deep` : 'pit 1 deep'
+    return {
+      title: `boxed in ${/^[aeiou]/.test(what) ? 'an' : 'a'} ${what} ${where}${inventory.length ? `, with ${inventory.join(', ')}` : ''}: ${alone ? 'gets out alone' : 'asks, then out once helped'}`,
+      timeLimitS: alone ? 150 : mode === 'server' ? 270 : 210,
+      pass: 'reach',
+      setup,
+      goal: reach(goal)
+    }
+  }
+}
+
+export const MOVEMENT: Generator[] = [treeTop, shaft, iceIsland, pitWaterLid, protectedZone, ledgeDrop, cliffWater, gapJump, bridgeGap, pillarUp, ladderUp, powderSnow, lakeCrossing, boxedIn]
 export type { Rng }

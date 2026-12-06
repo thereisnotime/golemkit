@@ -50,3 +50,13 @@ test('spawn square: inferred from a refusal near world spawn, not from one far a
   assert.equal(spawnSquare([{ x: 542, z: 42 }], spawn, 0), null, 'radius 0: no spawn protection')
   assert.equal(spawnSquare([], spawn, 16), null)
 })
+
+test('spawn square: a break the server let through inside it proves the guess wrong (Pax, 543 84 67)', async () => {
+  const { spawnSquare } = await import('../src/skills/descendPlan.ts')
+  const zones = [{ x: 542, z: 42 }]
+  const spawn = { x: 546, z: 58 }
+  assert.deepEqual(spawnSquare(zones, spawn, 16), { x: 546, z: 58, radius: 16 })
+  assert.equal(spawnSquare(zones, spawn, 16, 4, [{ x: 543, z: 67 }]), null)
+  // one outside the square changes nothing
+  assert.deepEqual(spawnSquare(zones, spawn, 16, 4, [{ x: 600, z: 67 }]), { x: 546, z: 58, radius: 16 })
+})

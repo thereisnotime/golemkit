@@ -20,7 +20,7 @@ bunker SHALL refuse a spot with water or lava in or beside the opening, and SHAL
 - **THEN** bunker fails with the water's position
 
 ### Requirement: Stuck watchdog
-With `unstick.enabled` on, when the bot stays within `unstick.radius` blocks for `unstick.minutes` while at least `unstick.failures` actions failed, more than worked, and it is not sheltering in a sealed pit at night, the reflexes SHALL log the 3x3x4 blocks around its feet and run one unstick step every `unstick.stepSeconds`: the local planner (out of water or a hazard, off a tree or perch, up to the sky), a short random walk, and a whisper to an online owner at most every `unstick.reportMinutes`, then start over. A bot that is dry, not up a tree and has room to walk around SHALL only walk. The `unstick.noopRepeats`-th success in a row of the same action with the same result in that spot, and every one after it, SHALL count as a failure (0 turns this off).
+With `unstick.enabled` on, when the bot stays within `unstick.radius` blocks for `unstick.minutes` while at least `unstick.failures` actions failed, more than worked, and it is not sheltering in a sealed pit at night, the reflexes SHALL log the 3x3x4 blocks around its feet and run one unstick step every `unstick.stepSeconds`: the local planner (out of water or a hazard, off a tree or perch, up to the sky), a short random walk, and a whisper to an online owner at most every `unstick.reportMinutes`, then start over (boxed in, boxed_in runs instead; see Boxed in). A bot that is dry, not up a tree and has room to walk around SHALL only walk. The `unstick.noopRepeats`-th success in a row of the same action with the same result in that spot, and every one after it, SHALL count as a failure (0 turns this off).
 
 #### Scenario: Four hours in a shaft
 - **WHEN** the bot has not moved for 10 minutes in a flooded shaft while go_home and upgrade_tools keep failing
@@ -119,3 +119,21 @@ Burning out of the fire block with no water bucket, the reflexes SHALL run `leav
 #### Scenario: Lava beside the second block
 - **WHEN** the second block down has lava beside it
 - **THEN** the bunker stops digging there
+
+### Requirement: Boxed in
+When the bot has stayed within `unstick.radius` blocks for `unstick.boxedSeconds` (default 40) in a pocket of 4 cells or fewer to walk on, not sheltering on purpose, and the local planner finds no way down to the ground or up to the sky with what it may do there (walking, dropping, jumping, swimming, digging where it may break, pillaring where it may place), the reflexes SHALL run boxed_in at once, whatever failed or not, above behaviours, hooks and the LLM and below a player's command and the other reflexes. boxed_in SHALL first try the planner's ways out. Then it SHALL ask once, to the online owners or in chat when none is online, with its coordinates ("I'm boxed in at X Y Z in protected ground and can't dig here; could you break a block next to me or move me?", or why it can't get out when the ground is not protected), hold the body without retrying, look every `unstick.boxedCheckSeconds` (default 10) whether a way opened and take it, and remind at most every `unstick.boxedRemindMinutes` (default 30).
+
+#### Scenario: Pax at 543 84 67
+- **WHEN** the bot stands in a one-cell pocket under a lid it may not break or place in, for 40 seconds
+- **THEN** it asks once with its coordinates within about a minute, starts no other action while it waits, and walks out once the owner breaks a block next to it
+
+#### Scenario: Not protected after all
+- **WHEN** the pocket is boxed in only by the inferred spawn square and the server lets a test break through
+- **THEN** it digs out without asking anyone
+
+### Requirement: No plan ends in a cage
+A local plan to a cell, or a partial plan toward one, SHALL never end where the rules (no breaking, no placing) would keep it in: a cell it could not leave by walking, dropping, jumping or swimming and could neither dig nor pillar out of, while it could if the ground were not protected.
+
+#### Scenario: A hole in spawn protection
+- **WHEN** the goal is the bottom of a 1x1 hole 4 deep in protected ground
+- **THEN** the planner does not drop into it; a partial plan stops at the rim

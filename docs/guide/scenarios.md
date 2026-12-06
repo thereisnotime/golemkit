@@ -10,7 +10,7 @@ problem the bot runs into belongs to one of three categories, each owned by one 
 
 | category | the problem | examples |
 |---|---|---|
-| movement | can't get from here to there | tree tops, flooded or sealed shafts, frozen lakes, protected ground, drops and cliffs, gaps, chasms, ladders, sheer blocks, powder snow |
+| movement | can't get from here to there | tree tops, flooded or sealed shafts, frozen lakes, protected ground, drops and cliffs, gaps, chasms, ladders, sheer blocks, powder snow, boxed in |
 | safety | not safe right now | night without gear, mob groups, skeletons in the open, creepers, low health, drowned |
 | needs | missing something it needs | no weapon, wood, tools, food or bed; a gate that waits forever |
 
@@ -130,6 +130,7 @@ stuck time (seconds spent within 1.5 blocks for 15 s or more while the goal was 
 | `ladder` | the goal on a deepslate brick block 5 to 12 high (too hard to dig by hand), a ladder or vines up one face |
 | `powder_snow` | spawned inside powder snow: a drift on the ground or a hollow sunk into it (1 to 4 deep, 3x3 to 13x13, solid or in strips with dry ground between) or a 1x1 shaft; nothing, blocks, or a shovel |
 | `lake_crossing` | a lake 8 to 20 wide, 3 to 8 deep, between it and the goal: land round one end, round both ends, or spanning the cell; 40% start on the lake bed a few blocks out. Proves travel's air breaks (water dearer after each, `settings.travel`) take it round the water instead of along the same lake bed again |
+| `boxed_in` | boxed in a one-cell booth (stone, cobblestone, dirt or obsidian), a sealed 1x1 bunker 3 to 5 deep, an open 1x1 shaft 2 to 3 deep or a pit 1 deep; on open ground, in real spawn protection (the run makes ScnOwner an operator: a server with no operators protects nothing), in a protected area it was told about, or where spawn protection is only guessed wrong; nothing, blocks or a pickaxe; walk 8 to 12 away. Where it can get out alone, any ask for help fails the run; where it can't, it must ask once within 90 s (150 s in spawn protection), start at most 12 actions while it waits, and the run opens a way 10 to 25 s after the ask (Pax at 543 84 67) |
 
 An earlier `powder_snow` scenario put the snow between the bot and the goal and was dropped:
 mineflayer's physics treats powder snow as a full block, so the bot walked over it and the scenario

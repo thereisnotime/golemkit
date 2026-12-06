@@ -4,7 +4,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
-  planLocal, situation, unstickGoals, localMoveSettings, windowAround, fallHurt, Grid, AIR_MAX, LOCAL_MOVE_DEFAULTS,
+  planLocal, situation, unstickGoals, localMoveSettings, windowAround, fallHurt, trapped, boxedByRules, boxedVerdict, Grid, AIR_MAX, LOCAL_MOVE_DEFAULTS,
   type LCell, type LocalWorld, type LocalOptions, type LocalPlan, type V
 } from '../src/skills/localPlan.ts'
 
@@ -452,4 +452,82 @@ test('window: 17 wide, a third below the feet; leans down for get_down and up fo
 test('breath: digging down out of a flooded shaft does not count as air (the water follows)', () => {
   const p = planLocal(floodedSealed(2, COBBLE_HAND, STONE_PICK).view(), { x: 0, y: 2, z: 0 }, { kind: 'breath' }, opts({ blocks: 0, health: 10 }))
   assert.ok(!moves(p).includes('digDown'), moves(p).join(' '))
+})
+
+// ---------------------------------------------------------------- boxed in (Pax, 543 84 67, 6 Dec 2026)
+
+/** Protected ground: may not break or place (spawn protection, a recorded zone). */
+const P = (c: LCell): LCell => ({ ...c, noBreak: true, noPlace: true })
+/** Every cell protected, as inside spawn protection. */
+function protectedView (w: World): LocalWorld {
+  return w.view({ cell: (x, y, z) => { const c = w.get(x, y, z); return c.kind === 'air' ? { ...c, noPlace: true } : P(c) } })
+}
+/** A one-cell pocket 3 below the surface (feet at y -3, head -2, a lid at -1): Pax's sealed bunker. */
+const pocket = () => new World().box(0, -3, 0, 0, -2, 0, AIR)
+
+test('boxed in: a sealed one-cell pocket in protected ground, no way out, and the rules are what keep it in', () => {
+  const w = pocket()
+  const g = new Grid(protectedView(w))
+  const at = { x: 0, y: -3, z: 0 }
+  assert.equal(trapped(g, at, { canDig: true, blocks: 1, digCapMs: 10_000 }), true)
+  assert.equal(boxedByRules(g, at, { canDig: true, blocks: 1, digCapMs: 10_000 }), true)
+  const v = boxedVerdict(g, at, opts({ blocks: 1 }))
+  assert.equal(v.boxed, true)
+  assert.equal(v.protected, true)
+  assert.match(v.why, /protected/)
+})
+
+test('boxed in: the same pocket on open ground digs out, not boxed', () => {
+  const w = pocket()
+  const v = boxedVerdict(w.view(), { x: 0, y: -3, z: 0 }, opts())
+  assert.equal(v.boxed, false)
+  assert.equal(trapped(new Grid(w.view()), { x: 0, y: -3, z: 0 }, { canDig: true, blocks: 0, digCapMs: 10_000 }), false)
+})
+
+test('boxed in: walled in by bedrock, not protected, says why', () => {
+  const w = new World().box(-1, -1, -1, 1, 3, 1, BEDROCK).box(0, 0, 0, 0, 1, 0, AIR)
+  const v = boxedVerdict(w.view(), { x: 0, y: 0, z: 0 }, opts())
+  assert.equal(v.boxed, true)
+  assert.equal(v.protected, false)
+  assert.match(v.why, /too hard/)
+  const v2 = boxedVerdict(w.view(), { x: 0, y: 0, z: 0 }, opts({ canDig: false }))
+  assert.match(v2.why, /may not dig/)
+})
+
+test('boxed in: protected, but a hole in the floor drops it into a room it walks out of: not boxed, the drop is the way', () => {
+  // beside the feet a niche with a 2 deep hole in its floor, into a tunnel out to the open side
+  const w = pocket().box(1, -5, 0, 1, -2, 0, AIR).box(1, -5, 1, 1, -4, 8, AIR)
+  const v = boxedVerdict(protectedView(w), { x: 0, y: -3, z: 0 }, opts())
+  assert.equal(v.boxed, false, v.why)
+})
+
+test('boxed in: protected open shaft 2 deep with blocks: may not pillar, so boxed; on open ground it pillars out', () => {
+  const w = new World().box(0, -2, 0, 0, -1, 0, AIR)
+  const at = { x: 0, y: -2, z: 0 }
+  const v = boxedVerdict(protectedView(w), at, opts({ blocks: 4 }))
+  assert.equal(v.boxed, true)
+  assert.equal(v.protected, true)
+  const free = boxedVerdict(w.view(), at, opts({ blocks: 4, canDig: false }))
+  assert.equal(free.boxed, false, free.why)
+  assert.match(free.why, /pillar/)
+})
+
+test('boxed in: one deep in protected ground jumps out: not boxed', () => {
+  const w = new World().box(0, -1, 0, 0, -1, 0, AIR)
+  const v = boxedVerdict(protectedView(w), { x: 0, y: -1, z: 0 }, opts())
+  assert.equal(v.boxed, false, v.why)
+})
+
+test('no plan ends in a cage: a cell goal at the bottom of a 1x1 hole in protected ground is never reached by dropping in', () => {
+  // a 4 deep 1x1 hole beside the bot, all protected: it could drop in, but not climb, dig or pillar out
+  const w = new World().box(3, -4, 0, 3, -1, 0, AIR)
+  const p = planLocal(protectedView(w), { x: 0, y: 0, z: 0 }, { kind: 'cell', at: { x: 3, y: -4, z: 0 } }, opts({ blocks: 8 }))
+  assert.ok(!(p.ok && p.complete), `planned into the cage: ${moves(p).join(' ')}`)
+  // on open ground it goes (it can dig out again)
+  const q = planLocal(w.view(), { x: 0, y: 0, z: 0 }, { kind: 'cell', at: { x: 3, y: -4, z: 0 } }, opts())
+  assert.ok(q.ok && q.complete)
+  // and a partial plan toward it stops at the rim
+  const t = planLocal(protectedView(w), { x: -4, y: 0, z: 0 }, { kind: 'toward', at: { x: 3, y: -4, z: 0 }, within: 0 }, opts())
+  assert.ok(t.ok)
+  assert.equal(end(t, { x: -4, y: 0, z: 0 }).y, 0)
 })

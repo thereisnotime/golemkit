@@ -102,6 +102,8 @@ async function main (): Promise<number> {
   const driver = new McScenarioDriver({ rcon, bot: bot!, dataDir: join(outDir, 'bots'), log })
   const ac = new AbortController()
   process.once('SIGINT', () => { log('stopping after this scenario (Ctrl-C again to quit now)'); ac.abort(); process.once('SIGINT', () => process.exit(130)) })
+  // a timeout or kill: the same (the scenario's teardown resets the world spawn and deops the owner)
+  process.once('SIGTERM', () => { log('stopping after this scenario (terminated)'); ac.abort() })
 
   const results: ScenarioResult[] = []
   for (const spec of scenarios) {

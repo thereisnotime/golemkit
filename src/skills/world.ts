@@ -221,6 +221,11 @@ export async function digBlock (bot: Bot, block: Block, signal: AbortSignal, set
     const n = bot.registry.blocksByStateId[d.type]?.name
     refused = d.type === 0 || n === 'air' || n === 'cave_air' ? null : d.type
   }
+  // Vanilla refuses at the start of the dig (spawn protection): the block is sent back then and
+  // nothing after, while mineflayer has already set the cell to air; an accepted dig is followed
+  // by air. So the original block as the last word, with no air after it, is a refusal too.
+  const original = (block as { stateId?: number }).stateId
+  const echoOnly = () => refused !== null && original !== undefined && refused === original && isReplaceable(bot.blockAt(pos)?.name ?? 'air')
   const actScope = new Scope('dig', signal)
   actScope.on(bot._client, 'block_change', onChange)
   try {
@@ -246,12 +251,14 @@ export async function digBlock (bot: Bot, block: Block, signal: AbortSignal, set
     }
     checkAborted(signal)
     await sleep(settleMs, signal)
+    // the original block sent back and nothing since: give a late air update a moment more
+    if (echoOnly()) await sleep(500, signal)
   } finally {
     actScope.dispose()
   }
   // A refusal is the old block coming back and staying. Some servers (NeoForge) echo the block
   // when digging starts and then send air, so only the last update counts (onChange resets on air).
-  if (refused !== null && !isReplaceable(bot.blockAt(pos)?.name ?? 'air')) {
+  if (echoOnly() || (refused !== null && !isReplaceable(bot.blockAt(pos)?.name ?? 'air'))) {
     try { (bot.world as any).setBlockStateId(pos, refused) } catch {}
     throw new DigRefusedError(block.name)
   }

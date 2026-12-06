@@ -18,6 +18,7 @@ import { escorting } from './bodyguard.ts'
 import { pillarRefusalHere, wearOf } from './hazard.ts'
 import { burning } from './clutch.ts'
 import { placeAt, digBlock } from './world.ts'
+import { protectedHere } from './localMove.ts'
 import { runInline, sprintAway } from './escape.ts'
 import { hasRanged, weaponFlags } from './weapons.ts'
 
@@ -337,10 +338,12 @@ export const shelterAction = defineAction({
   async run (ctx, p) {
     const { bot, agent, log } = ctx
     const notes: string[] = []
-    if (agent.protectedAreas.isProtected(bot.entity.position)) {
+    // protection as the movement planner reads it (zones and the inferred spawn square), so a
+    // bunker never goes where the planner would not dig out of it again
+    if (protectedHere(bot, agent, bot.entity.position)) {
       const home = getHome(agent)
       const me = bot.entity.position
-      const out = exitPoint(me, home && sameDimension(bot, home) ? home : null, q => agent.protectedAreas.isProtected({ x: q.x, y: me.y, z: q.z }), { maxDist: safetyOf(agent).maxExitWalk, margin: 6 })
+      const out = exitPoint(me, home && sameDimension(bot, home) ? home : null, q => !!protectedHere(bot, agent, { x: q.x, y: me.y, z: q.z }), { maxDist: safetyOf(agent).maxExitWalk, margin: 6 })
       if (!out) return fail('protected here and no way out close by')
       if (!await walkTo(ctx, out.x, null, out.z)) return fail(`couldn't walk out of the protected area to ${out.x} ${out.z}`)
       notes.push(`walked out of the protected area to ${fmtPos(bot.entity.position)}`)

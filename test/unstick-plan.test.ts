@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
   sheltered, unstickSettings, newStuckWatch, noteStuckSample,
-  noteStuckResult, unstickDue, afterUnstick, unstickLadder, describeSurroundings, UNSTICK_DEFAULTS, type Cell
+  noteStuckResult, unstickDue, afterUnstick, unstickLadder, describeSurroundings, boxedCheckDue, boxedAsk, boxedReminder, UNSTICK_DEFAULTS, type Cell
 } from '../src/skills/unstickPlan.ts'
 import { noteUnreachableTree, isUnreachableTree, treeReachSettings } from '../src/skills/treePlan.ts'
 import { planTripPrep, tripSettings } from '../src/core/trip.ts'
@@ -24,7 +24,12 @@ test('sheltered: a sealed pit at night is where it stays; by day, flooded or ope
 test('unstickSettings: defaults and bounds', () => {
   assert.deepEqual(unstickSettings(undefined), UNSTICK_DEFAULTS)
   const s = unstickSettings({ minutes: 5, radius: 2, failures: 1, stepSeconds: 10, reportMinutes: 30, enabled: false })
-  assert.deepEqual(s, { enabled: false, stuckMs: 300_000, radius: 2, failures: 1, stepMs: 10_000, reportMs: 1_800_000, noopRepeats: 3 })
+  assert.deepEqual(s, { enabled: false, stuckMs: 300_000, radius: 2, failures: 1, stepMs: 10_000, reportMs: 1_800_000, noopRepeats: 3, boxedMs: 40_000, boxedCheckMs: 10_000, boxedRemindMs: 1_800_000 })
+  const b = unstickSettings({ boxedSeconds: 20, boxedCheckSeconds: 5, boxedRemindMinutes: 60 })
+  assert.equal(b.boxedMs, 20_000)
+  assert.equal(b.boxedCheckMs, 5000)
+  assert.equal(b.boxedRemindMs, 3_600_000)
+  assert.equal(unstickSettings({ boxedSeconds: 1 }).boxedMs, UNSTICK_DEFAULTS.boxedMs)
   assert.equal(unstickSettings({ noopRepeats: 0 }).noopRepeats, 0)
   assert.equal(unstickSettings({ minutes: 0 }).stuckMs, UNSTICK_DEFAULTS.stuckMs)
 })
@@ -123,4 +128,23 @@ test('watchdog: the same success over and over in one spot is no progress (Pax "
   f = noteStuckResult(f, false, 'flee|y', s)
   f = noteStuckResult(f, true, 'flee|x', s)
   assert.equal(f.noops, 0)
+})
+
+test('boxed in: looked at after boxedSeconds in a pocket, whatever failed; never with room to walk, while busy, or before the watch', () => {
+  const s = unstickSettings({})
+  let w = noteStuckSample(newStuckWatch(), { x: 543, y: 84, z: 67 }, 0, s)
+  const pocket = { reach: 1, pocket: 4, busy: false }
+  assert.equal(boxedCheckDue(w, 30_000, s, pocket), false, 'not yet')
+  assert.equal(boxedCheckDue(w, 40_000, s, pocket), true, 'no failures needed')
+  assert.equal(boxedCheckDue(w, 40_000, s, { ...pocket, reach: 12 }), false, 'room to walk')
+  assert.equal(boxedCheckDue(w, 40_000, s, { ...pocket, busy: true }), false, 'busy (sheltering, a step running)')
+  w = { ...w, nextAt: 70_000 }
+  assert.equal(boxedCheckDue(w, 60_000, s, pocket), false, 'after a step: the step gap')
+  assert.equal(boxedCheckDue(newStuckWatch(), 60_000, s, pocket), false, 'no anchor')
+})
+
+test('boxed in: the ask names the coordinates and what would help; protected ground says it may not dig', () => {
+  assert.equal(boxedAsk('543 84 67', { protected: true, why: '' }), "I'm boxed in at 543 84 67 in protected ground and can't dig here; could you break a block next to me or move me?")
+  assert.match(boxedAsk('1 2 3', { protected: false, why: 'walled in by blocks too hard to break' }), /at 1 2 3 and can't get out \(walled in by blocks too hard to break\)/)
+  assert.match(boxedReminder('1 2 3', 31), /Still boxed in at 1 2 3 \(31 min\)/)
 })

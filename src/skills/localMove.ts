@@ -7,12 +7,12 @@ import type { Bot } from 'mineflayer'
 import { Vec3 } from 'vec3'
 import type { ActionContext, ActionResult, Agent, Scope as ScopeT } from '../core/index.ts'
 import { ok, fail, fmtPos, sleep, checkAborted, Scope, oxygen, itemName, setPathFailHandler, type PathFailOutcome } from '../core/index.ts'
-import { planLocal, windowAround, localMoveSettings, situation, Grid, AIR_MAX, type LCell, type LocalGoal, type LocalPlan, type LStep, type V, type Situation, type LocalMoveSettings } from './localPlan.ts'
+import { planLocal, windowAround, localMoveSettings, situation, boxedVerdict, Grid, AIR_MAX, type LCell, type LocalGoal, type LocalPlan, type LocalOptions, type LStep, type V, type Situation, type LocalMoveSettings, type BoxedVerdict } from './localPlan.ts'
 import { hazardOf } from './hazardPlan.ts'
 import { FILLER } from './sealPlan.ts'
 import { wearOf } from './hazard.ts'
 import { digBlock, DigRefusedError, findItem } from './world.ts'
-import { inSquare } from './descendPlan.ts'
+import { inSquare, type Square } from './descendPlan.ts'
 import { spawnSquareOf } from './descend.ts'
 import { keepWhenPathing } from '../adapters/minecraft-java/noBreak.ts'
 import { drive, halt } from './steer.ts'
@@ -146,13 +146,37 @@ export function settingsOf (agent: Agent): LocalMoveSettings {
   return localMoveSettings((agent.settings as { localMove?: unknown } | undefined)?.localMove)
 }
 
+/**
+ * Whether the bot may not break or place at `pos`, as the movement planner reads it: inside a
+ * recorded protected zone (unless the server let a break through right there) or inside the
+ * inferred spawn-protection square (descendPlan.spawnSquare). One reading for every mover, so a
+ * shelter never digs in where the planner would not dig out again. 'zone' and 'square' say which.
+ */
+export function protectionAt (agent: Agent, pos: { x: number, y: number, z: number }, square: Square | null): 'zone' | 'square' | null {
+  const areas = agent.protectedAreas
+  if (areas?.isProtected(pos) && !areas.allowedNear(pos, 1)) return 'zone'
+  if (inSquare(pos, square)) return 'square'
+  return null
+}
+
+/** protectionAt for this bot now (its inferred spawn square). */
+export function protectedHere (bot: Bot, agent: Agent, pos: { x: number, y: number, z: number }): 'zone' | 'square' | null {
+  const square = (() => { try { return spawnSquareOf(bot, agent) } catch { return null } })()
+  return protectionAt(agent, pos, square)
+}
+
+export interface GridOptions {
+  /** Read the inferred spawn square as unprotected (only to find the block to test it with). */
+  liftSquare?: boolean
+}
+
 /** The window around the feet as a planner grid. */
-export function gridHere (bot: Bot, agent: Agent, s: LocalMoveSettings, goal?: LocalGoal): { grid: Grid, feet: V } {
+export function gridHere (bot: Bot, agent: Agent, s: LocalMoveSettings, goal?: LocalGoal, go: GridOptions = {}): { grid: Grid, feet: V } {
   const f = feetCell(bot)
   const feet = { x: f.x, y: f.y, z: f.z }
   const win = windowAround(feet, s, goal)
   const wear = wearOf(bot)
-  const square = (() => { try { return spawnSquareOf(bot, agent) } catch { return null } })()
+  const square = go.liftSquare ? null : (() => { try { return spawnSquareOf(bot, agent) } catch { return null } })()
   const refused = refusedOf(bot)
   const creative = bot.game?.gameMode === 'creative'
   const effects = (bot.entity as { effects?: unknown }).effects ?? {}
@@ -176,7 +200,7 @@ export function gridHere (bot: Bot, agent: Agent, s: LocalMoveSettings, goal?: L
     const b = bot.blockAt(pos)
     if (!b) return { kind: 'unknown' }
     const name = b.name
-    const isProtected = !!agent.protectedAreas?.isProtected(pos) || inSquare(pos, square)
+    const isProtected = protectionAt(agent, pos, square) !== null
     const noBreak = isProtected || refused.has(`${x},${y},${z}`) || keepWhenPathing(name)
     const base = { name, noBreak, noPlace: isProtected }
     if (name === 'lava') return { kind: 'lava', name }
@@ -185,7 +209,8 @@ export function gridHere (bot: Bot, agent: Agent, s: LocalMoveSettings, goal?: L
     if (name === 'powder_snow') return wear.leatherBoots ? { kind: 'solid', ...base, digMs: digMsOf(b) } : { kind: 'hazard', ...base, digMs: digMsOf(b) }
     if (b.boundingBox !== 'block' && hazardOf(name, wear)) return { kind: 'hazard', ...base, digMs: digMsOf(b) }
     if (b.boundingBox === 'block') return { kind: 'solid', ...base, digMs: digMsOf(b) }
-    return { kind: 'air', name }
+    // air carries the rule too: pillaring and bridging place into air (protected air is no place to build)
+    return isProtected ? { kind: 'air', name, noPlace: true } : { kind: 'air', name }
   }
   const sky = new Map<string, boolean>()
   const top = win.origin.y + win.size.y
@@ -206,10 +231,9 @@ export function gridHere (bot: Bot, agent: Agent, s: LocalMoveSettings, goal?: L
   return { grid: new Grid({ ...win, cell, skyAbove }), feet }
 }
 
-/** Plans from where the bot stands. */
-export function planHere (bot: Bot, agent: Agent, goal: LocalGoal, s = settingsOf(agent)): LocalPlan {
-  const { grid, feet } = gridHere(bot, agent, s, goal)
-  return planLocal(grid, feet, goal, {
+/** The planner's options for this bot now: what it may dig, the blocks it carries, air, health. */
+export function optionsHere (bot: Bot, agent: Agent, s = settingsOf(agent)): LocalOptions {
+  return {
     canDig: !!agent.canDig && bot.game?.gameMode !== 'adventure',
     blocks: agent.settings?.canPlace === false ? 0 : Math.min(64, fillerCount(bot)),
     air: Math.round(oxygen(bot) * AIR_MAX / 20),
@@ -221,7 +245,75 @@ export function planHere (bot: Bot, agent: Agent, goal: LocalGoal, s = settingsO
     maxNodes: s.maxNodes,
     maxMs: s.maxMs,
     now: () => performance.now()
-  })
+  }
+}
+
+/** Plans from where the bot stands. */
+export function planHere (bot: Bot, agent: Agent, goal: LocalGoal, s = settingsOf(agent)): LocalPlan {
+  const { grid, feet } = gridHere(bot, agent, s, goal)
+  return planLocal(grid, feet, goal, optionsHere(bot, agent, s))
+}
+
+/**
+ * The block to test a guessed protection with, when only the inferred spawn square stands in the
+ * way of a plan to `goal`: the first dig only the square protects on a way out by digging, or, when
+ * the way needs placing (pillaring out of an open shaft), any breakable block beside it in the
+ * square. A break let through lifts the whole square (descendPlan.spawnSquare). Undefined when the
+ * square is not what stands in the way.
+ */
+export function guessedDig (bot: Bot, agent: Agent, goal: LocalGoal, s = settingsOf(agent)): V | undefined {
+  const square = (() => { try { return spawnSquareOf(bot, agent) } catch { return null } })()
+  if (!square || !agent.canDig) return undefined
+  const lifted = gridHere(bot, agent, s, goal, { liftSquare: true })
+  const o = optionsHere(bot, agent, s)
+  const guessed = (c: V) => protectionAt(agent, c, square) === 'square'
+  const digging = planLocal(lifted.grid, lifted.feet, goal, { ...o, blocks: 0 })
+  const dig = digging.ok ? digging.steps.flatMap(st => st.dig).find(guessed) : undefined
+  if (dig || !planLocal(lifted.grid, lifted.feet, goal, o).ok) return dig
+  const f = lifted.feet
+  for (const dy of [1, 0]) {
+    for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
+      const c = { x: f.x + dx, y: f.y + dy, z: f.z + dz }
+      const b = bot.blockAt(new Vec3(c.x, c.y, c.z)) as { boundingBox?: string, diggable?: boolean, hardness?: number | null, name: string } | null
+      if (b && b.boundingBox === 'block' && b.diggable !== false && b.hardness !== null && b.hardness !== undefined && b.hardness >= 0 && b.hardness < 3 && !keepWhenPathing(b.name) && guessed(c)) return c
+    }
+  }
+  return undefined
+}
+
+/**
+ * Boxed in where it stands (localPlan.boxedVerdict): no way down to the ground or up to the sky
+ * with what it may do here. `squareOnly`: the inferred spawn square is all that keeps it in (with
+ * the square read as free there is a way out); localMove tests it with one break on its way out.
+ */
+export function boxedHere (bot: Bot, agent: Agent, s = settingsOf(agent)): BoxedVerdict & { squareOnly: boolean } {
+  const o = optionsHere(bot, agent, s)
+  const { grid, feet } = gridHere(bot, agent, s, { kind: 'ground' })
+  const v = boxedVerdict(grid, feet, o)
+  if (!v.boxed || !v.protected) return { ...v, squareOnly: false }
+  const squareOnly = ([{ kind: 'ground' }, { kind: 'sky' }] as LocalGoal[]).some(goal => guessedDig(bot, agent, goal, s) !== undefined)
+  return { ...v, squareOnly }
+}
+
+/**
+ * Tries one break at `at` to test a guessed protection (the inferred spawn square): refused, the
+ * spot is recorded as protected for sure; let through, as not protected, and the square is gone
+ * for this bot (descendPlan.spawnSquare). Returns which.
+ */
+export async function testBreak (bot: Bot, agent: Agent, at: V, signal: AbortSignal): Promise<'refused' | 'allowed' | 'failed'> {
+  const b = bot.blockAt(new Vec3(at.x, at.y, at.z))
+  if (!b || b.boundingBox !== 'block') return 'failed'
+  try {
+    const tool = (bot.pathfinder as { bestHarvestTool?: (b: unknown) => unknown } | undefined)?.bestHarvestTool?.(b)
+    if (tool) await bot.equip(tool as never, 'hand').catch(() => {})
+    await digBlock(bot, b, signal, 900)
+  } catch (e) {
+    checkAborted(signal)
+    if (e instanceof DigRefusedError) { refusedOf(bot).add(key(at)); agent.markProtected?.(new Vec3(at.x, at.y, at.z), { confirmed: true }); return 'refused' }
+    return 'failed'
+  }
+  agent.markAllowed?.(new Vec3(at.x, at.y, at.z))
+  return 'allowed'
 }
 
 /** Where the bot stands, for the stuck watchdog: free to walk around, in water, up a tree. */
@@ -385,13 +477,25 @@ export async function localMove (ctx: MoveCtx, goal: LocalGoal, o: LocalMoveOpti
   const done = (okay: boolean, reached: boolean, msg: string): LocalMoveResult => ({ ...(okay ? ok(msg) : fail(msg)), reached, moved: moved() })
   let lastEnd = ''
   let why = ''
+  let tested = false
   try {
     for (let round = 0; round < tries; round++) {
       checkAborted(signal)
       if (o.maxRise !== undefined && Math.floor(bot.entity.position.y) - startY >= o.maxRise) return done(false, false, `rose ${o.maxRise} blocks and still not there, at ${fmtPos(bot.entity.position)}`)
       const plan = planHere(bot, agent, goal, s)
       log.debug(`local move (${o.why ?? goal.kind}) at ${fmtPos(feetCell(bot))}: ${plan.why}, ${plan.nodes} nodes${plan.steps.length ? `: ${plan.steps.map(x => x.move).join(' ')}` : ''}`)
-      if (!plan.ok) return done(false, false, `${plan.why} (${goalText(goal)}), at ${fmtPos(bot.entity.position)}`)
+      if (!plan.ok) {
+        // spawn protection here may only be guessed (descendPlan.spawnSquare): when the guess is all
+        // that stands in the way, one break settles it (let through: the square is gone, plan again)
+        const test = tested ? undefined : guessedDig(bot, agent, goal, s)
+        if (test) {
+          tested = true
+          const t = await testBreak(bot, agent, test, signal)
+          log.info(`no way out but through the guessed spawn protection; test break at ${fmtPos(test)}: ${t === 'allowed' ? 'let through, not protected after all' : t}`)
+          if (t === 'allowed') { round--; continue }
+        }
+        return done(false, false, `${plan.why} (${goalText(goal)}), at ${fmtPos(bot.entity.position)}`)
+      }
       if (plan.complete && !plan.steps.length) return done(true, true, round ? `got there: ${fmtPos(bot.entity.position)} (${goalText(goal)})` : `already there (${goalText(goal)})`)
       const endKey = key(plan.steps[plan.steps.length - 1]!.to)
       if (!plan.complete && endKey === lastEnd) return done(false, false, `no further (${goalText(goal)}), at ${fmtPos(bot.entity.position)}`)
@@ -412,7 +516,7 @@ export async function localMove (ctx: MoveCtx, goal: LocalGoal, o: LocalMoveOpti
         }
         if (!arrived || !same(feetCell(bot), st.to)) {
           all = false
-          if (!why) why = `${st.move} ended at ${fmtPos(feetCell(bot))}, not ${fmtPos(st.to)}`
+          if (!why) why = `${st.move} ended at ${fmtPos(feetCell(bot))}, not ${fmtPos(st.to)}${st.dig.length ? ` (dug: ${st.dig.map(c => `${fmtPos(c)} ${bot.blockAt(new Vec3(c.x, c.y, c.z))?.name ?? '?'}`).join(', ')})` : ''}`
           log.debug(`local move: ${why}; planning again`)
           break
         }

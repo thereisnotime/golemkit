@@ -2,7 +2,7 @@ import type { Bot } from 'mineflayer'
 import type { ActionContext, ActionResult } from '../core/index.ts'
 import { defineSkill, defineAction, z, noParams, ok, fail, goals, goto, fmtPos, sleep, checkAborted } from '../core/index.ts'
 import { findItem, placeAt, digBlock, DigRefusedError, gotoWithin } from './world.ts'
-import { sheltered, describeSurroundings, type Cell } from './unstickPlan.ts'
+import { sheltered, describeSurroundings, unstickSettings, boxedAsk, boxedReminder, type Cell } from './unstickPlan.ts'
 import { clockStopped } from './daylight.ts'
 import { safetySettings } from './safetyPlan.ts'
 import type { ClockAgent } from '../core/index.ts'
@@ -15,7 +15,8 @@ import { burning, hasWaterBucket } from './clutch.ts'
 import { lavaDigRefusal, DIG_NEIGHBOURS } from './hazardPlan.ts'
 import { installDescend } from './descend.ts'
 import { unstickGoals, type LocalGoal } from './localPlan.ts'
-import { localMove, installLocalMove, situationHere, fillerBlock, pillarUp, isFiller } from './localMove.ts'
+import { localMove, installLocalMove, situationHere, fillerBlock, pillarUp, isFiller, protectedHere, boxedHere, feetCell } from './localMove.ts'
+import { helpDesk } from '../brains/npc/help.ts'
 import { sealRead, sealSpotOffsets, type SealCell, type SealKit, type SealRead } from './sealPlan.ts'
 import { findStandable } from './navigation.ts'
 
@@ -309,7 +310,9 @@ const bunker = defineAction({
   async run (ctx, { depth, maxMinutes, untilDay }) {
     const { bot, agent, signal, log } = ctx
     if (!agent.canDig) return fail('digging is disabled for this bot')
-    if (agent.protectedAreas.isProtected(bot.entity.position)) return fail("can't dig in here (protected area); move away first")
+    // the movement planner's reading of protection (zones and the inferred spawn square): where it
+    // would not break the seal again, a bunker is a cage (Pax, 543 84 67, 6 Dec 2026)
+    if (protectedHere(bot, agent, bot.entity.position)) return fail("can't dig in here (protected area); move away first")
     let start = bot.entity.position.floored()
     const roof = roofAbove(bot, 12)
     if (roof !== null) return fail(`already under cover (a block ${roof - start.y} above me); use climb_out to get to the surface`)
@@ -332,6 +335,8 @@ const bunker = defineAction({
       if (wetOpening(bot, start)) return fail(`${why}; and water by the spot at ${fmtPos(start)} too`)
       moved = `moved ${Math.round(spot.dist)} blocks to ${fmtPos(start)} (${why}), `
     }
+    const guard = protectedHere(bot, agent, start.offset(0, -1, 0))
+    if (guard) return fail(`${moved}protected ground here (${guard === 'square' ? 'spawn protection' : 'a protected area'}): I could dig in but not out again`)
     // Not where water can run into the opening above the lid: Pax's bunker by a pond on 29 Nov 2026
     // flooded over the seal and it sat in the shaft for four hours (checked above).
     markShelterSpot(bot, start, true) // until it ends sealed: a death or a give-up here sends the next try elsewhere
@@ -438,6 +443,8 @@ async function shortWalk (ctx: ActionContext): Promise<ActionResult> {
       if (cellAt(bot, q.offset(0, -1, 0)) !== 'solid' || cellAt(bot, q) !== 'air' || cellAt(bot, q.offset(0, 1, 0)) !== 'air') continue
       try {
         await gotoWithin(bot, new goals.GoalBlock(q.x, q.y, q.z), signal, 15_000)
+        // "walked to" the spot it stood on was a success that changed nothing (Pax, boxed in, 6 Dec 2026)
+        if (bot.entity.position.distanceTo(p.offset(0.5, 0, 0.5)) < 1.5) break
         return ok(`walked to ${fmtPos(bot.entity.position)}`)
       } catch (e) { checkAborted(signal); break }
     }
@@ -486,6 +493,64 @@ const unstick = defineAction({
   }
 })
 
+/**
+ * Boxed in where it may not dig or place, or can't (localPlan.boxedVerdict): the stuck watchdog's
+ * step for a cage. The ways out it has first (moveOut: a drop, a jump, a pillar where placing is
+ * allowed, digging where the ground is not protected); where only the inferred spawn square keeps
+ * it in, one test break settles that guess; then one ask to the online owners with its coordinates
+ * (public chat when none is online: anyone can break a block),
+ * and a quiet wait holding the body (no behaviour, LLM continuation or retry burns turns on it),
+ * looking every unstick.boxedCheckSeconds whether a way opened, a reminder at most every
+ * unstick.boxedRemindMinutes. A player's command still goes first; the wait comes back after it.
+ */
+const boxedIn = defineAction({
+  name: 'boxed_in',
+  capabilities: ['move'],
+  description: 'Boxed in (used by the stuck watchdog): try the ways out it has (drop, jump, pillar where placing is allowed, dig where the ground is not protected, a test break where protection is only guessed), then ask an online owner once, with its coordinates, to break a block next to it or move it, and wait quietly until a way opens.',
+  params: z.object({
+    why: z.string().max(300).optional().describe('what it is stuck on, for the log')
+  }),
+  internal: true,
+  longRunning: true,
+  async run (ctx) {
+    const { bot, agent, signal, log } = ctx
+    const s = unstickSettings(agent.settings.unstick)
+    const tryOut = async (): Promise<ActionResult | null> => { const r = await moveOut(ctx); return r.ok ? r : null }
+    let r = await tryOut()
+    if (r) return ok(`got out: ${r.message}`)
+    // moveOut has tried every way out, and settled a guessed spawn protection with a test break
+    let v = boxedHere(bot, agent)
+    if (!v.boxed) return fail(`not boxed in (${v.why}), but the way out failed`)
+    const desk = helpDesk(agent)
+    const start = bot.entity.position.clone()
+    const at = () => fmtPos(feetCell(bot))
+    const since = Date.now()
+    const open = () => desk.recent(Date.now()).some(a => a.behavior === 'boxed_in' && !a.sortedAt && a.to.length > 0)
+    const ask = (): boolean => !!desk.ask({ behavior: 'boxed_in', key: 'boxed in', reason: v.why, goal: 'get out of where I am boxed in', text: boxedAsk(at(), v), fallbackSay: true }, Date.now()) || open()
+    log.info(`boxed in at ${at()}: ${v.why}; asking for help and waiting`)
+    let told = ask()
+    let lastWord = Date.now()
+    const done = (msg: string): ActionResult => { if (told) desk.success('boxed_in', Date.now()); return ok(msg) }
+    for (;;) {
+      await sleep(s.boxedCheckMs, signal)
+      if (bot.entity.position.distanceTo(start) > 1.5) {
+        const p = situationHere(bot, agent)
+        if (!p || p.reach > 4) return done(`out: at ${fmtPos(bot.entity.position)} after ${Math.round((Date.now() - since) / 60_000)} min boxed in`)
+      }
+      v = boxedHere(bot, agent)
+      if (!v.boxed) {
+        r = await tryOut()
+        if (r) return done(`a way opened after ${Math.round((Date.now() - since) / 60_000)} min boxed in: ${r.message}`)
+      }
+      if (!told) { told = ask(); if (told) lastWord = Date.now() } else if (Date.now() - lastWord >= s.boxedRemindMs) {
+        const owner = agent.owners.find(o => (bot.players as Record<string, unknown> | undefined)?.[o])
+        if (owner) agent.whisper(owner, boxedReminder(at(), Math.round((Date.now() - since) / 60_000)))
+        lastWord = Date.now()
+      }
+    }
+  }
+})
+
 const getDown = defineAction({
   name: 'get_down',
   capabilities: ['move'],
@@ -524,7 +589,7 @@ const leaveHazard = defineAction({
 export const survival = () => defineSkill({
   name: 'survival',
   description: 'Eating, sleeping, emergency pillars, getting air, and getting out of holes, water, hazards and off heights (the local planner).',
-  actions: [eat, sleepInBed, wake, pillar, climbOut, bunker, air, leaveHazard, unstick, getDown],
+  actions: [eat, sleepInBed, wake, pillar, climbOut, bunker, air, leaveHazard, unstick, boxedIn, getDown],
   // the pathfinder's drop limit follows health, hurting drops cost, the spawn square is no-break (descend.ts);
   // when the pathfinder finds no way and the bot hasn't moved, the local planner takes over (localMove.ts)
   setup: (agent, bot, scope) => { installDescend(agent, bot as Bot, scope); installLocalMove(agent, bot as Bot, scope) },

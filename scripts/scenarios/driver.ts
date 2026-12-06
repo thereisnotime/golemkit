@@ -74,7 +74,14 @@ export class McScenarioDriver implements ScenarioDriver<McSetup, McGoal> {
     await this.cmd(`kill ${inBox(s.area)}`, false)
     for (const c of s.build) await this.cmd(c)
     await this.cmd(`kill ${inBox(s.area)}`, false) // items dropped by the rebuild
-    if (s.protectedZone?.mode === 'server') await this.cmd(`setworldspawn ${s.origin.x} ${G + 1} ${s.origin.z}`)
+    // real spawn protection: the world spawn here, and an operator on the list (a vanilla or
+    // NeoForge server with no operators protects nothing); the owner, who never joins, is made one
+    let opped = false
+    if (s.protectedZone?.mode === 'server') {
+      const at = s.protectedZone.spawnAt ?? s.origin
+      await this.cmd(`setworldspawn ${at.x} ${G + 1} ${at.z}`)
+      opped = /made .* operator/i.test(await this.cmd(`op ${OWNER_NAME}`, false))
+    }
 
     // the bot in place, with a brainless login (so nothing acts before it is ready)
     const runDir = join(this.o.dataDir, spec.id.replace(/[/#]/g, '-'))
@@ -117,6 +124,7 @@ export class McScenarioDriver implements ScenarioDriver<McSetup, McGoal> {
     if (s.bot.home) setHome(agent, { x: s.bot.home.x, y: s.bot.home.y, z: s.bot.home.z })
     agent.protectedAreas.clear()
     if (s.protectedZone?.mode === 'told') agent.protectedAreas.add({ x: s.origin.x, y: G, z: s.origin.z }, { confirmed: true })
+    for (const z of s.knownZones ?? []) agent.protectedAreas.add(z, { confirmed: true })
     let violation: string | null = null
     const deathFns: (() => void)[] = []
     agent.adapter.on('death', () => { for (const f of deathFns) f() })
@@ -142,11 +150,42 @@ export class McScenarioDriver implements ScenarioDriver<McSetup, McGoal> {
     // how often each action started (setup.maxActions: a loop fails the run), and since when the current one runs
     const started: Record<string, number> = {}
     let currentSince = 0
+    // setup.help: the bot's asks, the owner's help after the first, actions started while it waits
+    const help = s.help
+    const t0 = Date.now()
+    let asks = 0
+    let askedAt = 0
+    let helped = false
+    let waitingActions = 0
     agent.on('actionStart', (info: { name: string }) => {
       started[info.name] = (started[info.name] ?? 0) + 1
       currentSince = Date.now()
       violation ??= actionLimitBroken(started, s.maxActions)
+      if (askedAt && !helped) waitingActions++
     })
+    if (help) {
+      const re = new RegExp(help.match, 'i')
+      agent.on('chatOut', (m: { to?: string, message: string }) => {
+        if ((m.to && m.to !== OWNER_NAME) || !re.test(m.message)) return
+        asks++
+        log(`  asked the owner (${Math.round((Date.now() - t0) / 1000)} s): ${m.message.slice(0, 160)}`)
+        if (!help.expect) { violation ??= `asked for help though it could get out alone: ${m.message.slice(0, 120)}`; return }
+        if (asks > (help.maxAsks ?? 1)) violation ??= `asked ${asks} times (at most ${help.maxAsks ?? 1})`
+        if (askedAt) return
+        askedAt = Date.now()
+        setTimeout(() => {
+          if (stopped) return
+          if (help.maxActions !== undefined && waitingActions > help.maxActions) violation ??= `started ${waitingActions} actions while it waited for help (at most ${help.maxActions})`
+          helped = true
+          log(`  the owner helps: ${(help.commands ?? []).join('; ').slice(0, 160)}`)
+          void (async () => {
+            for (const c of help.commands ?? []) await this.cmd(c, false)
+            // then the owner gives the walk again (it may have run out of tries while boxed in)
+            setTimeout(() => { if (stopped) return; const again = issued >= 3; issued = 0; if (again) giveTask() }, 15_000)
+          })()
+        }, (help.afterS ?? 15) * 1000)
+      })
+    }
     // mobs that spawned at the scenario's time while the bot was put in place are not the scenario's
     await this.cmd(`kill ${inBox(s.area, 'type=!player,type=!item')}`, false)
     await connect(agent)
@@ -208,15 +247,19 @@ export class McScenarioDriver implements ScenarioDriver<McSetup, McGoal> {
       },
       goal: async () => view().then(v => v ? goalHolds(spec.goal, v) : false),
       endGoal: async () => view().then(v => v && spec.endGoal ? goalHolds(spec.endGoal, v) : false),
-      violation: () => violation,
+      violation: () => {
+        if (!violation && help?.expect && !askedAt && Date.now() - t0 > (help.withinS ?? 90) * 1000) violation = `no ask for help within ${help.withinS ?? 90} s`
+        return violation
+      },
       onDeath: fn => { deathFns.push(fn) },
-      details: () => ({ start: s.bot.pos, end: lastPos, tasksGiven: issued, ...(s.maxActions ? { actionsStarted: started } : {}), ...(agent.lastDeathReport ? { deathCause: agent.lastDeathReport.summary } : {}) }),
+      details: () => ({ start: s.bot.pos, end: lastPos, tasksGiven: issued, ...(help ? { asks, askedAfterS: askedAt ? Math.round((askedAt - t0) / 1000) : null, actionsWhileWaiting: waitingActions } : {}), ...(s.maxActions ? { actionsStarted: started } : {}), ...(agent.lastDeathReport ? { deathCause: agent.lastDeathReport.summary } : {}) }),
       stop: async () => {
         stopped = true
         await agent.stop().catch(() => {})
         await pause(500)
         await this.cmd(`kill ${inBox(s.area)}`, false)
         if (s.protectedZone?.mode === 'server') await this.cmd(`setworldspawn ${TESTSERVER.worldSpawn.x} ${TESTSERVER.worldSpawn.y} ${TESTSERVER.worldSpawn.z}`, false)
+        if (opped) await this.cmd(`deop ${OWNER_NAME}`, false)
         await this.cmd(`forceload remove ${forceloadArgs(s.area)}`, false)
         for (const k of Object.keys(s.gamerules ?? {})) if (k in SCENARIO_GAMERULES) await this.cmd(`gamerule ${k} ${SCENARIO_GAMERULES[k as keyof typeof SCENARIO_GAMERULES]}`, false)
         agent.protectedAreas.clear()

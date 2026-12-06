@@ -91,6 +91,11 @@ export interface LocalOptions {
   /** Aqua affinity: no dig penalty with the head under water. */
   aquaAffinity?: boolean
   maxNodes: number
+  /**
+   * Plan as if nothing were protected (noBreak and noPlace ignored): only to tell whether the
+   * rules are what keeps it in (boxedVerdict), never to run.
+   */
+  ignoreRules?: boolean
   /** Time budget, ms (needs `now`). */
   maxMs?: number
   now? (): number
@@ -442,10 +447,19 @@ export function planLocal (world: LocalWorld | Grid, start: V, goal: LocalGoal, 
     if (!(g.floor(x, y - 1, z) || l.placed) || g.hurtsBeside(x, y, z)) return false
     return roomy(x, y, z)
   }
+  // A plan never ends where the rules (protected ground: no digging, no placing) would keep it
+  // in: a drop into a 1x1 hole or a pit inside spawn protection is a cage (boxedByRules). Memo per cell.
+  const cageMemo = new Map<number, boolean>()
+  const caged = (l: Label): boolean => {
+    const i = g.idx(l.x, l.y, l.z)
+    let v = cageMemo.get(i)
+    if (v === undefined) { v = boxedByRules(g, l, { canDig: o.canDig, blocks: l.blocks, digCapMs: o.digCapMs }); cageMemo.set(i, v) }
+    return v
+  }
   const atGoal = (l: Label): boolean => {
     switch (goal.kind) {
-      case 'cell': case 'toward': return dist(l, goal.at) <= range + 1e-9 && !g.wet(l.x, l.y + 1, l.z)
-      case 'cells': return goalCells!.has(`${l.x},${l.y},${l.z}`)
+      case 'cell': case 'toward': return dist(l, goal.at) <= range + 1e-9 && !g.wet(l.x, l.y + 1, l.z) && (o.ignoreRules || l.parent < 0 || !caged(l))
+      case 'cells': return goalCells!.has(`${l.x},${l.y},${l.z}`) && (o.ignoreRules || l.parent < 0 || !caged(l))
       case 'sky': return dryStand(l) && g.openSky(l.x, l.y, l.z)
       case 'dry': return dryStand(l)
       case 'ground': return dryStand(l) && !(g.f(l.x, l.y - 1, l.z) & F_TREE)
@@ -516,7 +530,7 @@ export function planLocal (world: LocalWorld | Grid, start: V, goal: LocalGoal, 
     if (++nodes > o.maxNodes) { cut = `gave up after ${o.maxNodes} nodes`; break }
     if (o.maxMs !== undefined && o.now && (nodes & 255) === 0 && o.now() - startAt! > o.maxMs) { cut = `gave up after ${o.maxMs} ms`; break }
     const p = progress(l)
-    if (p !== null && p < bestP - 1e-9 && !g.wet(l.x, l.y + 1, l.z) && !l.inHaz) { bestP = p; best = l }
+    if (p !== null && p < bestP - 1e-9 && !g.wet(l.x, l.y + 1, l.z) && !l.inHaz && (o.ignoreRules || !caged(l))) { bestP = p; best = l }
     expand(l, id)
   }
 
@@ -562,7 +576,7 @@ export function planLocal (world: LocalWorld | Grid, start: V, goal: LocalGoal, 
       if (k === K_AIR || k === K_WATER || k === K_CLIMB) return 0
       if (k !== K_SOLID && k !== K_HAZARD) return Infinity
       if (!o.canDig && k === K_SOLID) return Infinity
-      if (g.flags[i]! & F_NOBREAK) return Infinity
+      if ((g.flags[i]! & F_NOBREAK) && !o.ignoreRules) return Infinity
       const t = g.dig[i]!
       if (!Number.isFinite(t) || t * 50 > o.digCapMs) return Infinity
       if (g.lavaBeside(cx, cy, cz)) return Infinity
@@ -642,7 +656,7 @@ export function planLocal (world: LocalWorld | Grid, start: V, goal: LocalGoal, 
         if (lnd && !g.hazardBeside(nx, lnd.y, nz)) push('drop', { x: nx, y: lnd.y, z: nz }, base + t + fallTicks(lnd.fall), { dig, digTicks: t, damage: lnd.damage })
       }
       // or a block under the next cell first
-      if (l.blocks > 0 && onGround && !inWater && !inHazard && (below === K_AIR || below === K_WATER) && !(g.f(nx, y - 1, nz) & F_NOPLACE)) {
+      if (l.blocks > 0 && onGround && !inWater && !inHazard && (below === K_AIR || below === K_WATER) && (o.ignoreRules || !(g.f(nx, y - 1, nz) & F_NOPLACE))) {
         push('bridge', { x: nx, y, z: nz }, WALK + BRIDGE + t, { dig, digTicks: t, place: { x: nx, y: y - 1, z: nz }, blocks: 1, placed: true })
       }
     }
@@ -693,7 +707,7 @@ export function planLocal (world: LocalWorld | Grid, start: V, goal: LocalGoal, 
     // pillar: in water too (swim up a block and place one under the feet: raising the floor of a
     // flooded shaft keeps it standing, so digging the lid is 5 times faster than afloat)
     // (in water only below the surface: at the top it can't swim a whole block up into the air)
-    if (l.blocks > 0 && onGround && !inHazard && (feetK === K_AIR || (feetK === K_WATER && g.k(x, y + 2, z) === K_WATER)) && !(g.f(x, y, z) & F_NOPLACE)) {
+    if (l.blocks > 0 && onGround && !inHazard && (feetK === K_AIR || (feetK === K_WATER && g.k(x, y + 2, z) === K_WATER)) && (o.ignoreRules || !(g.f(x, y, z) & F_NOPLACE))) {
       const dig: V[] = []
       const t = clear(x, y + 2, z, dig)
       if (Number.isFinite(t)) push('pillar', { x, y: y + 1, z }, PILLAR + (feetK === K_WATER ? 4 : 0) + t, { dig, digTicks: t, place: { x, y, z }, blocks: 1, placed: true })
@@ -799,6 +813,123 @@ export function unstickGoals (s: Situation): LocalGoal[] {
   out.push({ kind: 'ground' })
   if (!s.sky) out.push({ kind: 'sky' })
   return out
+}
+
+// ---------------------------------------------------------------- boxed in
+
+/** A pocket this small or smaller (cells it can walk to) may be a cage; more room is never one. */
+export const POCKET_REACH = 4
+/** Cells it can walk to that count as out of a cage. */
+const FREE_REACH = 12
+
+export interface CageOptions { canDig: boolean, blocks: number, digCapMs: number }
+
+/**
+ * Whether the body can't leave `at` by walking, stepping up, dropping or swimming, and can't dig
+ * or pillar its way from any cell it can walk to (a body cell beside it it may break, or a block
+ * to place under itself where placing is allowed). Out: FREE_REACH cells to walk on, or the edge
+ * of the window. `ignoreRules` reads noBreak and noPlace as absent. Pure.
+ */
+export function trapped (world: LocalWorld | Grid, at: V, o: CageOptions, ignoreRules = false): boolean {
+  const g = world instanceof Grid ? world : new Grid(world)
+  const body = (x: number, y: number, z: number) => g.passable(x, y, z) && g.passable(x, y + 1, z)
+  const stands = (x: number, y: number, z: number) => g.floor(x, y - 1, z) || g.isWater(x, y, z) || g.k(x, y, z) === K_CLIMB
+  const diggable = (x: number, y: number, z: number): boolean => {
+    const i = g.idx(x, y, z)
+    if (i < 0 || !o.canDig) return false
+    const k = g.kind[i]!
+    if (k !== K_SOLID && k !== K_HAZARD) return false
+    if ((g.flags[i]! & F_NOBREAK) && !ignoreRules) return false
+    const t = g.dig[i]!
+    return Number.isFinite(t) && t * 50 <= o.digCapMs && !g.lavaBeside(x, y, z)
+  }
+  const edge = (x: number, z: number) => x - g.ox <= 1 || z - g.oz <= 1 || g.ox + g.sx - 1 - x <= 1 || g.oz + g.sz - 1 - z <= 1
+  const seen = new Set<number>([g.idx(at.x, at.y, at.z)])
+  const queue: V[] = [at]
+  for (let i = 0; i < queue.length; i++) {
+    const p = queue[i]!
+    if (edge(p.x, p.z) || seen.size >= FREE_REACH) return false
+    // dig out: a cell beside the feet or head, above the head, or under the feet
+    for (const [dx, dz] of SIDES) if (diggable(p.x + dx, p.y, p.z + dz) || diggable(p.x + dx, p.y + 1, p.z + dz)) return false
+    if (diggable(p.x, p.y + 2, p.z) || diggable(p.x, p.y - 1, p.z)) return false
+    // pillar or bridge: a block to place where placing is allowed
+    if (o.blocks > 0 && (ignoreRules || !(g.f(p.x, p.y, p.z) & F_NOPLACE)) && g.floor(p.x, p.y - 1, p.z) && g.passable(p.x, p.y + 2, p.z)) return false
+    const next: V[] = []
+    // swim or climb straight up and down
+    if ((g.isWater(p.x, p.y, p.z) || g.k(p.x, p.y, p.z) === K_CLIMB) && body(p.x, p.y + 1, p.z)) next.push({ x: p.x, y: p.y + 1, z: p.z })
+    if (body(p.x, p.y - 1, p.z) && (g.isWater(p.x, p.y - 1, p.z) || g.k(p.x, p.y - 1, p.z) === K_CLIMB || g.k(p.x, p.y - 1, p.z) === K_AIR)) {
+      // fall down this column to where it lands
+      let y = p.y - 1
+      while (y > g.oy && body(p.x, y - 1, p.z) && !stands(p.x, y, p.z)) y--
+      if (stands(p.x, y, p.z)) next.push({ x: p.x, y, z: p.z })
+    }
+    for (const [dx, dz] of SIDES) {
+      for (const dy of [0, 1, -1, -2, -3]) {
+        const q = { x: p.x + dx, y: p.y + dy, z: p.z + dz }
+        if (!body(q.x, q.y, q.z)) continue
+        if (dy === 1 && !g.passable(p.x, p.y + 2, p.z)) continue
+        if (dy < 0) {
+          let clear = true
+          for (let h = 0; h >= dy; h--) if (!body(q.x, p.y + h, q.z)) { clear = false; break }
+          if (!clear) continue
+        }
+        if (!stands(q.x, q.y, q.z)) {
+          // walking off an edge into a deeper fall lands further down (a way out of the cage too)
+          if (dy !== -3) continue
+          let y = q.y
+          while (y > g.oy && body(q.x, y - 1, q.z) && !stands(q.x, y, q.z)) y--
+          if (!stands(q.x, y, q.z)) continue
+          q.y = y
+        }
+        next.push(q)
+        break
+      }
+    }
+    for (const q of next) {
+      const qi = g.idx(q.x, q.y, q.z)
+      if (qi < 0) return false // out of the window: out of the cage
+      if (seen.has(qi)) continue
+      seen.add(qi)
+      queue.push(q)
+    }
+  }
+  return true
+}
+
+/** Caged at `at` by the rules alone: trapped as things are, free if it might dig and build here. Pure. */
+export function boxedByRules (world: LocalWorld | Grid, at: V, o: CageOptions): boolean {
+  const g = world instanceof Grid ? world : new Grid(world)
+  return trapped(g, at, o) && !trapped(g, at, o, true)
+}
+
+export interface BoxedVerdict {
+  /** No plan out (down to the ground or up to the sky) with what it may do here. */
+  boxed: boolean
+  /** It would get out if it might dig or place here: protected ground is what keeps it in. */
+  protected: boolean
+  /** One line: why, for the logs and the owner. */
+  why: string
+}
+
+/**
+ * Boxed in at `start`: the local planner finds no way down to the ground or up to the sky (walking,
+ * dropping, jumping, swimming, digging where it may, pillaring where it may place). `protected`
+ * when the same plan with the rules lifted gets out. Pure (a few planner runs).
+ */
+export function boxedVerdict (world: LocalWorld | Grid, start: V, o: LocalOptions): BoxedVerdict {
+  const g = world instanceof Grid ? world : new Grid(world)
+  const goals: LocalGoal[] = [{ kind: 'ground' }, { kind: 'sky' }]
+  if (g.isWater(start.x, start.y, start.z) || g.isWater(start.x, start.y + 1, start.z)) goals.unshift({ kind: 'dry' })
+  for (const goal of goals) {
+    const p = planLocal(g, start, goal, o)
+    if (p.ok && p.complete) return { boxed: false, protected: false, why: `a way out: ${p.steps.map(x => x.move).filter((m, i, a) => a.indexOf(m) === i).join(', ') || 'already out'}` }
+  }
+  for (const goal of goals) {
+    const p = planLocal(g, start, goal, { ...o, ignoreRules: true })
+    if (p.ok && p.complete) return { boxed: true, protected: true, why: 'in protected ground, where it may not dig or place' }
+  }
+  const why = !o.canDig && o.blocks <= 0 ? "it may not dig and has no blocks to build with" : !o.canDig ? 'it may not dig' : 'walled in by blocks too hard to break'
+  return { boxed: true, protected: false, why }
 }
 
 // ---------------------------------------------------------------- settings

@@ -57,11 +57,22 @@ export interface UnstickSettings {
    * pit, every run a success without a step, and the watchdog never fired.
    */
   noopRepeats: number
+  /**
+   * Boxed in (a pocket of POCKET_REACH cells or fewer and no way out with what it may do here:
+   * localPlan.boxedVerdict) for this long, ms: the boxed_in step at once, whatever failed or not.
+   * Pax sat 130 minutes in a one-cell pit on 6 Dec 2026 before the watchdog's ten minutes and
+   * failure counts let it say anything.
+   */
+  boxedMs: number
+  /** While boxed in: look whether a way opened this often, ms. */
+  boxedCheckMs: number
+  /** While boxed in: remind the owner at most this often, ms. */
+  boxedRemindMs: number
 }
 
-export const UNSTICK_DEFAULTS: UnstickSettings = { enabled: true, stuckMs: 10 * 60_000, radius: 3, failures: 3, stepMs: 30_000, reportMs: 60 * 60_000, noopRepeats: 3 }
+export const UNSTICK_DEFAULTS: UnstickSettings = { enabled: true, stuckMs: 10 * 60_000, radius: 3, failures: 3, stepMs: 30_000, reportMs: 60 * 60_000, noopRepeats: 3, boxedMs: 40_000, boxedCheckMs: 10_000, boxedRemindMs: 30 * 60_000 }
 
-/** settings.unstick (minutes, radius, failures, stepSeconds, reportMinutes, noopRepeats, enabled). */
+/** settings.unstick (minutes, radius, failures, stepSeconds, reportMinutes, noopRepeats, boxedSeconds, boxedCheckSeconds, boxedRemindMinutes, enabled). */
 export function unstickSettings (raw: unknown): UnstickSettings {
   const r = (raw ?? {}) as Record<string, unknown>
   const num = (v: unknown, lo: number, hi: number, d: number) => typeof v === 'number' && Number.isFinite(v) && v >= lo && v <= hi ? v : d
@@ -73,7 +84,10 @@ export function unstickSettings (raw: unknown): UnstickSettings {
     failures: Math.round(num(r.failures, 0, 100, d.failures)),
     stepMs: num(r.stepSeconds, 5, 3600, d.stepMs / 1000) * 1000,
     reportMs: num(r.reportMinutes, 1, 1440, d.reportMs / 60_000) * 60_000,
-    noopRepeats: Math.round(num(r.noopRepeats, 0, 1000, d.noopRepeats))
+    noopRepeats: Math.round(num(r.noopRepeats, 0, 1000, d.noopRepeats)),
+    boxedMs: num(r.boxedSeconds, 5, 3600, d.boxedMs / 1000) * 1000,
+    boxedCheckMs: num(r.boxedCheckSeconds, 2, 600, d.boxedCheckMs / 1000) * 1000,
+    boxedRemindMs: num(r.boxedRemindMinutes, 5, 1440, d.boxedRemindMs / 60_000) * 60_000
   }
 }
 
@@ -170,6 +184,39 @@ export function afterUnstick (w: StuckWatch, step: UnstickStepName, now: number,
     nextAt: now + s.stepMs,
     ...(step === 'report' ? { lastReportAt: now } : {})
   }
+}
+
+// ---------------------------------------------------------------- boxed in
+
+export interface BoxedNow {
+  /** Cells it can walk to (localPlan.situation reach). */
+  reach: number
+  /** Pocket size that may be a cage (localPlan.POCKET_REACH). */
+  pocket: number
+  /** Sealed in at night on purpose, sleeping, dead, or an unstick step running. */
+  busy: boolean
+}
+
+/**
+ * Whether to look closer (localPlan.boxedVerdict, a few planner runs) at a bot that may be boxed
+ * in: watched long enough in one spot (boxedMs) and in a pocket of `pocket` cells or fewer. Pure.
+ */
+export function boxedCheckDue (w: StuckWatch, now: number, s: UnstickSettings, n: BoxedNow): boolean {
+  if (!s.enabled || !w.anchor || n.busy) return false
+  if (now - w.since < s.boxedMs || now < w.nextAt) return false
+  return n.reach <= n.pocket
+}
+
+/** What to tell the owner when boxed in, with its coordinates. Pure. */
+export function boxedAsk (at: string, verdict: { protected: boolean, why: string }): string {
+  return verdict.protected
+    ? `I'm boxed in at ${at} in protected ground and can't dig here; could you break a block next to me or move me?`
+    : `I'm boxed in at ${at} and can't get out (${verdict.why}); could you break a block next to me or move me?`
+}
+
+/** The reminder, at most every boxedRemindMs. Pure. */
+export function boxedReminder (at: string, minutes: number): string {
+  return `Still boxed in at ${at} (${minutes} min); a block broken next to me, or a lift out, is all I need.`
 }
 
 /** "stone stone dirt / ..." a compact picture of the cells around the feet, layer by layer from below. Pure. */

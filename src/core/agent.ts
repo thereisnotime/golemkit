@@ -82,6 +82,8 @@ export type AgentEvents = {
   chatOut: (msg: { to?: string, message: string }) => void
   /** The server refused a block break here and the area is now avoided (see markProtected). */
   protectedArea: (pos: { x: number, y: number, z: number }) => void
+  /** The server let a break through near a protected area: that spot is not protected after all (see markAllowed). */
+  allowedArea: (pos: { x: number, y: number, z: number }) => void
   stopped: () => void
   /** A setting was changed in game (config_set / config_reset); key is the dotted path or '*'. */
   settingsChanged: (key: string) => void
@@ -680,6 +682,17 @@ export class Agent extends TypedEmitter<AgentEvents> {
     this.emit('protectedArea', pos)
     this.log.info('server refuses block breaking here, not digging in this area anymore', { at: fmtPos(pos) })
     this.adapter.replan?.()
+  }
+
+  /**
+   * Records that the server let a block break through here (no refusal came back). Near a
+   * recorded zone this corrects a guess: the inferred spawn-protection square and the local
+   * movement planner stop treating the spot as protected.
+   */
+  markAllowed (pos: { x: number, y: number, z: number }): void {
+    if (!this.protectedAreas.allow(pos)) return
+    this.log.debug('the server let a break through near a protected area: that spot is not protected', { at: fmtPos(pos) })
+    this.emit('allowedArea', pos)
   }
 
   isOwner (player: string): boolean {

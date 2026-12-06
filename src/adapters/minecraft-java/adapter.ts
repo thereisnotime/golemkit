@@ -102,6 +102,11 @@ export class MinecraftJavaAdapter implements GameAdapter {
     }
 
     this.platform.attach?.(bot, ctx)
+    // mineflayer-pathfinder calls removeAllListeners('diggingCompleted', fn) to remove fn; Node
+    // ignores the second argument and dropped every dig listener, the refusal watcher's among them
+    // (refused digs went unseen in spawn protection). Remove only the listener it names.
+    const removeAll = bot.removeAllListeners.bind(bot)
+    bot.removeAllListeners = ((event?: string | symbol, fn?: unknown) => typeof fn === 'function' && event !== undefined ? bot.off(event as never, fn as never) : removeAll(event as never)) as typeof bot.removeAllListeners
     bot.loadPlugin(pf.pathfinder)
     const loaded = new Set<unknown>()
     for (const skill of agent.definition.skills) {
@@ -155,7 +160,7 @@ export class MinecraftJavaAdapter implements GameAdapter {
       sprintByFood()
       bot.on('health', sprintByFood)
       this.sessionCleanups.push(() => bot.off('health', sprintByFood))
-      this.sessionCleanups.push(watchRefusedDigs(bot, (pos) => agent.markProtected(pos)))
+      this.sessionCleanups.push(watchRefusedDigs(bot, (pos) => agent.markProtected(pos), (pos) => agent.markAllowed(pos)))
       try { this.sessionCleanups.push(this.capture.session(bot)) } catch (e) { agent.log.warn(`journal: ${(e as Error).message}`) }
       for (const fn of [...this.spawnFns]) fn()
     })

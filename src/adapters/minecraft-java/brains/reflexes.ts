@@ -18,8 +18,9 @@
 // cobweb for over a second, it steps out (leave_hazard), whatever runs.
 import { defineBrain, PRIORITY, nearestHostile, isHostile, FLYING, needsSurvival, fmtPos, type ActionInfo, type ActionResult } from '../../../core/index.ts'
 import { bestFood, isClimbingOut, keepClimbing, shelteredHere, surroundingsText, burnNeed } from '../../../skills/survival.ts'
-import { situationHere } from '../../../skills/localMove.ts'
-import { newStuckWatch, noteStuckResult, noteStuckSample, unstickDue, afterUnstick, unstickSettings } from '../../../skills/unstickPlan.ts'
+import { situationHere, boxedHere } from '../../../skills/localMove.ts'
+import { POCKET_REACH } from '../../../skills/localPlan.ts'
+import { newStuckWatch, noteStuckResult, noteStuckSample, unstickDue, afterUnstick, unstickSettings, boxedCheckDue } from '../../../skills/unstickPlan.ts'
 import { isRangedMob } from '../../../skills/weapons.ts'
 import { threats, leftMobs } from '../../../skills/combat.ts'
 import { stillLeft } from '../../../skills/tactics.ts'
@@ -466,7 +467,12 @@ export const reflexes = (defaults: ReflexOptions = {}) => {
       // actions keep failing, the local planner (out of water, off a perch, up to the sky), walk a bit, then tell the owner ----
       let stuck = newStuckWatch()
       let unstickBusy = false
-      const UNSTICK_IGNORE = new Set(['unstick', 'status', 'inventory', 'look', 'say'])
+      const UNSTICK_IGNORE = new Set(['unstick', 'boxed_in', 'status', 'inventory', 'look', 'say'])
+      // boxed in: above behaviours, hooks and the LLM (they wait instead of retrying into the walls),
+      // below a player's command (it goes first, the wait comes back after it) and the other reflexes
+      const BOXED_PRIORITY = PRIORITY.hook + 5
+      /** No closer look (a few planner runs) at a pocket before this. */
+      let boxedLookAt = 0
       let lastFail = ''
       if (typeof agent.on === 'function') {
         scope.on(agent, 'actionEnd', (info: ActionInfo, result: ActionResult) => {
@@ -485,14 +491,34 @@ export const reflexes = (defaults: ReflexOptions = {}) => {
         const now = Date.now()
         stuck = noteStuckSample(stuck, bot.entity.position, now, s)
         const cur = agent.currentAction?.name ?? ''
-        if (now - stuck.since < s.stuckMs) return // the window read below is not free: only once it could be due
+        if (now - stuck.since < Math.min(s.stuckMs, s.boxedMs)) return // the window read below is not free: only once it could be due
         const shelter = shelteredHere(bot)
         const sit = situationHere(bot, agent as never)
+        // boxed in (a pocket and no way out with what it may do here): the boxed_in step at once,
+        // whatever failed or not (localPlan.boxedVerdict; unstick.boxedSeconds)
+        const boxedBusy = unstickBusy || shelter || bot.isSleeping || bot.health <= 0 || ['sleep', 'air', 'bunker', 'shelter', 'boxed_in', 'unstick'].includes(cur)
+        if (sit && now >= boxedLookAt && boxedCheckDue(stuck, now, s, { reach: sit.reach, pocket: POCKET_REACH, busy: boxedBusy })) {
+          boxedLookAt = now + 30_000
+          const v = boxedHere(bot, agent as never)
+          if (v.boxed) {
+            const mins = Math.round((now - stuck.since) / 60_000)
+            agent.log.info(`boxed in: within ${s.radius} blocks of ${fmtPos(stuck.anchor!)} for ${Math.round((now - stuck.since) / 1000)} s, room for ${sit.reach} cells${sit.sky ? '' : ', under a roof'}: ${v.why}${v.squareOnly ? ' (spawn protection only guessed)' : ''}; around the feet ${surroundingsText(bot)}`)
+            unstickBusy = true
+            stuck = { ...stuck, nextAt: now + s.stepMs }
+            void agent.act('boxed_in', { why: `${mins} min in one spot, ${v.why}`.slice(0, 300) }, { caller, priority: BOXED_PRIORITY })
+              .then(r => { agent.log.info(`boxed_in: ${r.ok ? 'ok' : 'failed'}: ${r.message}`); if (!r.ok && /^busy/.test(r.message)) boxedLookAt = Date.now() + 5000 })
+              .catch(e => agent.log.info(`boxed_in threw: ${(e as Error).message}`))
+              .finally(() => { unstickBusy = false })
+            return
+          }
+          agent.log.debug(`boxed check: room for ${sit.reach} cells but not boxed in (${v.why})`)
+        }
+        if (now - stuck.since < s.stuckMs) return
         const free = !!sit && !sit.inWater && !sit.inHazard && !sit.onTree && sit.reach >= 30
         const step = unstickDue(stuck, now, s, {
           sheltering: shelter || cur === 'bunker',
           free,
-          busy: unstickBusy || bot.isSleeping || bot.health <= 0 || cur === 'sleep' || cur === 'air'
+          busy: unstickBusy || bot.isSleeping || bot.health <= 0 || cur === 'sleep' || cur === 'air' || cur === 'boxed_in'
         })
         if (!step) return
         const mins = Math.round((now - stuck.since) / 60_000)

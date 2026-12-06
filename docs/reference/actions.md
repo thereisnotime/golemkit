@@ -10,7 +10,7 @@ scopeNote: "Generated from the skills: most are Minecraft; the journal and confi
 Every action is a chat command (`!name args`), an LLM tool and a typed call (`agent.act(name, params)`).
 Positional chat arguments follow the parameter order below; `key=value` works too.
 
-32 skills, 154 actions.
+33 skills, 158 actions.
 
 ## base_projects
 
@@ -26,7 +26,7 @@ No parameters.
 
 ### `project`
 
-Owners: decide about a base project. approve (ok to build), veto (never), skip (not now), unskip, next (build it next, implies ok), pause / resume (all base work), reset (forget what was said about one, or all). Names: walls, floor, walkway, towers, lighting, storage, workshop, farm_plot.
+Owners: decide about a base project. approve (ok to build), veto (never), skip (not now), unskip, next (build it next, implies ok), pause / resume (all base work), reset (forget what was said about one, or all). Names: walls, floor, walkway, towers, lip, lighting, storage, workshop, farm_plot.
 
 *non-exclusive*
 
@@ -555,7 +555,7 @@ Building structures from blueprints.
 
 ### `build`
 
-Build a whole structure from a blueprint. For "build a house" use small_house (cozy 5x5 wooden house: log corners, pitched stair roof, windows, door, torches, crafting table, chest, bed if there is wool). Others: cottage (bigger 7x7 house on a cobblestone foundation with porch, glass windows, furnace), cabin (log cabin), watchtower (ladder, fenced platform), fortress (15x15 walled compound to put a house in), hut (plain box, quick), shelter (emergency 3x3 box around the bot), wall_segment, platform, tower. Picks a flat, clear spot near whoever asked (never in protected areas or over player builds), fills small dips, digs bumps and plants, faces the door to the player (or an open side), places blocks with the right facing (stairs, slabs, logs, doors, torches...), checks every block afterwards and fixes mistakes, and skips blocks that are already right, so calling it again resumes an interrupted build. gather=true first gathers what is missing. Reports blocks built and what was skipped. Learned blueprints (captured, imported, designed) build the same way; blueprint_pick chooses one when the request names none.
+Build a whole structure from a blueprint. For "build a house" use small_house (cozy 5x5 wooden house: log corners, pitched stair roof, windows, door, torches, crafting table, chest, bed if there is wool). Others: cottage (bigger 7x7 house on a cobblestone foundation with porch, glass windows, furnace), cabin (log cabin), watchtower (ladder, fenced platform), fortress (21x21 walled fort with a walkway, corner towers and a spider lip, to put a house in), hut (plain box, quick), shelter (emergency 3x3 box around the bot), wall_segment, platform, tower. Picks a flat, clear spot near whoever asked (never in protected areas or over player builds), fills small dips, digs bumps and plants, faces the door to the player (or an open side), places blocks with the right facing (stairs, slabs, logs, doors, torches...), checks every block afterwards and fixes mistakes, and skips blocks that are already right, so calling it again resumes an interrupted build. gather=true first gathers what is missing. Reports blocks built and what was skipped. Learned blueprints (captured, imported, designed) build the same way; blueprint_pick chooses one when the request names none.
 
 *long-running*
 
@@ -878,6 +878,43 @@ Mine a number of blocks of one type nearby and pick up the drops, with the right
 |---|---|---|---|---|
 | `block` | string | yes |  | block name, e.g. oak_log, dirt, stone, cobblestone |
 | `count` | integer (1..64) |  | `1` |  |
+
+## group_builds
+
+Big builds shared by the bots of a group through a common work board: post, work, stop, status (build_status).
+
+### `group_post`
+
+Puts a big build on the group work board so every bot of my group builds it together (owners): a generated design or blueprint at x y z (the origin: layer 0 of the design), facing, knobs ("scale=0.8 pool=false"). The same job already on the board is joined, not posted twice; another job on the board is replaced (what is built stays).
+
+*non-exclusive*
+
+| param | type | required | default | description |
+|---|---|---|---|---|
+| `design` | string | yes |  |  |
+| `x` | number | yes |  |  |
+| `y` | number | yes |  |  |
+| `z` | number | yes |  |  |
+| `facing` | `north` \| `south` \| `east` \| `west` |  | `"south"` |  |
+| `knobs` | string |  |  | knob=value pairs for a generated design |
+
+### `group_control`
+
+Stops, pauses or resumes my group's build job (owners). What is built stays.
+
+*non-exclusive*
+
+| param | type | required | default | description |
+|---|---|---|---|---|
+| `op` | `stop` \| `pause` \| `resume` | yes |  |  |
+
+### `group_build`
+
+Works on my group's build job from the shared board: claims the lowest ready unit, builds it, marks it done, and so on; runs the final check when every unit is done. Creative only. Started by itself when the group has a job.
+
+*long-running*
+
+No parameters.
 
 ## ice_palace
 
@@ -1668,6 +1705,16 @@ Get unstuck after staying in one spot while everything fails (used by the stuck 
 |---|---|---|---|---|
 | `step` | `move` \| `get_down` \| `climb_out` \| `dig_out` \| `swim_up` \| `walk` \| `report` | yes |  | which way to try (get_down, climb_out, dig_out and swim_up are the planner with one goal) |
 | `why` | string |  |  | what it is stuck on, for the report |
+
+### `boxed_in`
+
+Boxed in (used by the stuck watchdog): try the ways out it has (drop, jump, pillar where placing is allowed, dig where the ground is not protected, a test break where protection is only guessed), then ask an online owner once, with its coordinates, to break a block next to it or move it, and wait quietly until a way opens.
+
+*long-running · internal*
+
+| param | type | required | default | description |
+|---|---|---|---|---|
+| `why` | string |  |  | what it is stuck on, for the log |
 
 ### `get_down`
 

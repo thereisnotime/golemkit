@@ -55,6 +55,9 @@ can't change their own.
 | `unstick.failures` | 0–100 | failed actions in that time needed, and more failures than successes (default 3) |
 | `unstick.stepSeconds` | 5–3600 | seconds between two steps of the ladder (default 30) |
 | `unstick.reportMinutes` | 1–1440 | tell an owner at most this often (default 60) |
+| `unstick.boxedSeconds` | 5–3600 | in a pocket (4 cells or fewer to walk on) with no way out it may take (no digging or placing there, or nothing to dig or build with) for this long: try the ways out, test a guessed spawn protection with one break, then ask the owners once with its coordinates and wait (default 40) |
+| `unstick.boxedCheckSeconds` | 2–600 | while boxed in, look this often whether a way opened (default 10) |
+| `unstick.boxedRemindMinutes` | 5–1440 | while boxed in, remind the owner at most this often (default 30) |
 | `unstick.noopRepeats` | 0–1000 | the n-th success in a row of the same action with the same result in one spot, and every one after, counts as a failure: it changed nothing (default 3, 0 off) |
 | `woodcutting.treeTries` | 1–16 | trees tried per felling when the nearest ones are out of reach (default 4) |
 | `woodcutting.unreachableMinutes` | 0–1440 | skip a tree it couldn't reach for this long (default 20, 0 = never skip) |

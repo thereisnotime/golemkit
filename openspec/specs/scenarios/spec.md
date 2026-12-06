@@ -67,3 +67,10 @@ Scenario setup SHALL take `noFire`: burning, or a feet or head cell in lava, fai
 #### Scenario: Walking into the lava stream
 - **WHEN** the bot steps into the lava during lava_fight
 - **THEN** the run fails with "entered lava at x y z"
+
+### Requirement: Boxed in scenarios
+The movement generator `boxed_in` SHALL put the bot in a pocket (a one-cell booth of stone, cobblestone, dirt or obsidian with floor and roof, a sealed 1x1 bunker 3 to 5 deep, an open 1x1 shaft 2 to 3 deep, or a pit 1 deep) on open ground, in real spawn protection (the world spawn moved there and the owner made an operator for the run, since a server with no operators protects nothing), in a protected area it was told about, or where spawn protection is guessed wrong (an old refusal by a spawn 22 blocks off, world.spawnProtection 30), with nothing, blocks or a pickaxe, and ask it to walk to a point 8 to 12 away. Where it can get out alone, any ask for help SHALL fail the run. Where it can't, it SHALL ask within 90 seconds (150 in real spawn protection), at most once, start at most 12 actions while it waits, and the run opens a way 10 to 25 seconds after the ask (a side of the booth, a ladder up the shaft) and gives the walk again.
+
+#### Scenario: Sealed bunker in a protected area
+- **WHEN** the bot starts in a sealed 1x1 bunker 3 deep inside a zone in its memory
+- **THEN** it asks once with its coordinates, waits, and climbs the ladder out once it is there

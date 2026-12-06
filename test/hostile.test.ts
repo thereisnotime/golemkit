@@ -28,6 +28,27 @@ test('protected areas need two refusals close together (one can be lag)', async 
   assert.equal(pa.add({ x: 500, y: 64, z: 500 }, { confirmed: true }), true)
 })
 
+test('protected areas: breaks let through near a zone are kept (spaced, capped), refusals there drop them', async () => {
+  const { ProtectedAreas } = await import('../src/core/protection.ts')
+  const { tmpdir } = await import('node:os')
+  const { join } = await import('node:path')
+  const file = join(tmpdir(), `mcb-prot-allow-${process.pid}.json`)
+  const pa = new ProtectedAreas(file)
+  pa.clear()
+  assert.equal(pa.allow({ x: 543, y: 85, z: 67 }), false, 'no zone near: nothing to correct')
+  pa.add({ x: 542, y: 71, z: 42 }, { confirmed: true })
+  assert.equal(pa.allow({ x: 543, y: 85, z: 67 }), true)
+  assert.equal(pa.allow({ x: 543, y: 84, z: 67 }), false, 'one within the spacing is enough')
+  assert.equal(pa.allowedNear({ x: 544, y: 86, z: 68 }), true)
+  assert.equal(pa.allowedNear({ x: 546, y: 85, z: 67 }), false)
+  // kept on disk
+  assert.equal(new ProtectedAreas(file).allowed.length, 1)
+  // a refusal right there outweighs it
+  pa.add({ x: 543, y: 85, z: 68 }, { confirmed: true })
+  assert.equal(pa.allowedNear({ x: 543, y: 85, z: 67 }, 0), false)
+  pa.clear()
+})
+
 test('adaptive weapon choice', async () => {
   const { pickMelee, hitDamage } = await import('../src/skills/weapons.ts')
   const sword = { name: 'iron_sword', damage: 6, speed: 1.6, enchants: [] }

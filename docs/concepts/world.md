@@ -102,6 +102,24 @@ sequenceDiagram
   sends air, and a creative build places the next block into a dug cell within 200 ms: neither
   is a refusal. In creative a sword (or trident, mace) is put away before digging, since a
   creative player can't break blocks with one.
+- Vanilla refuses at the start of a dig: the block is sent back then and nothing after, while
+  mineflayer has set the cell to air when it finished. That is a refusal too (`digBlock`,
+  `watchRefusedDigs`), and the cell shows the block again; before, the bot thought it had dug a
+  hole it could not walk into. mineflayer-pathfinder's `removeAllListeners('diggingCompleted', fn)`
+  dropped every dig listener, so the pathfinder's own digs went unwatched; the adapter makes that
+  call remove only the listener named.
+- A dug block the server sent air for after the dig was let through (`watchRefusedDigs`'s
+  `onAllowed`, `agent.markAllowed`). Near a zone (64 blocks) those are kept with the zones
+  (`allowed`, one per 3 blocks, at most 128): one inside the inferred spawn-protection square turns
+  the square off (`descendPlan.spawnSquare`), and a cell within 1 block of one is not protected for
+  the [local planner](#local-movement-planner). A local move that finds no way, where there would be
+  one with the square read as free, tries one break first (`guessedDig`: a block on the way out
+  that only the square protects, or one beside it when the way needs placing): the server's
+  answer settles the guess. Pax took 543 84 67 for spawn protection from a
+  single refusal 16 blocks off the spawn, and sat 130 minutes in a bunker the server had let it dig.
+- The local planner, `bunker` and `shelter` read protection the same way (`protectionAt` in
+  `localMove.ts`: a zone, or the square), so a bunker never goes where the planner could not break
+  its seal again.
 - Delete `data/protected-*.json` if a server's protection changes.
 
 ## Hostile mobs
@@ -1165,6 +1183,19 @@ ground) and the stuck watchdog are thin calls into it. The air reflex also asks 
 when `airPlan` has nothing better than a slow dig (a lid 6 blocks up in a flooded 1x1 shaft: the
 planner raises the floor with blocks, or digs stairs up through the wall standing on the bottom,
 and digs the lid standing instead of afloat). The pathfinder still does long distances.
+
+A plan to a cell never ends in a cage: a cell it could not leave by walking, dropping, jumping or
+swimming, and could neither dig nor pillar out of because the ground is protected
+(`boxedByRules`), so it never drops into a 1x1 hole inside spawn protection. Boxed in all the same
+(a respawn, a block someone placed, a guess that was wrong), `boxedVerdict` tells it: no plan down
+to the ground or up to the sky with what it may do there, and whether the rules are the reason.
+The stuck watchdog looks at a pocket of 4 cells or fewer after `unstick.boxedSeconds` (40) in one
+spot and runs `boxed_in`: the ways out first, then one ask to the owners with its
+coordinates ("I'm boxed in at X Y Z in protected ground and can't dig here; could you break a
+block next to me or move me?"), and a quiet wait holding the body (behaviours and LLM continuation
+wait instead of retrying), looking every `unstick.boxedCheckSeconds` (10) for a way out and
+reminding at most every `unstick.boxedRemindMinutes` (30). A player's command goes first; the wait
+comes back after it.
 
 ## Tools, stone and wood
 

@@ -17,7 +17,7 @@ const WATERY = /^(water|bubble_column|kelp|kelp_plant|seagrass|tall_seagrass)$/
 /** The inferred spawn-protection square (descendPlan.spawnSquare), from the recorded zones, world spawn and world.spawnProtection. */
 export function spawnSquareOf (bot: Bot, agent: Agent): Square | null {
   const spawn = (bot as { spawnPoint?: { x: number, z: number } }).spawnPoint
-  return spawnSquare(agent.protectedAreas?.zones ?? [], spawn, spawnProtectionOf(agent))
+  return spawnSquare(agent.protectedAreas?.zones ?? [], spawn, spawnProtectionOf(agent), 4, agent.protectedAreas?.allowed ?? [])
 }
 
 /** Pathfinder cost per point of fall damage, so a hurting drop is a last resort and not a shortcut. */
@@ -65,6 +65,7 @@ export function installDescend (agent: Agent, bot: Bot, scope: Scope): void {
   scope.on(bot, 'spawn', apply)
   scope.on(agent, 'settingsChanged', apply)
   scope.on(agent, 'protectedArea', apply)
+  scope.on(agent, 'allowedArea', apply)
   scope.add(() => {
     const m = on
     if (!m) return

@@ -42,6 +42,15 @@ test('dig: the old block coming back and staying is a refusal', async () => {
   await assert.rejects(digBlock(bot, block, new AbortController().signal, 0), DigRefusedError)
 })
 
+test('dig: the block sent back at the start and nothing after is a refusal (vanilla spawn protection)', async () => {
+  const { bot, block } = fakeBot([9])
+  block.stateId = 9
+  // mineflayer sets the cell to air when it finishes, whatever the server said
+  const dig = bot.dig
+  bot.dig = async () => { await dig(); bot.world.setBlockStateId(block.position, 0) }
+  await assert.rejects(digBlock(bot, block, new AbortController().signal, 0), DigRefusedError)
+})
+
 test('dig: in creative a sword is put away first (it breaks nothing there)', async () => {
   const { bot, block } = fakeBot([0], 'stone_sword', 'creative')
   await digBlock(bot, block, new AbortController().signal, 0)
@@ -66,6 +75,45 @@ test('refusal watch: our own next block in a freshly dug cell is not a refusal; 
     bot.emit('diggingCompleted', { position: p })
     bot._client.emit('block_change', { location: p, type: 9 })
     assert.equal(refused.length, 1)
+  } finally {
+    Date.now = realNow
+    stop()
+  }
+})
+
+test('refusal watcher: a dug block the server sent air for was let through; the block sent back at the start and nothing after was refused', async () => {
+  const { bot } = fakeBot([])
+  const allowed: unknown[] = []
+  const refused: unknown[] = []
+  const stop = watchRefusedDigs(bot, p => refused.push(p), p => allowed.push(p))
+  const realNow = Date.now
+  Date.now = () => realNow() + 20_000 // past the quiet time after connecting
+  try {
+    const p = new Vec3(1, 64, 1)
+    // NeoForge: an echo while digging, then air after it: let through
+    bot.targetDigBlock = { position: p }
+    bot._client.emit('block_change', { location: p, type: 9 })
+    bot.targetDigBlock = null
+    bot.emit('blockUpdate', { name: 'grass_block', type: 9 }, { type: 0, position: p })
+    bot.emit('diggingCompleted', { position: p })
+    bot._client.emit('block_change', { location: p, type: 0 })
+    await new Promise(r => setTimeout(r, 1100))
+    assert.equal(allowed.length, 1, 'let through')
+    assert.equal(refused.length, 0)
+    // vanilla spawn protection: grass sent back at the start, nothing after: refused, not let through
+    bot.targetDigBlock = { position: p }
+    bot._client.emit('block_change', { location: p, type: 9 })
+    bot.targetDigBlock = null
+    bot.emit('blockUpdate', { name: 'grass_block', type: 9 }, { type: 0, position: p })
+    bot.emit('diggingCompleted', { position: p })
+    await new Promise(r => setTimeout(r, 1100))
+    assert.equal(refused.length, 1, 'refused at the start')
+    assert.equal(allowed.length, 1)
+    // no word from the server at all: neither
+    bot.emit('diggingCompleted', { position: p })
+    await new Promise(r => setTimeout(r, 1100))
+    assert.equal(refused.length, 1)
+    assert.equal(allowed.length, 1)
   } finally {
     Date.now = realNow
     stop()
