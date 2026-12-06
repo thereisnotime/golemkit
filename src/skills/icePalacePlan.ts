@@ -146,6 +146,8 @@ export interface PalaceDesign extends VoxelDesign {
   /** Where the palace starts and where the keep hall is (local), for reachability. */
   start: { x: number, y: number, z: number }
   hall: { x: number, y: number, z: number }
+  /** The top step of each corner tower's spiral (local, feet), for reachability. */
+  towerTops: { x: number, y: number, z: number }[]
   /** Light blocks added to light surfaces the base layout left dark. */
   extraLights: number
   /** Plain ice turned into glass because a light would melt it. */
@@ -365,25 +367,88 @@ export function designIcePalace (raw: Partial<PalaceOptions> & { scale?: number 
     }
     cone(tx, tz, y0 + height, r + 1, spire, true)
   }
+  /**
+   * Spiral steps round the inside wall of a hollow tower: 2-high blocks (each touches the one before,
+   * so it builds bottom-up), timed so the step at `walkY` is beside a wall-walk doorway, a door at
+   * the foot onto open standing ground outside, up to a lookout under the top floor. Returns where
+   * the top step is (local, feet), or null when the tower is too small for it.
+   */
+  const towerTops: { x: number, y: number, z: number }[] = []
+  const towerStairs = (tx: number, tz: number, y0: number, r: number, height: number, walkY: number, walkDoors: { x: number, z: number }[]): { x: number, y: number, z: number } | null => {
+    const shape = disk(r)
+    const inside = (dx: number, dz: number) => shape(dx, dz) && !onShell(shape, dx, dz)
+    const N4 = [[1, 0], [-1, 0], [0, 1], [0, -1]] as const
+    const rim: { dx: number, dz: number }[] = []
+    for (let dz = -r; dz <= r; dz++) for (let dx = -r; dx <= r; dx++) if (inside(dx, dz) && N4.some(([a, b]) => onShell(shape, dx + a, dz + b))) rim.push({ dx, dz })
+    if (rim.length < 8) return null
+    rim.sort((a, b) => Math.atan2(a.dz, a.dx) - Math.atan2(b.dz, b.dx))
+    // a loop of 4-neighbours: a diagonal gap gets the inner cell between
+    const ring: { dx: number, dz: number }[] = []
+    for (let i = 0; i < rim.length; i++) {
+      const a = rim[i]!
+      const b = rim[(i + 1) % rim.length]!
+      ring.push(a)
+      const d = Math.abs(a.dx - b.dx) + Math.abs(a.dz - b.dz)
+      if (d === 1) continue
+      if (d !== 2 || a.dx === b.dx || a.dz === b.dz) return null
+      const mid = [{ dx: a.dx, dz: b.dz }, { dx: b.dx, dz: a.dz }].find(m => inside(m.dx, m.dz) && !rim.some(q => q.dx === m.dx && q.dz === m.dz))
+      if (!mid) return null
+      ring.push(mid)
+    }
+    const L = ring.length
+    const top = height - 3 // the last step's feet over y0 (head room under the top floor)
+    const iw = walkY - y0
+    const jw = ring.findIndex(c => walkDoors.some(w => Math.abs(w.x - (tx + c.dx)) + Math.abs(w.z - (tz + c.dz)) === 1))
+    const start = jw < 0 ? 0 : (((jw - iw) % L) + L) % L
+    for (let i = 1; i <= top; i++) {
+      const c = ring[(start + i) % L]!
+      for (const y of [y0 + i - 1, y0 + i - 2]) if (y >= y0) g.set(tx + c.dx, y, tz + c.dz, 'packed_ice')
+    }
+    // the door at the foot: through the wall beside a rim cell clear at the foot (no step, or one above head height)
+    const clearAtFoot = (j: number) => { const i = (((j - start) % L) + L) % L; return i === 0 || i >= 4 }
+    const outsideOpen = (x: number, z: number) => [y0, y0 + 1].every(y => ['', 'air'].includes(g.get(x, y, z))) && !['', 'air'].includes(g.get(x, y0 - 1, z))
+    door: for (let j = 0; j < L; j++) {
+      if (!clearAtFoot(j)) continue
+      const c = ring[j]!
+      for (const [a, b] of N4) {
+        if (!onShell(shape, c.dx + a, c.dz + b)) continue
+        const wx = tx + c.dx + a
+        const wz = tz + c.dz + b
+        if (!outsideOpen(wx + a, wz + b)) continue
+        g.set(wx, y0, wz, 'air')
+        g.set(wx, y0 + 1, wz, 'air')
+        break door
+      }
+    }
+    const last = ring[(start + top) % L]!
+    return { x: tx + last.dx, y: y0 + top, z: tz + last.dz }
+  }
   const slit = o.useIce ? 'ice' : 'light_blue_stained_glass'
-  // corner towers at the middle of the cut corners, on the wall, entered from the wall walk
+  // corner towers at the middle of the cut corners, on the wall: hollow from the courtyard up, a
+  // door from the courtyard, a spiral of steps round the inside wall past a doorway onto the wall
+  // walk (the way up to it) to a lookout under the spire
   const tr = o.towerRadius
   const tdx = Math.round(Rx - chP / 2 - 1)
   const tdz = Math.round(Rz - chP / 2 - 1)
+  const walkY = W0 + wh // feet on the wall walk
   for (const [sx, sz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]] as const) {
     const tx = cx + sx * tdx
     const tz = czp + sz * tdz
-    tower(tx, tz, W0, tr, o.towerHeight, o.towerSpire, W0 + wh, slit)
-    // doorways from the wall walk (the inner shell only)
+    tower(tx, tz, W0, tr, o.towerHeight, o.towerSpire, W0, slit)
+    // doorways onto the wall walk (the inner shell only)
+    const walkDoors: { x: number, z: number }[] = []
     for (let dz = -tr; dz <= tr; dz++) {
       for (let dx = -tr; dx <= tr; dx++) {
         const x = Math.round(tx + dx)
         const z = Math.round(tz + dz)
         if (!onShell(disk(tr), dx, dz) || edge(x, z) !== 1) continue
-        g.set(x, W0 + wh, z, 'air')
-        g.set(x, W0 + wh + 1, z, 'air')
+        g.set(x, walkY, z, 'air')
+        g.set(x, walkY + 1, z, 'air')
+        walkDoors.push({ x, z })
       }
     }
+    const top = towerStairs(Math.round(tx), Math.round(tz), W0, tr, o.towerHeight, walkY, walkDoors)
+    if (top) towerTops.push(top)
   }
   // gate towers either side of the gate, solid
   const gr = Math.max(2, tr - 1)
@@ -602,6 +667,7 @@ export function designIcePalace (raw: Partial<PalaceOptions> & { scale?: number 
     groundLayer,
     start: { x: Math.round(cx), y: F, z: D - 1 },
     hall: { x: Math.round(cx), y: PW, z: czk },
+    towerTops,
     extraLights,
     iceToGlass
   }
@@ -658,6 +724,8 @@ export interface PalaceCheck {
   gravityBlocks: string[]
   /** Stairs you walk up with no head room over them (live: the keep flights ended in the turrets). */
   blockedStairs: number
+  /** Corner tower tops (and so their doors, steps and the wall walk) that can't be walked to. */
+  towersUnreachable: number
 }
 
 /**
@@ -679,12 +747,14 @@ export function validatePalace (d: PalaceDesign, site?: { width: number, depth: 
   if (darkWalkable) problems.push(`${darkWalkable} cells you can walk to are dark`)
   const entranceReachable = walk.has((d.hall.y * d.depth + d.hall.z) * d.width + d.hall.x)
   if (!entranceReachable) problems.push('the keep hall cannot be walked to from the staircase')
+  const towersUnreachable = (d.towerTops ?? []).filter(t => !walk.has((t.y * d.depth + t.z) * d.width + t.x)).length
+  if (towersUnreachable) problems.push(`${towersUnreachable} corner tower tops cannot be walked to (door, steps, wall walk)`)
   const blockedStairs = stairsWithoutHeadRoom(d, v)
   if (blockedStairs) problems.push(`${blockedStairs} stairs have no head room to walk up`)
   let meltingIce = 0
   for (let y = 0; y < d.height; y++) for (let z = 0; z < d.depth; z++) for (let x = 0; x < d.width; x++) if (v.at(x, y, z) === 'ice' && meltLight(v, light, x, y, z) >= 12) meltingIce++
   if (meltingIce) problems.push(`${meltingIce} ice blocks would melt`)
-  return { ok: !problems.length, problems, floating, darkSurfaces, walkable: walk.size, darkWalkable, entranceReachable, meltingIce, gravityBlocks, blockedStairs }
+  return { ok: !problems.length, problems, floating, darkSurfaces, walkable: walk.size, darkWalkable, entranceReachable, meltingIce, gravityBlocks, blockedStairs, towersUnreachable }
 }
 
 // ------------------------------------------------------------------ counts and blueprint

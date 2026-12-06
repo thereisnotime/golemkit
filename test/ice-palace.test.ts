@@ -38,6 +38,17 @@ test('validation catches stairs you cannot walk up (live: the keep flights ended
   assert.match(v.problems.join(), /head room/)
 })
 
+test('corner towers: a door from the courtyard, spiral steps past the wall walk to the top, at every scale with room for them', () => {
+  assert.equal(full.towerTops.length, 4)
+  for (const scale of [0.5, 0.75, 1, 1.25]) {
+    const d = scale === 1 ? full : designIcePalace({ scale })
+    const v = validatePalace(d)
+    assert.equal(v.towersUnreachable, 0, `scale ${scale}`)
+    if (d.options.towerRadius >= 3) assert.equal(d.towerTops.length, 4, `scale ${scale}`)
+    for (const t of d.towerTops) assert.ok(t.y > d.hall.y, 'the top is above the wall walk')
+  }
+})
+
 test('validation catches what is wrong: too big for the site, floating blocks, dark rooms', () => {
   assert.match(validatePalace(full, { width: 50, depth: 70 }).problems.join(), /does not fit/)
   const d = designIcePalace({ scale: 0.4 })
