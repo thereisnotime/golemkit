@@ -37,7 +37,8 @@ export const collectDrops = defineBehavior({
       cooldownMs: o.everySeconds * 1000,
       failureCooldownMs: 20_000,
       maxFailureCooldownMs: 120_000,
-      score: ({ bot }) => bot.inventory?.emptySlotCount?.() !== 0 && wanted(bot).length ? 22 : 0,
+      // creative: every item is in the creative inventory, so drops aren't worth breaking off work for
+      score: ({ bot }) => bot.game?.gameMode !== 'creative' && bot.inventory?.emptySlotCount?.() !== 0 && wanted(bot).length ? 22 : 0,
       async run (ctx) {
         if (!o.items.length) return ctx.act('pickup_items', { radius: o.radius })
         const names = [...new Set(wanted(ctx.bot).map(e => droppedItemName(e)).filter((n): n is string => !!n))]
