@@ -802,6 +802,8 @@ export async function buildStructure (ctx: BuildCtx, params: BuildParams): Promi
     // (often it was standing in the way, or the server was slow to confirm). Cells with nothing
     // to click for their state yet (a log needing a neighbour on its axis) wait for later.
     const retried = new Set<WorldCell>()
+    let firstFails = 0
+    let beat = Date.now()
     let deferred: WorldCell[] = []
     let retryPassStarted = false
     // batching: within a layer, whatever is ready (something to click) and in reach from where the
@@ -822,6 +824,7 @@ export async function buildStructure (ctx: BuildCtx, params: BuildParams): Promi
       const c = todo[i]!
       checkAborted(signal)
       if (retried.has(c) && !retryPassStarted) { retryPassStarted = true; await sleep(800, signal) }
+      if (Date.now() - beat > 60_000) { beat = Date.now(); log.info('build: working', { cell: i, of: todo.length, placed, deferred: deferred.length, failed: firstFails, at: fmtPos(c) }) }
       try {
         const r = await placeCell(c, false)
         if (r === 'later') { deferred.push(c); continue }
@@ -847,7 +850,8 @@ export async function buildStructure (ctx: BuildCtx, params: BuildParams): Promi
           errors.push(e.message)
           break
         }
-        log.debug('build: cell failed', { at: fmtPos(c), role: c.role, error: (e as Error).message, retry: !retried.has(c) })
+        firstFails++
+        if (firstFails <= 5 || firstFails % 25 === 0) log.info('build: cell failed, will retry', { n: firstFails, at: fmtPos(c), role: c.role, error: (e as Error).message.slice(0, 160), retry: !retried.has(c) })
         if (!retried.has(c)) {
           retried.add(c)
           todo.push(c)
