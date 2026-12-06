@@ -52,6 +52,25 @@ test('the checks pass at every scale and with every knob: held, bottom-up, lit, 
   }
 })
 
+test('every place you can stand can be walked to from the plaza, at every scale and with every knob', () => {
+  const cases: [string, Parameters<typeof designBrasilia>[0]][] = [
+    ['0.6', { scale: 0.6 }], ['0.75', { scale: 0.75 }], ['0.8', { scale: 0.8 }], ['1', { scale: 1 }], ['1.25', { scale: 1.25 }], ['1.5', { scale: 1.5 }],
+    ['no pool', { pool: false }], ['bare', { scale: 0.9, pool: false, bellTower: false, statues: false, glass: 'clear' }]
+  ]
+  for (const [label, o] of cases) {
+    const d = label === '1' ? full : label === '0.6' ? small : designBrasilia(o)
+    const v = validateBrasilia(d)
+    assert.equal(v.unreachable, 0, `${label}: ${v.problems.join('; ')}`)
+  }
+  // a platform in the air nobody can get to is caught
+  const d = small
+  const cells = new Uint16Array(d.cells)
+  const white = d.palette.indexOf('white_concrete')
+  for (let x = 2; x < 6; x++) for (let z = 2; z < 6; z++) cells[(d.height - 3) * d.depth * d.width + z * d.width + x] = white
+  const v = validateBrasilia({ ...d, cells })
+  assert.ok(v.unreachable >= 1 && v.problems.some(p => /cannot be walked to: 16 cells/.test(p)), v.problems.join('; '))
+})
+
 test('validation catches what is wrong: too big, floating and hanging blocks, dark rooms, leaking water, stairs under a ceiling', () => {
   assert.match(validateBrasilia(small, { width: 40, depth: 90 }).problems.join(), /does not fit/)
   const d = small

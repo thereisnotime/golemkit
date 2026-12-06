@@ -15,12 +15,13 @@
 //
 // Nothing here touches the game. `designColosseum` paints a voxel grid (src/skills/voxelPlan.ts),
 // `validateColosseum` checks it (supported, sand on something, lit, reachable from the main gate,
-// fits the site), `colosseumBlueprint` turns it into a Blueprint the big-build section loop
+// no place to stand that cannot be walked to, fits the site), `colosseumBlueprint` turns it into a Blueprint the big-build section loop
 // executes, and `colosseumTopView` / `colosseumFrontView` print it. The generated design is
 // registered as `colosseum` in colosseum.ts. Unit tests: test/colosseum.test.ts.
 import type { Blueprint } from './blueprint.ts'
 import {
   Grid, UNSET, nameOf, viewOf, gridView, lightUp, walkable, heldCells, floatingBlocks, lightAndWalk, blockCounts, voxelBlueprint, topView, frontView,
+  unreachableAreas, unreachableProblem,
   type VoxelDesign, type Materials
 } from './voxelPlan.ts'
 
@@ -126,7 +127,7 @@ export function colosseumOptions (raw: Partial<ColosseumOptions> & { scale?: num
 /** Every block the colosseum uses (sand only ever rests on a block). */
 export const COLOSSEUM_BLOCKS = [
   'smooth_sandstone', 'cut_sandstone', 'chiseled_sandstone', 'sandstone', 'smooth_sandstone_stairs', 'sandstone_stairs',
-  'smooth_sandstone_slab', 'sandstone_wall', 'stone_bricks', 'stone_brick_stairs', 'smooth_stone', 'polished_granite',
+  'smooth_sandstone_slab', 'sandstone_wall', 'stone_bricks', 'stone_brick_stairs', 'stone_brick_slab', 'smooth_stone', 'polished_granite',
   'granite_wall', 'terracotta', 'calcite', 'quartz_pillar', 'chiseled_quartz_block', 'smooth_quartz_stairs', 'sand',
   'ochre_froglight', 'spruce_fence', 'spruce_trapdoor'
 ] as const
@@ -413,9 +414,11 @@ export function designColosseum (raw: Partial<ColosseumOptions> & { scale?: numb
         }
         const a0 = 3 * Hs
         const win = Math.max(1, Math.round(W / 95))
+        // the sill under a window is an upside-down stair (flush outside): the window is not a ledge
+        const inWindow = k % 2 === 0 && Math.abs(u) < win / 2
         for (let i = 0; i < o.attic; i++) {
-          const window = k % 2 === 0 && Math.abs(u) < win / 2 && i >= 2 && i < 3 + win
-          put(x, a0 + i, z, window ? 'air' : 'smooth_sandstone')
+          const window = inWindow && i >= 2 && i < 3 + win
+          put(x, a0 + i, z, window ? 'air' : inWindow && i === 1 ? stairs('smooth_sandstone_stairs', outward(x, z), 'top') : 'smooth_sandstone')
         }
         continue
       }
@@ -528,7 +531,10 @@ export function designColosseum (raw: Partial<ColosseumOptions> & { scale?: numb
       }
     }
   }
-  // the axial passages: straight through the substructure to the arena, walled, under a ceiling
+  // the axial passages: straight through the substructure to the arena, walled, under a ceiling;
+  // where the hollow under the seats is above it, the ceiling and the wall tops are slabs (flush
+  // below): not a floor up there that nobody can get to
+  const cap = (x: number, z: number) => getR(x, gh + 1, z) === 'air' && getR(x, gh + 2, z) === 'air' ? 'stone_brick_slab[type=bottom]' : 'stone_bricks'
   for (let z = 0; z < D; z++) {
     for (let x = 0; x < W; x++) {
       const t = ring[z * W + x]!
@@ -540,18 +546,18 @@ export function designColosseum (raw: Partial<ColosseumOptions> & { scale?: numb
       const half = ns && z > cz ? 2 : 1
       if (off <= half) {
         for (let r = 0; r < gh; r++) put(x, r, z, 'air')
-        if (t === CAVEA && getR(x, gh, z) === 'air') put(x, gh, z, 'stone_bricks')
+        if (t === CAVEA && getR(x, gh, z) === 'air') put(x, gh, z, cap(x, z))
       } else if (off === half + 1 && t === CAVEA) {
-        for (let r = 0; r <= gh; r++) if (getR(x, r, z) === 'air') put(x, r, z, 'stone_bricks')
+        for (let r = 0; r <= gh; r++) if (getR(x, r, z) === 'air') put(x, r, z, r === gh ? cap(x, z) : 'stone_bricks')
       }
     }
   }
 
   // -------- 3. stairs between the storeys, in the ambulatories (pairs mirrored west to east)
-  const flight = (t: number, sc: number, dir: number, base: number, rise: number) => {
+  const flight = (t: number, sc: number, dir: number, base: number, rise: number, keep?: (x: number, z: number) => boolean) => {
     for (let z = 0; z < D; z++) {
       for (let x = 0; x < W; x++) {
-        if (ring[z * W + x] !== t) continue
+        if (ring[z * W + x] !== t || keep?.(x, z)) continue
         let ds = sOf(x, z) - sc
         ds -= Math.round(ds)
         const w = wv[z * W + x]!
@@ -567,7 +573,10 @@ export function designColosseum (raw: Partial<ColosseumOptions> & { scale?: numb
   for (const [sc, dir] of [[0.125, 1], [0.875, -1]] as const) flight(AMB2, sc, dir, 0, Hs)
   for (const [sc, dir] of [[0.375, 1], [0.625, -1]] as const) flight(AMB2, sc, dir, Hs, Hs)
   for (const [sc, dir] of [[0.0625, 1], [0.9375, -1]] as const) flight(AMB2, sc, dir, 2 * Hs, Hs)
-  for (const [sc, dir] of [[0.4375, 1], [0.5625, -1]] as const) flight(AMB1, sc, dir, 3 * Hs, o.attic)
+  // up to the roof: where the outer wall is one block thick its top does not join round the
+  // stairwell (its cells meet only at corners), so the flight keeps a ledge along it
+  const ledge = rw.outer === 1 ? (x: number, z: number) => nextTo(x, z, OUTER) : undefined
+  for (const [sc, dir] of [[0.4375, 1], [0.5625, -1]] as const) flight(AMB1, sc, dir, 3 * Hs, o.attic, ledge)
 
   // -------- 4. the hypogeum: corridors under the arena, trapdoor lines in the floor, a stair down
   let hypoTarget: XYZ | undefined
@@ -691,13 +700,15 @@ export interface ColosseumCheck {
   darkWalkable: number
   /** Which targets can be walked to from the main gate. */
   reach: { arena: boolean, top: boolean, roof: boolean, hypogeum?: boolean }
+  /** Areas you can stand on (6 cells or more) that cannot be walked to from the main gate. */
+  unreachable: number
 }
 
 /**
  * Checks a design: it fits the site, every block is held (6-neighbour) to the ground or the
  * footing, sand rests on a block, every surface a mob could spawn on and every cell you can walk
  * to is lit, and the arena, the top walkway, the roof (and the hypogeum when there is one) can be
- * walked to from the steps of the main gate. Pure.
+ * walked to from the steps of the main gate, and so can every place you can stand. Pure.
  */
 export function validateColosseum (d: ColosseumDesign, site?: { width: number, depth: number }): ColosseumCheck {
   const v = viewOf(d, COLOSSEUM_MATERIALS)
@@ -726,7 +737,10 @@ export function validateColosseum (d: ColosseumDesign, site?: { width: number, d
   const reach: ColosseumCheck['reach'] = { arena: has(d.targets.arena), top: has(d.targets.top), roof: has(d.targets.roof) }
   if (d.targets.hypogeum) reach.hypogeum = has(d.targets.hypogeum)
   for (const [k, ok] of Object.entries(reach)) if (!ok) problems.push(`the ${k === 'top' ? 'top walkway' : k} cannot be walked to from the main gate`)
-  return { ok: !problems.length, problems, floating, looseSand, darkSurfaces, walkable: walk.size, darkWalkable, reach }
+  const areas = unreachableAreas(v, walk)
+  const unreachable = unreachableProblem(areas)
+  if (unreachable) problems.push(unreachable)
+  return { ok: !problems.length, problems, floating, looseSand, darkSurfaces, walkable: walk.size, darkWalkable, reach, unreachable: areas.length }
 }
 
 // ------------------------------------------------------------------ counts and blueprint
@@ -751,7 +765,7 @@ export function colosseumBlueprint (d: ColosseumDesign, name = 'colosseum'): Blu
 
 const GLYPH: Record<string, string> = {
   smooth_sandstone: 'S', cut_sandstone: 'C', chiseled_sandstone: 'X', sandstone: 's', smooth_sandstone_stairs: '^', sandstone_stairs: '^',
-  smooth_quartz_stairs: 'v', stone_brick_stairs: '^', smooth_sandstone_slab: '_', sandstone_wall: '|', granite_wall: '|', spruce_fence: '!',
+  smooth_quartz_stairs: 'v', stone_brick_stairs: '^', smooth_sandstone_slab: '_', stone_brick_slab: '_', sandstone_wall: '|', granite_wall: '|', spruce_fence: '!',
   stone_bricks: '#', smooth_stone: '=', polished_granite: 'g', terracotta: 't', calcite: 'c', quartz_pillar: 'I', chiseled_quartz_block: 'Q',
   sand: '.', ochre_froglight: '*', spruce_trapdoor: '+', [FOOTING]: ','
 }

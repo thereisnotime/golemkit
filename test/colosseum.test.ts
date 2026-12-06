@@ -51,6 +51,25 @@ test('the checks pass at every scale and with every knob: held, sand on blocks, 
   }
 })
 
+test('every place you can stand can be walked to from the main gate, at every scale and with every knob', () => {
+  const cases: [string, Parameters<typeof designColosseum>[0]][] = [
+    ['0.5', { scale: 0.5 }], ['0.75', { scale: 0.75 }], ['1', { scale: 1 }], ['1.25', { scale: 1.25 }], ['1.5', { scale: 1.5 }],
+    ['hypogeum', { hypogeum: true }], ['ruined', { ruined: true }], ['bare', { velarium: false, scale: 0.9 }], ['all', { scale: 0.8, hypogeum: true, ruined: true }]
+  ]
+  for (const [name, o] of cases) {
+    const d = name === '1' ? full : name === '0.75' ? small : designColosseum(o)
+    const v = validateColosseum(d)
+    assert.equal(v.unreachable, 0, `${name}: ${v.problems.join('; ')}`)
+  }
+  // a platform in the air nobody can get to is caught
+  const d = small
+  const cells = new Uint16Array(d.cells)
+  const stone = d.palette.indexOf('stone_bricks')
+  for (let x = 2; x < 6; x++) for (let z = 2; z < 6; z++) cells[(d.height - 3) * d.depth * d.width + z * d.width + x] = stone
+  const v = validateColosseum({ ...d, cells })
+  assert.ok(v.unreachable >= 1 && v.problems.some(p => /cannot be walked to: 16 cells/.test(p)), v.problems.join('; '))
+})
+
 test('validation catches what is wrong: too big for the site, floating blocks, loose sand, dark rooms', () => {
   assert.match(validateColosseum(small, { width: 60, depth: 90 }).problems.join(), /does not fit/)
   const d = small

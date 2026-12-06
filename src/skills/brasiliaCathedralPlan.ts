@@ -13,14 +13,15 @@
 //
 // Nothing here touches the game. `designBrasilia` paints a voxel grid (src/skills/voxelPlan.ts),
 // `validateBrasilia` checks it (held, bottom-up, nothing falls, lit, the nave and the baptistery
-// reachable from the plaza, stairs with head room, the pool water enclosed, fits the site),
+// reachable from the plaza, no place to stand that cannot be walked to, stairs with head room, the
+// pool water enclosed, fits the site),
 // `brasiliaBlueprint` turns it into a Blueprint the big-build section loop executes, and
 // `brasiliaTopView` / `brasiliaFrontView` print it. The generated design is registered as
 // `brasilia_cathedral` in brasiliaCathedral.ts. Unit tests: test/brasilia-cathedral.test.ts.
 import type { Blueprint } from './blueprint.ts'
 import {
   Grid, nameOf, viewOf, gridView, lightUp, walkable, hangingCells, hangingBlocks, floatingBlocks, lightAndWalk, stairsWithoutHeadRoom,
-  blockCounts, voxelBlueprint, topView, frontView, open,
+  blockCounts, voxelBlueprint, topView, frontView, open, unreachableAreas, unreachableProblem,
   type VoxelDesign, type Materials, type View
 } from './voxelPlan.ts'
 
@@ -287,7 +288,8 @@ export function designBrasilia (raw: Partial<BrasiliaOptions> = {}): BrasiliaDes
     }
   }
   for (let dx = -half - 1; dx <= half + 1; dx++) set(cx + dx, gl + 1, zOpen - 1, 'polished_blackstone_wall')
-  // the portal at the head of the ramp: white posts with lights on top, a lintel with a light in its middle
+  // the portal at the head of the ramp: white posts with lights on top, a lintel with a light in its
+  // middle, capped with slabs (its top is not a ledge to stand on)
   const zp = rampEnd + 1
   for (const sx of [-1, 1]) {
     const x = cx + sx * (half + 1)
@@ -298,6 +300,7 @@ export function designBrasilia (raw: Partial<BrasiliaOptions> = {}): BrasiliaDes
     set(cx + dx, gl + 5, zp, dx === 0 ? LIGHT : 'smooth_quartz')
     for (let y = gl + 1; y <= gl + 4; y++) set(cx + dx, y, zp, 'air')
   }
+  for (let dx = -half - 1; dx <= half + 1; dx++) set(cx + dx, gl + 6, zp, 'smooth_quartz_slab[type=bottom]')
 
   // -------- 4. the evangelists: four bronze figures on the plaza by the ramp
   if (o.statues) {
@@ -438,6 +441,8 @@ export interface BrasiliaCheck {
   leakingWater: number
   /** Which targets can be walked to from the plaza. */
   reach: { nave: boolean, baptistery: boolean }
+  /** Areas you can stand on (6 cells or more) that cannot be walked to from the plaza. */
+  unreachable: number
 }
 
 /** Water cells with a side or the bottom open (air, unset above ground, the grid's edge). Pure. */
@@ -466,8 +471,8 @@ export function leakingWater (d: VoxelDesign, v: View): number {
 /**
  * Checks a design: it fits the site, no blocks that fall, every block is held (6-neighbour) to the
  * ground and can go in bottom-up, every surface a mob could spawn on and every cell you can walk
- * to is lit, the nave and the baptistery can be walked to from the plaza, stairs have head room,
- * and the pool water is enclosed. Pure.
+ * to is lit, the nave and the baptistery can be walked to from the plaza, every place you can
+ * stand can be walked to, stairs have head room, and the pool water is enclosed. Pure.
  */
 export function validateBrasilia (d: BrasiliaDesign, site?: { width: number, depth: number }): BrasiliaCheck {
   const v = viewOf(d, BRASILIA_MATERIALS)
@@ -489,7 +494,10 @@ export function validateBrasilia (d: BrasiliaDesign, site?: { width: number, dep
   const has = (p: XYZ) => walk.has((p.y * d.depth + p.z) * d.width + p.x)
   const reach = { nave: has(d.targets.nave), baptistery: has(d.targets.baptistery) }
   for (const [k, ok] of Object.entries(reach)) if (!ok) problems.push(`the ${k} cannot be walked to from the plaza`)
-  return { ok: !problems.length, problems, floating, hanging, darkSurfaces, walkable: walk.size, darkWalkable, blockedStairs, leakingWater: leaking, reach }
+  const areas = unreachableAreas(v, walk)
+  const unreachable = unreachableProblem(areas)
+  if (unreachable) problems.push(unreachable)
+  return { ok: !problems.length, problems, floating, hanging, darkSurfaces, walkable: walk.size, darkWalkable, blockedStairs, leakingWater: leaking, reach, unreachable: areas.length }
 }
 
 // ------------------------------------------------------------------ counts and blueprint

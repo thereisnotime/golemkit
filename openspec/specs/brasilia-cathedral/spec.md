@@ -10,7 +10,8 @@ The cathedral design SHALL be deterministic and symmetric west to east across th
 1.21.1 blocks and no blocks that fall, keep every block held to the ground through other blocks
 and placeable bottom-up (a block under it or beside it in its own layer), light every surface a
 mob could spawn on and every cell reachable on foot, give walked stairs two free cells above,
-keep the pool water enclosed, and let the nave and the baptistery be walked to from the plaza.
+keep the pool water enclosed, let the nave and the baptistery be walked to from the plaza, and
+leave no place to stand (6 cells or more of floor) that cannot be walked to from there.
 
 #### Scenario: Default cathedral
 - **WHEN** the cathedral is designed with the default options
@@ -19,6 +20,10 @@ keep the pool water enclosed, and let the nave and the baptistery be walked to f
 #### Scenario: Knobs
 - **WHEN** it is designed at scale 0.6 to 1.5, without the pool, bell tower or statues, or with clear glass
 - **THEN** the validator reports no problems
+
+#### Scenario: Every place to stand is reachable
+- **WHEN** it is designed at any scale from 0.6 to 1.5 or with any knob
+- **THEN** every floor you could stand on can be walked to from the plaza; the lintel of the portal at the head of the ramp is capped with slabs, not a ledge
 
 ### Requirement: Cathedral as a generated design
 The cathedral SHALL be registered as the generated design `brasilia_cathedral` with its knobs, so
