@@ -51,3 +51,23 @@ export function adapterLintSource (file: string, src: string, opts: { imports?: 
   })
   return hits
 }
+
+// steer: movement keys go through one guarded helper (src/skills/steer.ts drive/halt), which runs
+// the step guard every tick so no executor walks into lava or fire; the pathfinder presses its own.
+const CONTROL = /\.(setControlState|clearControlStates)\s*\(/
+
+/** Direct control-state calls in one file outside the steer helper (a line may say `steer-ok: why`). */
+export function steerLintSource (file: string, src: string): string[] {
+  const hits: string[] = []
+  if (/(^|\/)skills\/steer\.ts$/.test(file)) return hits
+  const lines = src.split('\n')
+  lines.forEach((raw, i) => {
+    const t = raw.trim()
+    if (t.startsWith('*') || t.startsWith('/*') || t.startsWith('//')) return
+    if (/steer-ok:/.test(raw) || /\/\/\s*steer-ok:/.test(lines[i - 1] ?? '')) return
+    const line = raw.replace(/\s\/\/.*$/, '').replace(/'(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*"|`(?:[^`\\]|\\.)*`/g, "''")
+    const m = CONTROL.exec(line)
+    if (m) hits.push(`${file}:${i + 1}: ${m[1]}() outside steer.ts (use drive/halt): ${t.slice(0, 100)}`)
+  })
+  return hits
+}

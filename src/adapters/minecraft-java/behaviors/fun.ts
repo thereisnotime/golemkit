@@ -8,6 +8,7 @@
 import type { Bot } from 'mineflayer'
 import { z } from '../../../core/index.ts'
 import { defineBehavior } from '../../../brains/behaviors/types.ts'
+import { drive } from '../../../skills/steer.ts'
 
 const ANTICS = ['spin', 'crouch_dance', 'sky_stare', 'bob', 'victory_hop', 'head_shake', 'moonwalk', 'stare_contest'] as const
 type Antic = typeof ANTICS[number]
@@ -31,8 +32,8 @@ async function perform (bot: Bot, antic: Antic): Promise<void> {
       for (let i = 1; i <= 8; i++) { await bot.look(yaw + (i * Math.PI) / 4, 0, true); await wait(120) }
       break
     case 'crouch_dance':
-      for (let i = 0; i < 6; i++) { bot.setControlState('sneak', i % 2 === 0); await wait(250) }
-      bot.setControlState('sneak', false)
+      for (let i = 0; i < 6; i++) { drive(bot, { sneak: i % 2 === 0 }); await wait(250) }
+      drive(bot, { sneak: false })
       break
     case 'sky_stare':
       await bot.look(yaw, Math.PI / 2 - 0.05, true)
@@ -44,16 +45,16 @@ async function perform (bot: Bot, antic: Antic): Promise<void> {
       await bot.look(yaw, 0, true)
       break
     case 'victory_hop':
-      for (let i = 0; i < 3; i++) { bot.setControlState('jump', true); await wait(250); bot.setControlState('jump', false); await wait(350) }
+      for (let i = 0; i < 3; i++) { drive(bot, { jump: true }); await wait(250); drive(bot, { jump: false }); await wait(350) }
       break
     case 'head_shake':
       for (let i = 0; i < 6; i++) { await bot.look(yaw + (i % 2 ? 0.5 : -0.5), 0, true); await wait(150) }
       await bot.look(yaw, 0, true)
       break
     case 'moonwalk':
-      bot.setControlState('back', true)
+      drive(bot, { back: true })
       await wait(700)
-      bot.setControlState('back', false)
+      drive(bot, { back: false })
       break
     case 'stare_contest': {
       const p = bot.nearestEntity(e => e.type === 'player' && e.position.distanceTo(bot.entity.position) < 8)
@@ -95,7 +96,7 @@ export const idleAntics = defineBehavior({
       if (Math.random() < o.chat) agent.say(lines[Math.floor(Math.random() * lines.length)]!)
       void perform(bot, antic).catch(() => {}).finally(() => {
         busy = false
-        for (const k of ['sneak', 'jump', 'back'] as const) bot.setControlState(k, false)
+        for (const k of ['sneak', 'jump', 'back'] as const) drive(bot, { [k]: false })
       })
     }
   }
@@ -137,8 +138,8 @@ export const antiAfk = defineBehavior({
         switch (move) {
           case 'look': await bot.look(yaw + (Math.random() - 0.5) * 2, (Math.random() - 0.5) * 0.8, false); break
           case 'swing': bot.swingArm('right'); break
-          case 'sneak': bot.setControlState('sneak', true); await wait(400); bot.setControlState('sneak', false); break
-          case 'hop': if (bot.entity.onGround) { bot.setControlState('jump', true); await wait(200); bot.setControlState('jump', false) } break
+          case 'sneak': drive(bot, { sneak: true }); await wait(400); drive(bot, { sneak: false }); break
+          case 'hop': if (bot.entity.onGround) { drive(bot, { jump: true }); await wait(200); drive(bot, { jump: false }) } break
         }
       }
       void run().catch(() => {}).finally(() => { busy = false })

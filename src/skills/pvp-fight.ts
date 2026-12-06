@@ -29,6 +29,7 @@ import {
   type FightResult, type FightEnd
 } from './fight.ts'
 import { bestFood } from './survival.ts'
+import { drive } from './steer.ts'
 
 export interface PvpFightResult extends FightResult {
   /** Axe hits on a raised shield, arrows shot, totem swaps. */
@@ -133,14 +134,13 @@ export async function fightPlayer (bot: Bot, target: Entity, signal: AbortSignal
   }
   const stopPath = () => { if (mode === 'path') { bot.pathfinder.setGoal(null); mode = 'still' } }
   const press = (dir: 'forward' | 'back' | 'left' | 'right' | null, sprint = false) => {
-    for (const d of ['forward', 'back', 'left', 'right'] as const) bot.setControlState(d, d === dir && safeStep(bot, d))
-    bot.setControlState('sprint', sprint && dir === 'forward')
+    drive(bot, { forward: dir === 'forward' && safeStep(bot, 'forward'), back: dir === 'back' && safeStep(bot, 'back'), left: dir === 'left' && safeStep(bot, 'left'), right: dir === 'right' && safeStep(bot, 'right'), sprint: sprint && dir === 'forward' })
   }
   const lowerShield = () => { if (shieldUp) { try { bot.deactivateItem() } catch {} shieldUp = false } }
   const raiseShield = async () => {
     if (shieldUp) return true
     if (flags.shield === false || shieldDisabled(bot) || !await readyShield(bot)) return false
-    bot.setControlState('sprint', false)
+    drive(bot, { sprint: false })
     bot.activateItem(true)
     shieldUp = true
     res.blocks!++
@@ -303,8 +303,8 @@ export async function fightPlayer (bot: Bot, target: Entity, signal: AbortSignal
           const mv = pvpMove({ hd, myCdLeftMs: cdLeft, enemyReadyInMs: enemyReadyIn(now - enemySwing, enemyHeld), enemyDrawing, behind: enemyHealth - bot.health, shield: myShield && !shieldDisabled(bot) })
           if (now > strafeFlip) { strafeDir = strafeDir === 'left' ? 'right' : 'left'; strafeFlip = now + (enemyDrawing ? 350 : STRAFE_FLIP_MS) + Math.random() * 300 }
           press(mv.dir === 'back' ? 'back' : 'forward', mv.sprint)
-          if (mv.strafe) bot.setControlState(strafeDir, safeStep(bot, strafeDir))
-          if (tp.y - me.y > 0.6 && bot.entity.onGround) { bot.setControlState('jump', true); actScope.timeout(() => bot.setControlState('jump', false), 60) }
+          if (mv.strafe) drive(bot, { [strafeDir]: safeStep(bot, strafeDir) })
+          if (tp.y - me.y > 0.6 && bot.entity.onGround) { drive(bot, { jump: true }); actScope.timeout(() => drive(bot, { jump: false }), 60) }
         }
         await sleep(50, signal)
         continue
@@ -334,14 +334,13 @@ export async function fightPlayer (bot: Bot, target: Entity, signal: AbortSignal
       const sprinting = style === 'sprint' && decision !== 'jump' && cdLeft <= SPRINT_LEAD_MS && bot.entity.onGround
       if (sprinting && !bot.getControlState('sprint')) {
         lowerShield()
-        bot.setControlState('forward', safeStep(bot, 'forward'))
-        bot.setControlState('sprint', true)
+        drive(bot, { forward: safeStep(bot, 'forward'), sprint: true })
       }
       if (decision === 'sprint_hit' || decision === 'swing') {
         lowerShield()
         const sprintHit = decision === 'sprint_hit' || (style === 'sprint' && bot.getControlState('sprint'))
-        if (!sprintHit) bot.setControlState('sprint', false)
-        else { bot.setControlState('forward', true); bot.setControlState('sprint', true) }
+        if (!sprintHit) drive(bot, { sprint: false })
+        else { drive(bot, { forward: true, sprint: true }) }
         const crit = decision === 'swing' && !sprintHit && !bot.entity.onGround && bot.entity.velocity.y < 0
         bot.attack(target)
         lastSwing = Date.now()
@@ -350,12 +349,12 @@ export async function fightPlayer (bot: Bot, target: Entity, signal: AbortSignal
         else if (sprintHit) res.sprints!++
         if (breakShield) { res.shieldBreaks++; enemyShieldDownUntil = Date.now() + SHIELD_DISABLE_MS }
         firstHit = false
-        bot.setControlState('sprint', false)
+        drive(bot, { sprint: false })
       } else if (decision === 'jump') {
         lowerShield()
-        bot.setControlState('sprint', false)
-        bot.setControlState('jump', true)
-        actScope.timeout(() => bot.setControlState('jump', false), 60)
+        drive(bot, { sprint: false })
+        drive(bot, { jump: true })
+        actScope.timeout(() => drive(bot, { jump: false }), 60)
       } else if (!sprinting) {
         if (shieldCall === 'raise') await raiseShield()
         else lowerShield()
@@ -374,7 +373,7 @@ export async function fightPlayer (bot: Bot, target: Entity, signal: AbortSignal
           if (mv.dir === 'strafe' || flank) press(strafeDir)
           else {
             press(mv.dir, mv.sprint && !shieldUp)
-            if (mv.strafe) bot.setControlState(strafeDir, safeStep(bot, strafeDir))
+            if (mv.strafe) drive(bot, { [strafeDir]: safeStep(bot, strafeDir) })
           }
         }
       }

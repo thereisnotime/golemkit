@@ -11,6 +11,9 @@ import {
   planDodge, DODGE_TECHNIQUES, landingProblem, cellOf, unit, yawOf, advanceProjectile, meleeCooldownMs, PROJECTILE_PHYSICS, BOW_USERS, TICK_MS,
   type DodgeSettings, type DodgeView, type DodgeIntent, type ProjectileView, type ArcherView, type AttackerView, type V2, type Cell
 } from './dodgePlan.ts'
+import { drive, blockReader } from './steer.ts'
+import { stepGuard } from './stepGuard.ts'
+import { wearOf } from './hazard.ts'
 
 const EYE = 1.62
 /** How long after an arrow dodge a projectile hit still counts against it. */
@@ -182,7 +185,9 @@ export function dodgeLayer (bot: Bot, s: DodgeSettings, rnd: () => number = Math
 
   const safe = (dir: V2, dist = s.leapDistance) => {
     if (!bot.entity) return false
-    return landingProblem(lookCell(bot), bot.entity.position, dir, dist, s.maxDrop) === null
+    if (landingProblem(lookCell(bot), bot.entity.position, dir, dist, s.maxDrop) !== null) return false
+    // and nothing within a block of lava on the way (the step guard steer.ts runs on the leap too)
+    return stepGuard({ pos: bot.entity.position, dir, read: blockReader(bot), health: bot.health ?? 20, wear: wearOf(bot), reach: Math.min(2, dist), maxFall: s.maxDrop }).allow
   }
   const crowd = (dir: V2) => {
     const me = bot.entity.position
@@ -237,20 +242,17 @@ export function dodgeLayer (bot: Bot, s: DodgeSettings, rnd: () => number = Math
 
   const leap = async (dir: V2, target: Entity | null, signal: AbortSignal, ms = s.leapMs) => {
     try { bot.pathfinder?.setGoal(null) } catch {}
-    for (const c of ['back', 'left', 'right', 'sneak'] as const) bot.setControlState(c, false)
+    drive(bot, { back: false, left: false, right: false, sneak: false })
     await bot.look(yawOf(dir), 0, true)
-    bot.setControlState('forward', true)
-    bot.setControlState('sprint', true)
+    drive(bot, { forward: true, sprint: true })
     const jumped = bot.entity.onGround
-    if (jumped) bot.setControlState('jump', true)
+    if (jumped) drive(bot, { jump: true })
     try {
       await sleep(TICK_MS, signal)
-      bot.setControlState('jump', false)
+      drive(bot, { jump: false })
       await sleep(Math.max(0, ms - TICK_MS), signal)
     } finally {
-      bot.setControlState('jump', false)
-      bot.setControlState('forward', false)
-      bot.setControlState('sprint', false)
+      drive(bot, { jump: false, forward: false, sprint: false })
     }
     // snap back to the target before its next swing (and before ours)
     if (target?.position) await bot.lookAt(target.position.offset(0, (target.height ?? 1.8) * 0.8, 0), true).catch(() => {})
@@ -316,14 +318,13 @@ export function dodgeLayer (bot: Bot, s: DodgeSettings, rnd: () => number = Math
           const dir = [0, 0.6, -0.6, 1.2, -1.2].map(turn).find(x => safe(x, 2))
           if (!dir) break
           await bot.look(yawOf(dir), 0, true)
-          bot.setControlState('forward', true)
-          bot.setControlState('sprint', true)
-          bot.setControlState('jump', bot.entity.onGround)
+          drive(bot, { forward: true, sprint: true })
+          drive(bot, { jump: bot.entity.onGround })
           if (bot.entity.onGround) hops++
           await sleep(TICK_MS, signal)
         }
       } finally {
-        for (const c of ['forward', 'sprint', 'jump'] as const) bot.setControlState(c, false)
+        drive(bot, { forward: false, sprint: false, jump: false })
       }
       if (!hops) return false
       log.info(`dodge: sprint-jumped away from a lit creeper (${hops} hops, ${creeper.position.distanceTo(bot.entity.position).toFixed(1)} blocks off)`)

@@ -53,6 +53,8 @@ export interface McSetup {
   tag: string
   /** An action started more often than this fails the scenario at once (a loop): `{ flee: 3 }`. */
   maxActions?: Record<string, number>
+  /** Burning or a feet or head cell in lava fails the scenario at once (lava_fight, lava_flee). */
+  noFire?: boolean
 }
 
 /** Gamerules a scenario may change, with the test server's value to put back afterwards. */

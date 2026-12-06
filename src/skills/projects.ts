@@ -38,6 +38,7 @@ import { hatchCells } from './stairMinePlan.ts'
 import { mineCells } from './baseSafetyPlan.ts'
 import { plotFarmSettings } from './plotFarmPlan.ts'
 import { baseAnchored } from '../core/baseAnchored.ts'
+import { drive } from './steer.ts'
 
 // base projects: the anchor, progress, the farm plot and the places that hint at the base
 baseAnchored({ keys: ['projects.spots', 'projects.state'], places: ['farm_plot', 'fortress', 'base'] })
@@ -554,15 +555,15 @@ async function enterBase (ctx: Ctx, base: Base): Promise<boolean> {
   if (!isOpen()) { await bot.activateBlock(door).catch(() => {}); await sleep(300, ctx.signal) }
   await bot.lookAt(vec(bot, gate.inside.x + 0.5, gate.inside.y + 1.6, gate.inside.z + 0.5), true)
   // the floor inside can be a block above the ground outside: jump while walking in
-  bot.setControlState('forward', true)
-  bot.setControlState('jump', true)
+  drive(bot, { forward: true })
+  drive(bot, { jump: true })
   try {
     for (let i = 0; i < 30 && !here(); i++) await sleep(100, ctx.signal)
-    bot.setControlState('jump', false)
+    drive(bot, { jump: false })
     await sleep(250, ctx.signal)
   } finally {
-    bot.setControlState('forward', false)
-    bot.setControlState('jump', false)
+    drive(bot, { forward: false })
+    drive(bot, { jump: false })
   }
   const shut = bot.blockAt(vec(bot, gate.door.x, gate.door.y, gate.door.z))
   if (shut && isOpen()) await bot.activateBlock(shut).catch(() => {})

@@ -6,8 +6,8 @@
 // where powder snow is) and froze to death. Powder snow has no collision box, so the pathfinder
 // sees it as air and walks into it; standing in it slows the bot to a crawl and, after 7 s, freezes
 // it for 1 damage every 2 s. Leather boots let a player walk on top of it (vanilla).
-// Lava, fire, magma, campfires, cactus, berry bushes and wither roses are hazards too; fight.ts and
-// the escape routes' steering already refuse a step onto them (safeStep), the pathfinder did not.
+// Lava, fire, magma, campfires, cactus, berry bushes and wither roses are hazards too. Every
+// steered step (steer.ts) goes through the step guard (stepGuard.ts), which uses this list.
 
 export interface Wear {
   /** Leather boots worn: powder snow holds the bot up. */
@@ -71,4 +71,21 @@ export function pillarRefusal (cells: { feet?: string | null, head?: string | nu
 /** Whether it is stuck in a hazard now (feet or head), and which. */
 export function inHazard (cells: { feet?: string | null, head?: string | null }, wear: Wear = {}): string | null {
   return hazardOf(cells.feet, wear) ?? hazardOf(cells.head, wear)
+}
+
+/**
+ * Why a block must not be dug: lava on any face of it (the sides, below, above) or diagonally
+ * beside it, where it would run into the hole. `around` names each neighbour (north, below,
+ * north-east, ...). The bunker checks every block before it digs it (survival.ts).
+ */
+export function lavaDigRefusal (around: Record<string, string | null | undefined>): string | null {
+  for (const [where, n] of Object.entries(around)) if (n === 'lava') return `lava ${where} of it`
+  return null
+}
+
+/** The neighbours lavaDigRefusal looks at, as offsets from the block to dig. */
+export const DIG_NEIGHBOURS: Record<string, readonly [number, number, number]> = {
+  north: [0, 0, -1], south: [0, 0, 1], west: [-1, 0, 0], east: [1, 0, 0],
+  'north-west': [-1, 0, -1], 'north-east': [1, 0, -1], 'south-west': [-1, 0, 1], 'south-east': [1, 0, 1],
+  below: [0, -1, 0], above: [0, 1, 0]
 }

@@ -3,6 +3,7 @@
 import { defineAction, defineSkill, z, noParams, ok, fail, goals, goto, sleep, playerEntity, type ActionContext, type Agent } from '../../../core/index.ts'
 import { runtimeOf } from '../../../brains/scene/runtime.ts'
 import { BOARD, type RunInfo, type RunSummary } from '../../../brains/scene/protocol.ts'
+import { drive } from '../../../skills/steer.ts'
 
 const CLAIM_MS = 3000
 
@@ -136,8 +137,8 @@ const sceneGesture = defineAction({
         switch (gesture) {
           case 'swing': bot.swingArm('right'); await sleep(350, signal); break
           case 'crouch':
-            bot.setControlState('sneak', true); await sleep(350, signal)
-            bot.setControlState('sneak', false); await sleep(250, signal); break
+            drive(bot, { sneak: true }); await sleep(350, signal)
+            drive(bot, { sneak: false }); await sleep(250, signal); break
           case 'nod':
             await bot.look(yaw, -0.6, true); await sleep(220, signal)
             await bot.look(yaw, 0.3, true); await sleep(220, signal); break
@@ -148,13 +149,13 @@ const sceneGesture = defineAction({
             for (let q = 1; q <= 4; q++) { await bot.look(yaw + q * Math.PI / 2, pitch, true); await sleep(150, signal) }
             break
           case 'jump':
-            bot.setControlState('jump', true); await sleep(250, signal)
-            bot.setControlState('jump', false); await sleep(450, signal); break
+            drive(bot, { jump: true }); await sleep(250, signal)
+            drive(bot, { jump: false }); await sleep(450, signal); break
         }
       }
     } finally {
-      bot.setControlState('sneak', false)
-      bot.setControlState('jump', false)
+      drive(bot, { sneak: false })
+      drive(bot, { jump: false })
       if (gesture === 'nod' || gesture === 'shake') await bot.look(yaw, pitch, true).catch(() => {})
     }
     return ok(gesture)

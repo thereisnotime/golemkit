@@ -502,8 +502,46 @@ pillar route and the bunker route refuse to start in or on one; and when the bot
 (feet or head) for a second, the reflexes run `leave_hazard`, which asks the
 [local planner](#local-movement-planner) for the nearest dry, safe ground (digging out of the
 powder snow if it must; it never steps or drops onto a hazard). That step out takes the body from any reflex but `water_bucket`
-and `air`. The fight loop's and the escape sprint's steering (`safeStep`) already refused hazard
-steps.
+and `air`.
+
+#### The step guard: every steered step
+
+The pathfinder and the local planner were the only movers that looked at hazards. Production Pax
+(06 Dec 2026, by a lava stream at 557 66 3) fought a zombie during `defend`, right after a flee
+and a shelter attempt, walked through the stream, caught fire and died to the zombie burning. The
+fight, pvp, dodge, creeper, escape sprint, air, project, woodcutting, idle-antics and scene code
+steered with `bot.setControlState` and looked at most at the cell straight ahead.
+
+Now every movement key outside the pathfinder goes through one helper, `drive(bot, keys)` /
+`halt(bot)` in `src/skills/steer.ts`. While any of forward, back, left, right, sprint or jump is
+held through it, the step guard (`stepGuard.ts`, pure, `test/step-guard.test.ts`) runs every
+physics tick on the direction the keys move the bot (holding only jump or sprint: the way it is
+already moving), 1 block ahead walking and 2 sprinting or jumping, across the 0.6 wide body:
+
+- feet or head into a hazard block (the list above), or a step up onto one (magma): no
+- a drop: nothing fallen through or landed on may be a hazard (lava under a 1 block drop), no void,
+  and the fall must leave 6 health (the fight's own `safeStep` allows 1 block, and no water)
+- lava within 1 block of the cell it would stand in (all 8 sides, from the floor to above the
+  head), flowing or not: no, unless it already stands by more lava (moving away is always fine)
+- unloaded cells: no; a wall: fine, the collision stops it
+- already in lava or fire: every move is allowed, getting out comes first
+
+A refused step turns into the closest safe direction within 90 degrees by pressing other keys
+(the head stays on the target), or stops: the direction keys and jump are let go and the
+opposite key brakes while it still moves that way. The keys asked for come back as soon as the way
+is clear. `{ redirect: false }` only stops; `localMove` passes `{ unguarded }`, since the local
+planner plans its own moves around hazards. A key someone else changes (the pathfinder, the
+typing pause) ends the guarded steer, so it never presses a key it did not press last.
+`just check` runs `scripts/steer-lint.ts`, which fails on a direct `setControlState` or
+`clearControlStates` anywhere in `src/` outside `steer.ts` (a line may carry `// steer-ok: why`).
+`safeStep` (fight.ts) and the dodge layer's leap check use the same guard.
+
+Burning out of the fire block, with no water bucket (that is the `water_bucket` reflex's), the
+reflexes run `leave_hazard` at once when water is within 4 blocks (it heads into it) or fire or lava
+is within 2 (it heads for standable ground 2+ blocks from any; `stepGuard.burnRefuge`). The
+[safety planner](#safety-planner) counts burning as damage over time: a point a second for the fire
+left (`burningS`: 8 s after fire, 15 after lava, none in water or with fire resistance) on top of
+every option.
 
 ### Creepers
 
@@ -1069,7 +1107,7 @@ settings:
 Phantoms fly, so a bot without a weapon can't win against them. When phantoms attack at night
 and the bot is unarmed or hurt (and can dig, outside protected areas), reflexes run `bunker`:
 dig straight down 3 blocks, seal the hole with a dug block, wait for morning (or until the mobs
-leave), climb back out with `climb_out` (the [local planner](#local-movement-planner) to open sky: through the seal, into water above it when there is air for it), and check it really is back at the surface. It won't start when the bot is already under cover. Players and LLMs can call `bunker` and `climb_out` too.
+leave), climb back out with `climb_out` (the [local planner](#local-movement-planner) to open sky: through the seal, into water above it when there is air for it), and check it really is back at the surface. It won't start when the bot is already under cover. Before every block it digs it looks again: no block with lava on any side, below, above or diagonally beside it, and no lava at the opening by now (lava flows; `hazardPlan.lavaDigRefusal`), as well as no water or ice beside it. Players and LLMs can call `bunker` and `climb_out` too.
 
 When something interrupts `bunker` before it climbs out (a fight, stay_safe sending it home), the
 bot is left at the bottom of a sealed shaft. By day the walk out is an ordinary one: the pathfinder

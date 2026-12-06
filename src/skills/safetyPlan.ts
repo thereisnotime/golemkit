@@ -4,7 +4,7 @@
 //
 // It takes a snapshot of the situation (health, food, armour, shield, weapon, blocks and food
 // carried, time to dawn, home and bed, threats with distance, line of sight and fuse, the ground
-// it stands on) and scores a fixed set of options by the damage expected over a horizon (60 s by
+// it stands on, burning) and scores a fixed set of options by the damage expected over a horizon (60 s by
 // day, until dawn at night up to 300 s), plus a penalty for the chance that damage kills it:
 //
 //   fight    kill the threats one after the other with the best weapon carried; each mob hits
@@ -42,7 +42,9 @@
 // carrying on does too. Pax "fled" from a pillager 2299 times from a sealed pit, each run a
 // success without a step.
 //
-// Being out at night costs `nightDps` a second, scaled by armour and weapon. The option with the
+// Being out at night costs `nightDps` a second, scaled by armour and weapon. Burning adds a point a
+// second for the fire left (`burningS`: 8 s after fire, 15 after lava) to every option, so the
+// chance of dying counts it. The option with the
 // lowest loss wins when it beats carrying on by `minGain`; the running option counts `stick`
 // cheaper so it doesn't flap at the edge. Two hard rules come first: a lit creeper in blast range
 // (get out or shield it), then drowning (get air).
@@ -169,6 +171,8 @@ export interface SafetySituation {
   headroom?: number
   /** Why it can't build or dig where it stands (powder snow, magma...), null when it can. */
   hazard?: string | null
+  /** Seconds of burning ahead (burningSeconds): 1 damage a second on top of every option. */
+  burningS?: number
   /** Guarding a player (bodyguard). */
   escorting?: boolean
   /** Walk to the nearest block between it and the shooters, blocks (null: none known). */
@@ -602,8 +606,10 @@ function scoreAll (c: Ctx, withEat: boolean): { scores: ScoredOption[], refused:
   const { s, o } = c
   const scores: ScoredOption[] = []
   const refused: { option: SafetyOption, why: string }[] = []
+  const burn = burnDamage(s, c.H)
   const score = (option: SafetyOption, r: Cost): ScoredOption | null => {
     if (typeof r === 'string') { refused.push({ option, why: r }); return null }
+    if (burn) r = { ...r, damage: r.damage + burn }
     const death = deathChance(r.damage, s.health)
     const loss = r.damage + o.deathWeight * death + (r.extra ?? 0) - (s.current === option ? o.stick : 0)
     return { option, damage: round(r.damage), death: Math.round(death * 1000) / 1000, loss: round(loss), params: r.params ?? {}, why: r.why }
@@ -623,9 +629,11 @@ function scoreAll (c: Ctx, withEat: boolean): { scores: ScoredOption[], refused:
       // eating takes 1.6 s, then the best of the rest with the food (and sprint) it gives
       let damage = 0
       for (const t of s.threats) if (!t.lit) damage += dps(t, c) * Math.max(0, EAT_S - arrival(t))
+      const next0 = { ...s, burningS: Math.max(0, (s.burningS ?? 0) - EAT_S) }
+      damage += burnDamage(s, EAT_S)
       const food = Math.min(20, s.food + 6)
       const heal = food >= 18 && s.food < 18 ? Math.min(20 - s.health, 3) : 0
-      const next = scoreAll({ ...c, s: { ...s, health: s.health - damage, food } }, false)
+      const next = scoreAll({ ...c, s: { ...next0, health: s.health - damage, food } }, false)
       const then = [...next.scores, next.base].sort((a, b) => a.loss - b.loss)[0]!
       const death = deathChance(damage, s.health)
       scores.push({
@@ -640,6 +648,20 @@ function scoreAll (c: Ctx, withEat: boolean): { scores: ScoredOption[], refused:
   }
   scores.sort((a, b) => a.loss - b.loss)
   return { scores, refused, base }
+}
+
+/**
+ * Burning ahead, seconds: a fire keeps burning 8 s after the bot leaves it, lava 15 s; none in
+ * water or with fire resistance. Pure.
+ */
+export function burningSeconds (b: { burning: boolean, inLava?: boolean, inWater?: boolean, fireResistance?: boolean }): number {
+  if (!b.burning || b.inWater || b.fireResistance) return 0
+  return b.inLava ? 15 : 8
+}
+
+/** Damage from burning over `seconds` (1 a second, vanilla on_fire). */
+export function burnDamage (s: Pick<SafetySituation, 'burningS'>, seconds: number): number {
+  return Math.min(s.burningS ?? 0, seconds)
 }
 
 /** The hard rules: a lit creeper in blast range, then drowning. Null when neither applies. */

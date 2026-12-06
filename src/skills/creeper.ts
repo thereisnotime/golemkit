@@ -17,6 +17,7 @@ import { readyShield } from './weapons.ts'
 import { baitStep, creeperSettings, FUSE_CANCEL_DIST, BLAST_REACH, type CreeperSettings } from './creeperPlan.ts'
 import { getHome, sameDimension, homeOffset } from './navigation.ts'
 import { bestCarriedWeapon } from './retreat.ts'
+import { drive } from './steer.ts'
 
 export function creeperSettingsOf (agent: Agent): CreeperSettings {
   return creeperSettings((agent.settings.combat as { creeper?: unknown } | undefined)?.creeper)
@@ -57,8 +58,7 @@ async function runTick (bot: Bot, c: Entity): Promise<boolean> {
   for (const off of [0, 0.5, -0.5, 1, -1, 1.57, -1.57]) {
     await bot.look(away + off, 0, true).catch(() => {})
     if (safeStep(bot, 'forward') && safeStep(bot, 'forward', 2)) {
-      bot.setControlState('forward', true)
-      bot.setControlState('sprint', bot.food > 6)
+      drive(bot, { forward: true, sprint: bot.food > 6 })
       return true
     }
   }
@@ -70,9 +70,7 @@ async function runTick (bot: Bot, c: Entity): Promise<boolean> {
 async function backTick (bot: Bot, c: Entity): Promise<boolean> {
   await bot.lookAt(c.position.offset(0, 1, 0), true).catch(() => {})
   const can = safeStep(bot, 'back')
-  bot.setControlState('back', can)
-  bot.setControlState('forward', false)
-  bot.setControlState('sprint', false)
+  drive(bot, { back: can, forward: false, sprint: false })
   return can
 }
 
@@ -163,8 +161,7 @@ export async function baitCreeper (bot: Bot, c: Entity, signal: AbortSignal, s: 
       } else if (step === 'step_in') {
         stopPath()
         await bot.lookAt(c.position.offset(0, 1, 0), true).catch(() => {})
-        bot.setControlState('back', false)
-        bot.setControlState('forward', safeStep(bot, 'forward'))
+        drive(bot, { back: false, forward: safeStep(bot, 'forward') })
       } else {
         stopPath()
         clearMoves(bot)

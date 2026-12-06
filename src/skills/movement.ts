@@ -1,5 +1,6 @@
 import { defineSkill, defineAction, z, noParams, ok, fail, goals, goto, travel, surfaceY, roofed, TravelUndergroundError, holdGoal, playerEntity, fmtPos, checkAborted } from '../core/index.ts'
 import { climbOut, assertNotSheltered, ShelteredError } from './survival.ts'
+import { drive } from './steer.ts'
 
 const come = defineAction({
   name: 'come',
@@ -123,9 +124,9 @@ const jump = defineAction({
   params: noParams,
   exclusive: false,
   async run ({ bot }) {
-    bot.setControlState('jump', true)
+    drive(bot, { jump: true })
     await bot.waitForTicks(5)
-    bot.setControlState('jump', false)
+    drive(bot, { jump: false })
     return ok('boing')
   }
 })

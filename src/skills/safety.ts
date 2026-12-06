@@ -6,7 +6,7 @@ import type { Bot } from 'mineflayer'
 import { Vec3 } from 'vec3'
 import type { Agent, ActionContext } from '../core/index.ts'
 import { defineAction, ok, fail, z, fmtPos, goals, goto, sleep, checkAborted, timeFrozen } from '../core/index.ts'
-import { safetyPlan, safetySettings, exitPoint, toDawnS, runRoom, newSafetyProgress, noteSafetyRun, ineffectiveOptions, threatNames, type SafetySituation, type SafetyDecision, type SafetyOption, type SafetySettings, type SafetyProgress } from './safetyPlan.ts'
+import { safetyPlan, burningSeconds, safetySettings, exitPoint, toDawnS, runRoom, newSafetyProgress, noteSafetyRun, ineffectiveOptions, threatNames, type SafetySituation, type SafetyDecision, type SafetyOption, type SafetySettings, type SafetyProgress } from './safetyPlan.ts'
 import { homeThroughThreats } from './retreatPlan.ts'
 import { threatsAround, defenceOf, difficultyOf, bestCarriedWeapon, retreatOf } from './retreat.ts'
 import { recoverStep } from './retreatPlan.ts'
@@ -15,7 +15,8 @@ import { getHome, homeOffset, sameDimension, findStandable, dryLandOffsets } fro
 import { creeperFuseLit, fightTarget, eatNow, fightFood, eyeReach } from './fight.ts'
 import { creeperSettingsOf, nearBase, litFor } from './creeper.ts'
 import { escorting } from './bodyguard.ts'
-import { pillarRefusalHere } from './hazard.ts'
+import { pillarRefusalHere, wearOf } from './hazard.ts'
+import { burning } from './clutch.ts'
 import { placeAt, digBlock } from './world.ts'
 import { runInline, sprintAway } from './escape.ts'
 import { hasRanged, weaponFlags } from './weapons.ts'
@@ -190,6 +191,7 @@ export function readSituation (bot: Bot, agent: Agent, o: SituationOpts = {}): S
     canPlace: agent.settings.canPlace !== false,
     headroom: freeAbove(bot),
     hazard: pillarRefusalHere(bot),
+    burningS: burningSeconds({ burning: burning(bot), inLava: feetName === 'lava', inWater, fireResistance: wearOf(bot).fireResistance }),
     escorting: !!escorting(agent),
     nearBase: nearBase(bot, agent, creeperSettingsOf(agent)),
     shelterFails: o.shelterFails,

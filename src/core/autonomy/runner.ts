@@ -290,7 +290,7 @@ async function frameworkPr (ctx: RunContext, exec: Exec, fw: string, branch: str
   const codeChanged = changed.some(l => !l.slice(3).startsWith('openspec/'))
   let check: { ok: boolean, ms: number } | null = null
   if (codeChanged) {
-    const r = await exec('sh', ['-c', 'npx tsc -p . && npm test --silent && node scripts/adapter-lint.ts && node scripts/reload-lint.ts'], { cwd: fw, timeoutMs: ctx.settings.checkTimeoutMinutes * 60_000, logFile: join(runDir, 'framework-check.log') })
+    const r = await exec('sh', ['-c', 'npx tsc -p . && npm test --silent && node scripts/adapter-lint.ts && node scripts/reload-lint.ts && node scripts/steer-lint.ts'], { cwd: fw, timeoutMs: ctx.settings.checkTimeoutMinutes * 60_000, logFile: join(runDir, 'framework-check.log') })
     check = { ok: r.code === 0 && !r.timedOut, ms: r.ms }
     if (!check.ok) return { branch, check, detail: `golemkit checks failed; the change is left in ${fw}` }
   }
