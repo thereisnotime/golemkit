@@ -374,14 +374,15 @@ export function designIcePalace (raw: Partial<PalaceOptions> & { scale?: number 
    * the top step is (local, feet), or null when the tower is too small for it.
    */
   const towerTops: { x: number, y: number, z: number }[] = []
-  const towerStairs = (tx: number, tz: number, y0: number, r: number, height: number, walkY: number, walkDoors: { x: number, z: number }[]): { x: number, y: number, z: number } | null => {
+  const towerStairs = (tx: number, tz: number, y0: number, r: number, height: number, walkY: number, walkDoors: { x: number, z: number }[], mirror: boolean): { x: number, y: number, z: number } | null => {
     const shape = disk(r)
     const inside = (dx: number, dz: number) => shape(dx, dz) && !onShell(shape, dx, dz)
-    const N4 = [[1, 0], [-1, 0], [0, 1], [0, -1]] as const
+    const m = mirror ? -1 : 1 // the west towers wind the other way (the palace is symmetric west to east)
+    const N4 = [[m, 0], [-m, 0], [0, 1], [0, -1]] as const
     const rim: { dx: number, dz: number }[] = []
     for (let dz = -r; dz <= r; dz++) for (let dx = -r; dx <= r; dx++) if (inside(dx, dz) && N4.some(([a, b]) => onShell(shape, dx + a, dz + b))) rim.push({ dx, dz })
     if (rim.length < 8) return null
-    rim.sort((a, b) => Math.atan2(a.dz, a.dx) - Math.atan2(b.dz, b.dx))
+    rim.sort((a, b) => Math.atan2(a.dz, a.dx * m) - Math.atan2(b.dz, b.dx * m))
     // a loop of 4-neighbours: a diagonal gap gets the inner cell between
     const ring: { dx: number, dz: number }[] = []
     for (let i = 0; i < rim.length; i++) {
@@ -406,7 +407,7 @@ export function designIcePalace (raw: Partial<PalaceOptions> & { scale?: number 
     }
     // the door at the foot: through the wall beside a rim cell clear at the foot (no step, or one above head height)
     const clearAtFoot = (j: number) => { const i = (((j - start) % L) + L) % L; return i === 0 || i >= 4 }
-    const outsideOpen = (x: number, z: number) => [y0, y0 + 1].every(y => ['', 'air'].includes(g.get(x, y, z))) && !['', 'air'].includes(g.get(x, y0 - 1, z))
+    const outsideOpen = (x: number, z: number) => edge(x, z) > 1 && [y0, y0 + 1].every(y => ['', 'air'].includes(g.get(x, y, z))) && !['', 'air'].includes(g.get(x, y0 - 1, z))
     door: for (let j = 0; j < L; j++) {
       if (!clearAtFoot(j)) continue
       const c = ring[j]!
@@ -434,7 +435,8 @@ export function designIcePalace (raw: Partial<PalaceOptions> & { scale?: number 
   for (const [sx, sz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]] as const) {
     const tx = cx + sx * tdx
     const tz = czp + sz * tdz
-    tower(tx, tz, W0, tr, o.towerHeight, o.towerSpire, W0, slit)
+    const roomy = tr >= 3 // a spiral needs a ring of steps round an open middle
+    tower(tx, tz, W0, tr, o.towerHeight, o.towerSpire, roomy ? W0 : walkY, slit)
     // doorways onto the wall walk (the inner shell only)
     const walkDoors: { x: number, z: number }[] = []
     for (let dz = -tr; dz <= tr; dz++) {
@@ -447,7 +449,7 @@ export function designIcePalace (raw: Partial<PalaceOptions> & { scale?: number 
         walkDoors.push({ x, z })
       }
     }
-    const top = towerStairs(Math.round(tx), Math.round(tz), W0, tr, o.towerHeight, walkY, walkDoors)
+    const top = roomy ? towerStairs(Math.round(tx), Math.round(tz), W0, tr, o.towerHeight, walkY, walkDoors, sx < 0) : null
     if (top) towerTops.push(top)
   }
   // gate towers either side of the gate, solid
