@@ -88,6 +88,9 @@ export interface StandMemory {
 
 type Pt = { x: number, y: number, z: number }
 
+/** The middle of a cell at its floor, unrounded (vec() floors: a corner puts the body across four cells). */
+const centreOf = (bot: Bot, c: Pt): Vec3 => bot.entity.position.clone().set(c.x + 0.5, c.y, c.z + 0.5)
+
 /** Breakouts through open cells (nothing broken) one build may make before it stops trying. */
 const OPEN_BREAKOUTS_MAX = 3
 
@@ -212,7 +215,7 @@ async function breakOut (bot: Bot, signal: AbortSignal, may: (p: { x: number, y:
       const b = at(q)
       if (b && b.boundingBox !== 'empty') await digBlock(bot, b, signal)
     }
-    if (!await flyNear(bot, vec(bot, c.x + 0.5, c.y, c.z + 0.5), signal)) return null
+    if (!await flyNear(bot, centreOf(bot, c), signal)) return null
   }
   return { breaks: plan.breaks.length }
 }
@@ -250,14 +253,14 @@ async function tunnelTo (bot: Bot, refPos: Vec3, target: Vec3, occupied: Pt[], s
   const cells = best.cells
   const blocks: { x: number, y: number, z: number, name: string }[] = []
   const outer = cells[cells.length - 1]!
-  if (!await flyNear(bot, vec(bot, outer.x + 0.5, outer.y, outer.z + 0.5), signal)) return null
+  if (!await flyNear(bot, centreOf(bot, outer), signal)) return null
   for (let i = cells.length - 1; i >= 0; i--) {
     const c = cells[i]!
     for (const q of [{ ...c, y: c.y + 1 }, c]) {
       const b = at(q)
       if (b && b.boundingBox !== 'empty') { blocks.push({ ...q, name: b.name }); await digBlock(bot, b, signal, 100) }
     }
-    if (!await flyNear(bot, vec(bot, c.x + 0.5, c.y, c.z + 0.5), signal)) break
+    if (!await flyNear(bot, centreOf(bot, c), signal)) break
   }
   return { cells, blocks }
 }
@@ -272,7 +275,7 @@ async function restoreTunnel (bot: Bot, memory: StandMemory, signal: AbortSignal
   for (let i = 1; i <= t.cells.length; i++) {
     checkAborted(signal)
     const c = t.cells[i]
-    if (c) await flyNear(bot, vec(bot, c.x + 0.5, c.y, c.z + 0.5), signal)
+    if (c) await flyNear(bot, centreOf(bot, c), signal)
     else await flyNear(bot, bot.entity.position.offset(0, 3, 0), signal)
     for (const b of t.blocks.filter(b => inBody(t.cells[i - 1]!, b))) {
       try {
