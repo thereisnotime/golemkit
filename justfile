@@ -180,6 +180,11 @@ llm-context *args:
 blueprint-preview name="" *args:
     @node scripts/blueprint-preview.ts {{name}} {{args}}
 
+# Browse the blueprint library in 3D in a browser (read only; --host 0.0.0.0 for the LAN, --port 8787, --bot NAME adds its learned library)
+[group('blueprints')]
+blueprint-viewer *args:
+    node src/cli.ts blueprints serve {{args}}
+
 # Convert a .schem / .schematic / .litematic / .nbt / .bp into a blueprint (--bot <name> or --out <dir> to save, else print)
 [group('blueprints')]
 blueprint-import file *args:

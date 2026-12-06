@@ -7,6 +7,7 @@
 //   node src/cli.ts actions <profile|variant>
 //   node src/cli.ts status [name] [--json] [--watch]   (reads data/bots/**/status.json)
 //   node src/cli.ts reload [name]                  (hot reload a running bot's process: SIGHUP)
+//   node src/cli.ts blueprints serve [--port 8787] [--host 0.0.0.0] [--bot NAME]   the blueprint viewer
 import { readdirSync, readFileSync, existsSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -232,7 +233,8 @@ async function main (): Promise<void> {
       quiet: { type: 'boolean', short: 'q' },
       json: { type: 'boolean' },
       watch: { type: 'boolean', short: 'w' },
-      only: { type: 'string' }
+      only: { type: 'string' },
+      bot: { type: 'string' }
     }
   })
   installCrashHandlers(log)
@@ -353,6 +355,16 @@ async function main (): Promise<void> {
       if (!signalReload(arg)) process.exitCode = 1
       break
     }
+    case 'blueprints': {
+      if (arg !== 'serve') throw new Error('usage: blueprints serve [--port 8787] [--host 127.0.0.1] [--bot NAME]')
+      // the viewer is Minecraft blueprints: loaded only for this command
+      const { serveViewer } = await import('./skills/blueprint-viewer.ts')
+      const port = Number(values.port ?? 8787)
+      if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error(`bad port ${values.port}`)
+      const { urls } = await serveViewer({ host: values.host ?? '127.0.0.1', port, ...(values.bot ? { bot: values.bot } : {}) })
+      console.log(`blueprint viewer (read only), open:\n${urls.map(u => `  ${u}`).join('\n')}\nCtrl-C stops it`)
+      break
+    }
     default:
       console.log([
         'usage: cli.ts <command> [options]',
@@ -363,6 +375,7 @@ async function main (): Promise<void> {
         '  actions <name>         a profile\'s or variant\'s actions',
         '  status [name]          what a running bot is doing and why (data/bots/**/status.json) [--json] [-w|--watch]',
         '  reload [name]          load new code into a running bot without leaving the server (sends its process SIGHUP)',
+        '  blueprints serve       the blueprint viewer in a browser [--port 8787] [--host 127.0.0.1, 0.0.0.0 for the LAN] [--bot NAME: its learned library]',
         'logging: [-l|--log-level SPEC] [--log-format pretty|plain|json] [--log-file F] [--log-dir D] [-v|--verbose] [-q|--quiet]'
       ].join('\n'))
       process.exitCode = cmd ? 1 : 0

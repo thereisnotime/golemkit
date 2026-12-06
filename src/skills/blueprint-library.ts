@@ -310,6 +310,12 @@ export function generatedDesigns (): { name: string, info: GeneratedInfo }[] {
   return [...generators].map(([name, g]) => ({ name, info: g.info }))
 }
 
+/** Runs one generated design with the given knob values (tools such as the viewer); undefined when no generator has that name. */
+export function runGenerated (name: string, agent: GeneratorAgent, knobs: KnobValues): Blueprint | null | undefined {
+  const g = generators.get(name)
+  return g ? g.make(agent, knobs) : undefined
+}
+
 /** The knob values for an agent: each knob's default, overlaid with settings.<info.settings> and then `overrides`. */
 export function knobValues (info: GeneratedInfo, agent?: Pick<SettingsHolder, 'settings'>, overrides: KnobValues = {}): KnobValues {
   const out: KnobValues = {}

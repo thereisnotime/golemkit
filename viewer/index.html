@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>golemkit blueprints</title>
+<link rel="stylesheet" href="/style.css">
+<!-- three.js r170 (MIT, https://github.com/mrdoob/three.js/blob/r170/LICENSE), pinned, from jsDelivr -->
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.min.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+  }
+}
+</script>
+</head>
+<body>
+<aside id="side">
+  <header>
+    <h1>Blueprints</h1>
+    <span id="count" class="muted"></span>
+  </header>
+  <div class="filters">
+    <input id="q" type="search" placeholder="search name, tags, materials, author" autocomplete="off">
+    <div class="row">
+      <select id="f-category"><option value="">any category</option></select>
+      <select id="f-size"><option value="">any size</option></select>
+    </div>
+    <div class="row">
+      <select id="f-style"><option value="">any style</option></select>
+      <select id="f-feas"><option value="">any feasibility</option></select>
+    </div>
+    <div class="row">
+      <select id="f-library"><option value="">every library</option></select>
+      <select id="f-sort">
+        <option value="name">sort: name</option>
+        <option value="blocks">sort: blocks</option>
+        <option value="size">sort: footprint</option>
+      </select>
+    </div>
+  </div>
+  <ul id="list"></ul>
+  <p id="load-error" class="error" hidden></p>
+</aside>
+
+<main id="main">
+  <div id="toolbar">
+    <div id="title"><strong id="bp-name">pick a blueprint</strong> <span id="bp-size" class="muted"></span></div>
+    <label>layer <input id="layer" type="range" min="0" max="0" value="0" disabled> <span id="layer-label" class="muted"></span></label>
+    <label>facing <select id="facing" disabled>
+      <option>north</option><option>east</option><option>south</option><option>west</option>
+    </select></label>
+    <label><input id="wire" type="checkbox"> grid</label>
+    <button id="reset" type="button" disabled>reset view</button>
+  </div>
+  <div id="stage">
+    <canvas id="canvas"></canvas>
+    <div id="tip" hidden></div>
+    <div id="busy" hidden>loading...</div>
+    <p id="hint" class="muted">drag to orbit, right-drag to pan, wheel to zoom; hover a block for its name and position</p>
+  </div>
+</main>
+
+<aside id="info">
+  <section id="details"><p class="muted">Nothing selected.</p></section>
+  <section id="knobs" hidden>
+    <h2>Knobs</h2>
+    <form id="knob-form"></form>
+  </section>
+  <section>
+    <h2>Materials <span id="mat-total" class="muted"></span></h2>
+    <ul id="materials"></ul>
+  </section>
+</aside>
+
+<script type="module" src="/app.js"></script>
+</body>
+</html>

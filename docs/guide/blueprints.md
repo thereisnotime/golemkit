@@ -401,6 +401,64 @@ registerGenerated('ice_palace', (agent, knobs) => icePalaceBlueprint(Number(knob
   (settings.icePalace)`, and its tags get `generated`.
 - `unregisterGenerated(name)` and `generatedDesigns()` are there for tests and tools.
 
+## Viewing the library
+
+`just blueprint-viewer` (or `node src/cli.ts blueprints serve`) starts a small read-only web
+server and prints its URL; open it in a browser to look through the library and at each
+blueprint in 3D.
+
+```sh
+just blueprint-viewer                         # http://127.0.0.1:8787/, this machine only
+just blueprint-viewer --host 0.0.0.0          # every interface: prints a URL per LAN address
+just blueprint-viewer --port 9000 --bot Pax   # another port, and Pax's learned library too
+```
+
+It binds to 127.0.0.1 unless `--host` says otherwise. There is no login, so only open it to a
+network you trust; it can't change anything either way.
+
+**The page.** On the left, the list: every blueprint in `blueprints/` and `blueprints/library/`
+(and the bot's learned ones with `--bot`), each with its size, block count, size class, style,
+categories, feasibility badge, author and license, searchable by name, tags, materials or author,
+filtered by category, size class, style, feasibility and library, and sorted by name, blocks or
+footprint. The generated designs are listed first. In the middle, the blueprint as coloured
+blocks: drag to orbit, right-drag to pan, the wheel zooms. Slabs are half blocks, carpets and
+trapdoors thin plates, fences, walls and panes posts, torches and lanterns small and glowing;
+glass, stained glass and ice are see-through. The layer slider shows the build up to a layer
+(look inside, or follow it layer by layer), the facing menu turns it the way `build facing=` would,
+and hovering a block shows its name, state and local coordinates (x west to east, y up, z north to
+south, from the lowest north-west corner). On the right: the description, author, license and a
+link to the source page, the tags and entrance side, the materials with counts, and for a
+generated design its knobs as a form (ice palace scale, wall block...) that generates it again.
+The address keeps the selection (`#bp/box_house?facing=east`, `#gen/ice_palace?scale=0.5`), so a
+link opens the same view.
+
+Colours come from a table keyed on block names (`blockLook` in `src/skills/blueprint-viewer.ts`):
+stone grey, packed ice light blue, snow white, each wood its planks or bark colour, dyed blocks
+their dye, and so on; the shape suffix (`_stairs`, `_slab`, `_wall`...) and decorative prefixes
+(`polished_`, `cut_`, `waxed_`...) are taken off first. The test fails when a block in the library
+has no rule, so a new blueprint with a new block needs a line in the table. No textures.
+
+**The API** (JSON, GET only; anything else is 405):
+
+| endpoint | |
+|---|---|
+| `/api/blueprints` | the index: the entries as `blueprint_list` sees them (no file paths; `link` when the source is an https page), the generated designs with their knobs |
+| `/api/blueprints/<name>?facing=east` | one blueprint after role resolution (each role's default item): `size` [width, depth, height], `palette` (block, state, colour, opacity, shape, count), `cells` as flat `[x, y, z, palette index, ...]`, `materials`, `meta` and the index entry |
+| `/api/generated/<name>?<knob>=<value>&facing=` | a generated design made with those knobs (numbers clamped to the knob's range, listed values enforced, unknown keys ignored), in the same shape plus the knob values used |
+
+**What it serves.** The three files in `viewer/` by a fixed list (`/`, `/app.js`, `/style.css`) and
+the API; every other path is 404, names must be blueprint names (`[a-z0-9_]`), and nothing is read
+from the request but the path and the query. It never serves the YAML files themselves, `data/`,
+`.env` or anything else in the checkout, and the index carries no paths. three.js (MIT, r170) comes
+from jsDelivr through an import map pinned to that version, so the browser needs internet access
+once; there is no build step.
+
+**Generated designs** in the viewer are the ones registered with `registerGenerated`; the viewer
+process also registers the ice palace (`ice_palace`, knobs `scale` 0.35 to 1.5 and `useIce`) when
+nothing else did, and loads `src/skills/fortressDesign.ts` when it exists. Knob values reach the
+generator as its knobs and as `settings.<settings>`, as they would for a bot. A generator without
+`knobs` in its info shows its default and no form.
+
 ## Rename and delete
 
 `blueprint_rename from to` and `blueprint_delete name` work on learned blueprints only, for
@@ -458,6 +516,10 @@ flowchart TB
 `test/schematic-formats.test.ts` generates a legacy `.schematic` (doors, stairs, AddBlocks,
 unknown ids, tall plants), a Schematica file, WorldEdit 7 `.schem` files with all their extras, a
 gzipped Create structure with modded blocks and an Axiom `.bp`, and checks detection by content.
+`test/blueprint-viewer.test.ts` covers the viewer: the index, a known blueprint, facing, a generated
+design with knobs (clamped, listed values, settings), 404s, path traversal and writes refused, the
+fixed list of viewer files, a learned library with `--bot`, and the colour table covering every
+block in the library and the ice palace.
 `test/blueprint-library.test.ts` writes one small structure as a Sponge v2 and v3 `.schem`, a
 `.litematic` (negative size, entries spanning longs) and a structure `.nbt` with prismarine-nbt
 and checks that all four import to the same YAML; it also covers the block limit and crop

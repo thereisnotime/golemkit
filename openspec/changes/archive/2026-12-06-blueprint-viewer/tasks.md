@@ -1,0 +1,6 @@
+- [x] blueprint-viewer.ts: handler, static whitelist, index, blueprint view model, generated with knobs, colour table, server
+- [x] runGenerated in blueprint-library.ts; ice palace registered in the viewer process
+- [x] viewer/: list, filters, 3D view, layer slider, facing, hover, materials, knob form
+- [x] cli `blueprints serve`, `just blueprint-viewer`
+- [x] tests: API, 404, traversal, generated knobs, learned library, colour coverage
+- [x] docs: Viewing the library, CLI reference

@@ -30,6 +30,7 @@ scopeNote: "run, fleet and list are game-agnostic; probes, live tests and benchm
 | [blueprints](/guide/goals-and-building#blueprint-format) | `just blueprint-preview [name] [facing] [--top]` | print a blueprint as text, or list them |
 | blueprints | `just blueprint-import <file> [--bot name \| --out dir]` | convert a `.schem` / `.schematic` / `.litematic` / `.nbt` / `.bp` into a blueprint ([Blueprint libraries](/guide/blueprints#import)) |
 | blueprints | `just blueprint-fetch [args]` | download and convert the schematics in `blueprints/sources.yaml` |
+| blueprints | `just blueprint-viewer [--port 8787] [--host 0.0.0.0] [--bot name]` | browse the library in 3D in a browser, read only ([Viewing the library](/guide/blueprints#viewing-the-library)) |
 | llm | `just llm-login <provider> [mode]` | log a subscription CLI (`claude`, `codex`, `opencode`) into its isolated profile in `.auth/`; mode `token` or `device`, `--login DIR` for another folder (default `MC_<PROVIDER>_LOGIN`, else `.auth/<provider>`; `--profile` is the old name) |
 | llm | `just llm-status` | which LLM providers are logged in |
 | llm | `just llm-usage [bot] [date] [--days N]` | LLM usage from a bot's [journal](/guide/journal#llm-usage) (default `Pax`, today) |
@@ -130,6 +131,7 @@ node src/cli.ts list
 node src/cli.ts actions <name>
 node src/cli.ts status [name] [--json] [-w|--watch]
 node src/cli.ts reload [name]
+node src/cli.ts blueprints serve [--port 8787] [--host 127.0.0.1] [--bot NAME]
 
 logging flags (any command):
   -l, --log-level SPEC     e.g. 'info,McBuddy=debug'
@@ -156,6 +158,10 @@ matches.
 `reload` sends SIGHUP to the process of every running bot that matches (found the same way as
 `status`, so it needs `status.file` on); the process loads the new code at the next quiet moment
 without leaving the server ([Hot reload](/guide/hot-reload)). Exit code 1 when nothing matches.
+
+`blueprints serve` starts the read-only [blueprint viewer](/guide/blueprints#viewing-the-library)
+on 127.0.0.1:8787; here `--host` and `--port` are where it listens (`--host 0.0.0.0` for the LAN),
+and `--bot` adds that bot's learned library.
 
 ## .env
 
