@@ -322,5 +322,34 @@ const cliffWater: Generator = {
   }
 }
 
-export const MOVEMENT: Generator[] = [treeTop, shaft, iceIsland, pitWaterLid, protectedZone, ledgeDrop, cliffWater, gapJump, bridgeGap, pillarUp, ladderUp]
+const powderSnow: Generator = {
+  kind: 'powder_snow',
+  category: 'movement',
+  description: 'spawned in powder snow (no leather boots: it sinks, can\'t jump or build in it): a drift on the ground or a hollow sunk into it, 1 to 4 deep, 3x3 to 13x13, solid or in strips with dry ground between, sometimes a 1x1 shaft; nothing, blocks or a shovel in hand; walk to a point 10 to 16 away',
+  make (rng, c, seed) {
+    const shape = rng.pick(['drift', 'hollow', 'shaft'] as const)
+    const depth = rng.int(1, 4)
+    const half = shape === 'shaft' ? 0 : rng.int(1, 6)
+    const strips = shape !== 'shaft' && half >= 2 && rng.chance(0.4)
+    const top = shape === 'drift' ? G + depth : G
+    const area = around(c, 22)
+    const build = [...resetGround(area)]
+    // a shaft or hollow is dug out first, then filled with powder snow
+    const snow: Box = { x1: c.x - half, y1: top - depth + 1, z1: c.z - half, x2: c.x + half, y2: top, z2: c.z + half }
+    build.push(...fill(snow, 'powder_snow'))
+    // strips: every other row along x (never the bot's) is dry ground again (or air above it, for a drift)
+    if (strips) for (let dx = -half; dx <= half; dx++) if (dx % 2 !== 0) build.push(...fill({ ...snow, x1: c.x + dx, x2: c.x + dx }, shape === 'drift' ? 'air' : 'dirt'))
+    const inventory = rng.pick([[], ['dirt 12'], ['wooden_shovel'], ['cobblestone 12', 'stone_shovel']] as string[][])
+    const goal = ground(offset(rng, c, rng.int(10, 16)))
+    return {
+      title: `powder snow ${shape} ${depth} deep, ${2 * half + 1}x${2 * half + 1}${strips ? ' in strips' : ''}${inventory.length ? `, with ${inventory.join(', ')}` : ''}`,
+      timeLimitS: 120,
+      pass: 'reach',
+      setup: { origin: c, area, build, bot: { pos: { x: c.x, y: top, z: c.z }, inventory }, time: 6000, afterSpawn: [], task: goto(goal), tag: tag(seed) },
+      goal: reach(goal)
+    }
+  }
+}
+
+export const MOVEMENT: Generator[] = [treeTop, shaft, iceIsland, pitWaterLid, protectedZone, ledgeDrop, cliffWater, gapJump, bridgeGap, pillarUp, ladderUp, powderSnow]
 export type { Rng }

@@ -282,6 +282,16 @@ export class Grid {
     return false
   }
 
+  /** Lava or a block that hurts to touch (cactus, magma) beside the feet or head; hazards to be in (powder snow) don't count. */
+  hurtsBeside (x: number, y: number, z: number): boolean {
+    for (const [dx, dz] of SIDES) {
+      for (let h = 0; h <= 1; h++) {
+        if (this.k(x + dx, y + h, z + dz) === K_LAVA || (this.f(x + dx, y + h, z + dz) & F_HAZFLOOR)) return true
+      }
+    }
+    return false
+  }
+
   /** Water would run into this cell once broken (water above or beside), or it is ice that melts. */
   floods (x: number, y: number, z: number): boolean {
     if ((this.f(x, y, z) & F_MELTS) && this.k(x, y - 1, z) !== K_AIR) return true
@@ -331,6 +341,12 @@ interface Label {
   dmg: number
   /** Standing on a block it placed (pillar, bridge): the grid still says air there. */
   placed: boolean
+  /**
+   * Still in the hazard at its feet or head (powder snow, a cobweb): only ever the start. Every
+   * other label in a hazard cell got there by digging its feet and head cells (walk, up, pillar
+   * and the clearing digDown all clear them; drops and gaps never land in one), so they are air.
+   */
+  inHaz: boolean
   parent: number
   step: LStep | null
 }
@@ -413,10 +429,17 @@ export function planLocal (world: LocalWorld | Grid, start: V, goal: LocalGoal, 
     }
     return n >= 2
   }
+  /** The kind of a body cell of `l` (feet or head) as it is once there: a hazard it dug is air. */
+  const bodyK = (l: Label, dy: 0 | 1): number => {
+    const k = g.k(l.x, l.y + dy, l.z)
+    return k === K_HAZARD && !l.inHaz ? K_AIR : k
+  }
+  // powder snow, a cobweb or a berry bush beside the stand is harmless (only inside one hurts or
+  // traps); lava and cactus beside it are not: a powder snow field has dry ground between patches
   const dryStand = (l: Label): boolean => {
     const { x, y, z } = l
-    if (g.k(x, y, z) !== K_AIR || g.k(x, y + 1, z) !== K_AIR) return false
-    if (!(g.floor(x, y - 1, z) || l.placed) || g.hazardBeside(x, y, z)) return false
+    if (bodyK(l, 0) !== K_AIR || bodyK(l, 1) !== K_AIR) return false
+    if (!(g.floor(x, y - 1, z) || l.placed) || g.hurtsBeside(x, y, z)) return false
     return roomy(x, y, z)
   }
   const atGoal = (l: Label): boolean => {
@@ -445,25 +468,26 @@ export function planLocal (world: LocalWorld | Grid, start: V, goal: LocalGoal, 
   }
 
   // standing on a placed block is worth something too (in water it is the difference between afloat and on the ground)
-  const dominated = (pi: number, b: number, air: number, dmg: number, gc: number, placed: boolean): boolean => {
+  // out of a hazard beats still in it (the start cell, cleared where it stands)
+  const dominated = (pi: number, b: number, air: number, dmg: number, gc: number, placed: boolean, inHaz: boolean): boolean => {
     const list = fronts.get(pi)
     if (!list) return false
     for (const j of list) {
       const m = labels[j]!
-      if (m.g <= gc && m.blocks >= b && m.air >= air - 1 && m.dmg <= dmg && (m.placed || !placed)) return true
+      if (m.g <= gc && m.blocks >= b && m.air >= air - 1 && m.dmg <= dmg && (m.placed || !placed) && (!m.inHaz || inHaz)) return true
     }
     return false
   }
-  const add = (from: number, x: number, y: number, z: number, gc: number, blocks: number, air: number, dmg: number, placed: boolean, step: LStep | null) => {
+  const add = (from: number, x: number, y: number, z: number, gc: number, blocks: number, air: number, dmg: number, placed: boolean, step: LStep | null, inHaz = false) => {
     const pi = g.idx(x, y, z)
     if (pi < 0) return
-    if (dominated(pi, blocks, air, dmg, gc, placed)) return
+    if (dominated(pi, blocks, air, dmg, gc, placed, inHaz)) return
     const id = labels.length
-    labels.push({ x, y, z, g: gc, f: gc + h(x, y, z), blocks, air, dmg, placed, parent: from, step })
+    labels.push({ x, y, z, g: gc, f: gc + h(x, y, z), blocks, air, dmg, placed, inHaz, parent: from, step })
     let list = fronts.get(pi)
     if (!list) { list = []; fronts.set(pi, list) }
     // drop what the new label dominates, keep the front small
-    const keep = list.filter(j => { const m = labels[j]!; return !(gc <= m.g && blocks >= m.blocks && air >= m.air && dmg <= m.dmg && (placed || !m.placed)) })
+    const keep = list.filter(j => { const m = labels[j]!; return !(gc <= m.g && blocks >= m.blocks && air >= m.air && dmg <= m.dmg && (placed || !m.placed) && (!inHaz || m.inHaz)) })
     keep.push(id)
     if (keep.length > 8) keep.splice(0, keep.length - 8)
     fronts.set(pi, keep)
@@ -471,7 +495,7 @@ export function planLocal (world: LocalWorld | Grid, start: V, goal: LocalGoal, 
   }
 
   const sx = start.x; const sy = start.y; const sz = start.z
-  add(-1, sx, sy, sz, 0, Math.max(0, Math.floor(o.blocks)), Math.max(0, Math.min(AIR_MAX, o.air)), 0, false, null)
+  add(-1, sx, sy, sz, 0, Math.max(0, Math.floor(o.blocks)), Math.max(0, Math.min(AIR_MAX, o.air)), 0, false, null, g.k(sx, sy, sz) === K_HAZARD || g.k(sx, sy + 1, sz) === K_HAZARD)
   const startLabel = labels[0]
   if (!startLabel) return { ok: false, complete: false, steps: [], cost: 0, damage: 0, nodes: 0, why: 'the bot is outside the window' }
 
@@ -492,7 +516,7 @@ export function planLocal (world: LocalWorld | Grid, start: V, goal: LocalGoal, 
     if (++nodes > o.maxNodes) { cut = `gave up after ${o.maxNodes} nodes`; break }
     if (o.maxMs !== undefined && o.now && (nodes & 255) === 0 && o.now() - startAt! > o.maxMs) { cut = `gave up after ${o.maxMs} ms`; break }
     const p = progress(l)
-    if (p !== null && p < bestP - 1e-9 && !g.wet(l.x, l.y + 1, l.z) && g.k(l.x, l.y, l.z) !== K_HAZARD) { bestP = p; best = l }
+    if (p !== null && p < bestP - 1e-9 && !g.wet(l.x, l.y + 1, l.z) && !l.inHaz) { bestP = p; best = l }
     expand(l, id)
   }
 
@@ -517,11 +541,12 @@ export function planLocal (world: LocalWorld | Grid, start: V, goal: LocalGoal, 
 
   function expand (l: Label, lid: number): void {
     const { x, y, z } = l
-    const feetK = g.k(x, y, z)
+    const feetK = bodyK(l, 0)
     const inWater = feetK === K_WATER || (feetK !== K_AIR && feetK !== K_CLIMB && feetK !== K_HAZARD && g.wet(x, y, z))
     const headWet = g.wet(x, y + 1, z)
     const onClimb = feetK === K_CLIMB
-    const inHazard = feetK === K_HAZARD
+    // no jumping or pillaring in powder snow or a cobweb: across (digging ahead) or clear it first
+    const inHazard = l.inHaz
     const onGround = g.floor(x, y - 1, z) || l.placed
     const canJump = !inHazard && (onGround || onClimb || (inWater && !headWet))
     const slow = inHazard ? 4 : 1
@@ -668,7 +693,7 @@ export function planLocal (world: LocalWorld | Grid, start: V, goal: LocalGoal, 
     // pillar: in water too (swim up a block and place one under the feet: raising the floor of a
     // flooded shaft keeps it standing, so digging the lid is 5 times faster than afloat)
     // (in water only below the surface: at the top it can't swim a whole block up into the air)
-    if (l.blocks > 0 && onGround && (feetK === K_AIR || (feetK === K_WATER && g.k(x, y + 2, z) === K_WATER)) && !(g.f(x, y, z) & F_NOPLACE)) {
+    if (l.blocks > 0 && onGround && !inHazard && (feetK === K_AIR || (feetK === K_WATER && g.k(x, y + 2, z) === K_WATER)) && !(g.f(x, y, z) & F_NOPLACE)) {
       const dig: V[] = []
       const t = clear(x, y + 2, z, dig)
       if (Number.isFinite(t)) push('pillar', { x, y: y + 1, z }, PILLAR + (feetK === K_WATER ? 4 : 0) + t, { dig, digTicks: t, place: { x, y, z }, blocks: 1, placed: true })
@@ -691,6 +716,21 @@ export function planLocal (world: LocalWorld | Grid, start: V, goal: LocalGoal, 
         if (g.floods(x, y - 1, z)) lnd = { y: y - 1, fall: 1, damage: 0, wet: true }
         else lnd = land(x, z, y - 2, y)
         if (lnd && !g.hazardBeside(x, lnd.y, z)) push('digDown', { x, y: lnd.y, z }, t + fallTicks(lnd.fall), { dig, digTicks: t, damage: lnd.damage, toWet: lnd.wet && g.wet(x, lnd.y + 1, z) })
+      }
+    }
+
+    // ---- in a hazard: clear it where it stands, the head, the feet and any of it below (sinking
+    // through deep powder snow to the floor), then stand or fall clear. A block can't be placed into
+    // powder snow and it can't jump out, but once dug out it can do both.
+    if (inHazard) {
+      const dig: V[] = []
+      let t = 0
+      for (const cy of [y + 1, y]) if (g.k(x, cy, z) === K_HAZARD) t += clear(x, cy, z, dig)
+      let yb = y
+      while (Number.isFinite(t) && g.k(x, yb - 1, z) === K_HAZARD) { t += clear(x, yb - 1, z, dig); yb-- }
+      if (Number.isFinite(t)) {
+        const lnd = g.floor(x, yb - 1, z) ? { y: yb, fall: y - yb, damage: 0, wet: false } : g.k(x, yb - 1, z) === K_AIR ? land(x, z, yb - 1, y) : null
+        if (lnd) push('digDown', { x, y: lnd.y, z }, t + fallTicks(lnd.fall) * slow, { dig, digTicks: t, damage: lnd.damage, toWet: lnd.wet && g.wet(x, lnd.y + 1, z) })
       }
     }
 
