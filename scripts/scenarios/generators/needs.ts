@@ -91,6 +91,40 @@ const foodAnimals: Generator = {
   }
 }
 
+const foodFarHurt: Generator = {
+  kind: 'food_far_hurt',
+  category: 'needs',
+  description: 'badly hurt (health 1 to 5) and hungry but not starving (food 7 to 14), no food, sometimes a sword; the bot at one edge of the cell, the only herd at the other, 120 to 150 blocks away, so getting food is a search trip; eat until food is 4 higher',
+  make (rng, c, seed) {
+    const area = around(c, 78, G - 4, G + 16)
+    const health = rng.int(1, 5)
+    const food = rng.int(7, 14)
+    const n = rng.int(3, 5)
+    // bot and herd on opposite sides along a random axis, out of sight of each other
+    const sx = rng.pick([-1, 1])
+    const alongX = rng.chance(0.5)
+    const at = (d: number, side: number) => alongX ? { x: c.x + d * sx, z: c.z + side } : { x: c.x + side, z: c.z + d * sx }
+    const start = ground(at(-rng.int(55, 72), rng.int(-20, 20)))
+    const herd = at(rng.int(60, 72), rng.int(-20, 20))
+    const kinds: string[] = []
+    const mobs: string[] = []
+    for (let i = 0; i < n; i++) {
+      const m = rng.pick(['cow', 'pig', 'sheep'])
+      kinds.push(m)
+      mobs.push(summon(m, ground({ x: herd.x + rng.int(-3, 3), z: herd.z + rng.int(-3, 3) }), tag(seed)))
+    }
+    const sword = rng.chance(0.5)
+    const far = Math.round(Math.hypot(herd.x - start.x, herd.z - start.z))
+    return {
+      title: `health ${health}, food ${food}, ${kinds.join(', ')} ${far} blocks away${sword ? ', stone sword' : ''}`,
+      timeLimitS: 480,
+      pass: 'reach',
+      setup: { origin: c, area, build: resetGround(area, 4, 16), bot: { pos: start, inventory: sword ? ['stone_sword'] : [], food, health, home: start }, time: 1000, afterSpawn: mobs, tag: tag(seed) },
+      goal: { type: 'food', atLeast: Math.min(20, food + 4) }
+    }
+  }
+}
+
 const bedNeeded: Generator = {
   kind: 'bed_needed',
   category: 'needs',
@@ -114,4 +148,4 @@ const bedNeeded: Generator = {
   }
 }
 
-export const NEEDS: Generator[] = [toolsFromScratch, woodBehindDrop, foodAnimals, bedNeeded]
+export const NEEDS: Generator[] = [toolsFromScratch, woodBehindDrop, foodAnimals, foodFarHurt, bedNeeded]

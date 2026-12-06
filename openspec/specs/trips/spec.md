@@ -50,11 +50,19 @@ Travel SHALL stop mid-leg with a turn-back error once the trip turns back, excep
 - **THEN** the 120 ring is searched again next time instead of being skipped as empty
 
 ### Requirement: Food trips when health can't come back
-A food trip SHALL need only `trips.foodMinHealth` health (default 6) when the food bar is under 18, since health does not regenerate by waiting then; other trips and well-fed food trips keep `trips.minHealth`.
+A food trip SHALL need only `trips.foodMinHealth` health (default 6) when the food bar is under 18, since health does not regenerate by waiting then; with no food carried or in the pantry either it SHALL need no health at all, since only the food the trip is for can bring health back. Other trips and well-fed food trips keep `trips.minHealth`.
 
 #### Scenario: hurt and hungry
 - **WHEN** health is 6, food 12, and keep_fed wants a trip to an animal spot
 - **THEN** the trip leaves
+
+#### Scenario: badly hurt, hungry, nothing to eat
+- **WHEN** health is 1, food 12, no food carried or in the pantry, and keep_fed wants to search 250 blocks out
+- **THEN** the trip leaves instead of waiting for health that can't come back
+
+#### Scenario: badly hurt with food at hand
+- **WHEN** health is 1, food 12 and the pantry has food
+- **THEN** the food trip waits for `trips.foodMinHealth` (it can eat and heal first)
 
 #### Scenario: hurt but fed
 - **WHEN** health is 6 and food 18
