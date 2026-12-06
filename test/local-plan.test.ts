@@ -4,8 +4,8 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
-  planLocal, situation, unstickGoals, localMoveSettings, windowAround, fallHurt, Grid, AIR_MAX, LOCAL_MOVE_DEFAULTS,
-  type LCell, type LocalWorld, type LocalOptions, type LocalPlan, type V
+  planLocal, situation, unstickGoals, localMoveSettings, windowAround, fallHurt, escalations, Grid, AIR_MAX, LOCAL_MOVE_DEFAULTS,
+  type LCell, type LocalWorld, type LocalOptions, type LocalPlan, type V, type LocalGoal, type LocalMoveSettings
 } from '../src/skills/localPlan.ts'
 
 const STONE: LCell = { kind: 'solid', name: 'stone', digMs: 400 }
@@ -440,6 +440,69 @@ test('settings: defaults and bounds', () => {
   assert.equal(s.digCapMs, 3000)
   assert.equal(s.allowDamage, false)
   assert.equal(s.maxNodes, LOCAL_MOVE_DEFAULTS.maxNodes, 'out of bounds: the default')
+})
+
+test('escalations: a wider window after no way; a thinner margin only for a risky caller that cannot heal', () => {
+  const s = LOCAL_MOVE_DEFAULTS
+  const healing = escalations(s, { canHeal: true, risky: true })
+  assert.equal(healing.length, 2)
+  assert.equal(healing[0], s)
+  assert.equal(healing[1]!.radius, s.maxRadius)
+  assert.equal(healing[1]!.height, s.maxHeight)
+  assert.equal(healing[1]!.healthMargin, s.healthMargin, 'waiting heals it: the margin stays')
+  assert.ok(healing[1]!.maxNodes > s.maxNodes)
+  assert.equal(escalations(s, { canHeal: false, risky: false }).length, 2, 'not risky: the margin stays')
+  const starving = escalations(s, { canHeal: false, risky: true })
+  assert.equal(starving.length, 3)
+  assert.equal(starving[2]!.healthMargin, s.stuckHealthMargin)
+  assert.equal(starving[2]!.height, s.maxHeight)
+  assert.equal(escalations({ ...s, allowDamage: false }, { canHeal: false, risky: true }).length, 2, 'no hurting falls at all: no margin look')
+  assert.equal(escalations({ ...s, maxRadius: s.radius, maxHeight: s.height }, { canHeal: true, risky: false }).length, 1, 'nothing wider to look at')
+})
+
+/** A tree inside spawn protection: a 3x3 of leaves from the ground up to `top` (feet on it at top + 1), no digging, no placing. */
+function perch (w: World, top: number): World {
+  const P: LCell = { ...LEAVES, noBreak: true, noPlace: true }
+  return w.box(-1, 0, -1, 1, top, 1, P)
+}
+
+const planWith = (w: World, feet: V, goal: LocalGoal, s: LocalMoveSettings, health: number): LocalPlan => {
+  const win = windowAround(feet, s, goal)
+  const world = new World(w.ground, win.origin, win.size)
+  world.cells = w.cells
+  return planLocal(world.view(), feet, goal, opts({ health, healthMargin: s.healthMargin, allowDamage: s.allowDamage, maxNodes: s.maxNodes }))
+}
+
+test('escalations: a protected perch higher than the window with water at its foot: only the wider look sees the water', () => {
+  for (const top of [17, 20, 24]) {
+    for (const side of [1, -1]) {
+      const w = perch(new World(), top)
+      // a pool 3 deep at the foot of one face
+      w.box(Math.min(side * 2, side * 4), -3, -1, Math.max(side * 2, side * 4), -1, 1, WATER)
+      const feet = { x: 0, y: top + 1, z: 0 }
+      const [base, wide] = escalations(LOCAL_MOVE_DEFAULTS, { canHeal: true, risky: false })
+      const p0 = planWith(w, feet, { kind: 'ground' }, base!, 7)
+      assert.equal(p0.ok, false, `top ${top}: the normal window ends above the water`)
+      const p1 = planWith(w, feet, { kind: 'ground' }, wide!, 7)
+      assert.ok(p1.ok && p1.complete, `top ${top} side ${side}: ${p1.why}`)
+      assert.equal(p1.damage, 0, 'into the water, no fall damage')
+      assert.equal(digs(p1).length, 0)
+    }
+  }
+})
+
+test('escalations: low health, nothing to eat, a perch with a hurting drop: only the stuck margin gets down', () => {
+  for (const top of [5, 6, 7]) {
+    const w = perch(new World(), top)
+    const feet = { x: 0, y: top + 1, z: 0 }
+    const health = 7
+    const looks = escalations(LOCAL_MOVE_DEFAULTS, { canHeal: false, risky: true })
+    assert.equal(planWith(w, feet, { kind: 'ground' }, looks[0]!, health).ok, false)
+    assert.equal(planWith(w, feet, { kind: 'ground' }, looks[1]!, health).ok, false, 'margin 6 at 7 health: no drop past 4 blocks')
+    const p = planWith(w, feet, { kind: 'ground' }, looks[2]!, health)
+    assert.ok(p.ok && p.complete, `top ${top}: ${p.why}`)
+    assert.ok(health - p.damage >= LOCAL_MOVE_DEFAULTS.stuckHealthMargin)
+  }
 })
 
 test('window: 17 wide, a third below the feet; leans down for get_down and up for a target above', () => {

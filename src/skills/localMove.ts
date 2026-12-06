@@ -7,7 +7,7 @@ import type { Bot } from 'mineflayer'
 import { Vec3 } from 'vec3'
 import type { ActionContext, ActionResult, Agent, Scope as ScopeT } from '../core/index.ts'
 import { ok, fail, fmtPos, sleep, checkAborted, Scope, oxygen, itemName, setPathFailHandler, type PathFailOutcome } from '../core/index.ts'
-import { planLocal, windowAround, localMoveSettings, situation, Grid, AIR_MAX, type LCell, type LocalGoal, type LocalPlan, type LStep, type V, type Situation, type LocalMoveSettings } from './localPlan.ts'
+import { planLocal, windowAround, localMoveSettings, situation, escalations, Grid, AIR_MAX, type EscalateWhen, type LCell, type LocalGoal, type LocalPlan, type LStep, type V, type Situation, type LocalMoveSettings } from './localPlan.ts'
 import { hazardOf } from './hazardPlan.ts'
 import { FILLER } from './sealPlan.ts'
 import { wearOf } from './hazard.ts'
@@ -353,6 +353,8 @@ export interface LocalMoveOptions {
   maxRise?: number
   /** Label for the log. */
   why?: string
+  /** When the first plan finds no way (localPlan.escalations); default: a wider window only. */
+  escalate?: EscalateWhen
 }
 
 /** What a run ended with, for callers that need more than the message. */
@@ -385,11 +387,20 @@ export async function localMove (ctx: MoveCtx, goal: LocalGoal, o: LocalMoveOpti
   const done = (okay: boolean, reached: boolean, msg: string): LocalMoveResult => ({ ...(okay ? ok(msg) : fail(msg)), reached, moved: moved() })
   let lastEnd = ''
   let why = ''
+  const levels = escalations(s, o.escalate ?? { canHeal: true, risky: false })
+  let level = 0
+  let cur = levels[0]!
   try {
     for (let round = 0; round < tries; round++) {
       checkAborted(signal)
       if (o.maxRise !== undefined && Math.floor(bot.entity.position.y) - startY >= o.maxRise) return done(false, false, `rose ${o.maxRise} blocks and still not there, at ${fmtPos(bot.entity.position)}`)
-      const plan = planHere(bot, agent, goal, s)
+      let plan = planHere(bot, agent, goal, cur)
+      // no way: look wider (and, for a risky caller that can't heal, with a thinner margin); the wider look stays for the re-plans
+      while (!plan.ok && level < levels.length - 1) {
+        cur = levels[++level]!
+        plan = planHere(bot, agent, goal, cur)
+        log.debug(`local move (${o.why ?? goal.kind}): wider look ${level} (window ${cur.radius * 2 + 1}x${cur.height}, margin ${cur.healthMargin}): ${plan.why}`)
+      }
       log.debug(`local move (${o.why ?? goal.kind}) at ${fmtPos(feetCell(bot))}: ${plan.why}, ${plan.nodes} nodes${plan.steps.length ? `: ${plan.steps.map(x => x.move).join(' ')}` : ''}`)
       if (!plan.ok) return done(false, false, `${plan.why} (${goalText(goal)}), at ${fmtPos(bot.entity.position)}`)
       if (plan.complete && !plan.steps.length) return done(true, true, round ? `got there: ${fmtPos(bot.entity.position)} (${goalText(goal)})` : `already there (${goalText(goal)})`)

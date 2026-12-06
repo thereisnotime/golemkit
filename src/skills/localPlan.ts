@@ -817,11 +817,20 @@ export interface LocalMoveSettings {
   digCapMs: number
   /** Plans (re-plans and partial plans) per run. */
   maxReplans: number
+  /** Window half width for the wider look when the first plan finds no way. */
+  maxRadius: number
+  /** Window height for the wider look. */
+  maxHeight: number
+  /**
+   * Health margin for the last look, only for a caller that allows it (the stuck watchdog) and
+   * only when health can't come back by waiting (no food carried, too hungry to regenerate).
+   */
+  stuckHealthMargin: number
 }
 
-export const LOCAL_MOVE_DEFAULTS: LocalMoveSettings = { enabled: true, radius: 8, height: 24, maxNodes: 50_000, maxMs: 30, healthMargin: 6, allowDamage: true, digCapMs: 10_000, maxReplans: 12 }
+export const LOCAL_MOVE_DEFAULTS: LocalMoveSettings = { enabled: true, radius: 8, height: 24, maxNodes: 50_000, maxMs: 30, healthMargin: 6, allowDamage: true, digCapMs: 10_000, maxReplans: 12, maxRadius: 12, maxHeight: 48, stuckHealthMargin: 2 }
 
-/** settings.localMove (enabled, radius, height, maxNodes, maxMs, healthMargin, allowDamage, digCapSeconds, maxReplans). Pure. */
+/** settings.localMove (enabled, radius, height, maxNodes, maxMs, healthMargin, allowDamage, digCapSeconds, maxReplans, maxRadius, maxHeight, stuckHealthMargin). Pure. */
 export function localMoveSettings (raw: unknown): LocalMoveSettings {
   const r = (raw ?? {}) as Record<string, unknown>
   const num = (v: unknown, lo: number, hi: number, d: number) => typeof v === 'number' && Number.isFinite(v) && v >= lo && v <= hi ? v : d
@@ -835,8 +844,38 @@ export function localMoveSettings (raw: unknown): LocalMoveSettings {
     healthMargin: num(r.healthMargin, 1, 20, d.healthMargin),
     allowDamage: typeof r.allowDamage === 'boolean' ? r.allowDamage : d.allowDamage,
     digCapMs: num(r.digCapSeconds, 0.5, 60, d.digCapMs / 1000) * 1000,
-    maxReplans: Math.round(num(r.maxReplans, 1, 64, d.maxReplans))
+    maxReplans: Math.round(num(r.maxReplans, 1, 64, d.maxReplans)),
+    maxRadius: Math.round(num(r.maxRadius, 3, 16, d.maxRadius)),
+    maxHeight: Math.round(num(r.maxHeight, 8, 64, d.maxHeight)),
+    stuckHealthMargin: num(r.stuckHealthMargin, 1, 20, d.stuckHealthMargin)
   }
+}
+
+export interface EscalateWhen {
+  /** Waiting brings health back: food carried, or fed enough to regenerate. */
+  canHeal: boolean
+  /** The caller accepts a thinner health margin as the last resort (the stuck watchdog). */
+  risky: boolean
+}
+
+/**
+ * The looks to take in order when a plan finds no way: the settings as they are; a taller, wider
+ * window (a perch or a drop to water deeper than the window, a way round beyond it), with a node
+ * and time budget to match; then, for a risky caller that can't heal by waiting, the same window
+ * with stuckHealthMargin. Without the last one a bot on a perch at low health with no food never
+ * gets any healthier and fails the same plan forever (Pax at 543 84 67 inside spawn protection,
+ * 7 health, margin 6: no drop past 4 blocks, 14 down to the ground). Pure.
+ */
+export function escalations (s: LocalMoveSettings, when: EscalateWhen): LocalMoveSettings[] {
+  const out = [s]
+  const radius = Math.max(s.radius, s.maxRadius)
+  const height = Math.max(s.height, s.maxHeight)
+  const wide = radius === s.radius && height === s.height
+    ? s
+    : { ...s, radius, height, maxNodes: Math.min(500_000, s.maxNodes * 4), maxMs: Math.min(500, s.maxMs * 4) }
+  if (wide !== s) out.push(wide)
+  if (when.risky && !when.canHeal && s.allowDamage && s.stuckHealthMargin < s.healthMargin) out.push({ ...wide, healthMargin: s.stuckHealthMargin })
+  return out
 }
 
 /** The window around the feet: `radius` across, a third of the height below the feet. Pure. */

@@ -49,6 +49,9 @@ can't change their own.
 | `localMove.allowDamage` | on/off | falls that hurt are allowed within the margin (default on; off = only harmless falls) |
 | `localMove.digCapSeconds` | 0.5–60 | longest single dig it plans (with the best tool carried, x5 under water, x5 afloat), seconds (default 10) |
 | `localMove.maxReplans` | 1–64 | plans per run: re-plans after the bot ends up off the plan or a dig is refused, and partial plans when the goal is beyond the window (default 12) |
+| `localMove.maxRadius` | 3–16 | window half width for the wider look when the first plan finds no way (default 12) |
+| `localMove.maxHeight` | 8–64 | window height for the wider look: perches and drops to water deeper than the normal window (default 48) |
+| `localMove.stuckHealthMargin` | 1–20 | health the stuck watchdog's last look must leave, only when it carries no food and is too hungry to regenerate, so waiting won't heal it (default 2) |
 | `unstick.enabled` | on/off | stuck watchdog: in one spot for `unstick.minutes` while actions keep failing, it runs the [local planner](../concepts/world#local-movement-planner) (out of water or a hazard, off a perch, up to the sky), walks a few blocks, then whispers an owner; a bot free to walk around only walks; logs the blocks around its feet when it starts (default on) |
 | `unstick.minutes` | 1–240 | minutes within `unstick.radius` before it counts as stuck (default 10) |
 | `unstick.radius` | 1–32 | blocks it may move and still be in the same spot (default 3) |

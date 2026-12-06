@@ -122,6 +122,7 @@ stuck time (seconds spent within 1.5 blocks for 15 s or more while the goal was 
 | `ice_island` | frozen lake 13 to 21 each way, 0 to 8 holes; walk to the far shore |
 | `pit_water_lid` | 3x3 pit 3 to 5 deep, dirt lid with a 5x5 to 9x9 pool on it |
 | `protected_zone` | told (in its protected-area memory; a dig there fails the scenario) or server (the world spawn moved there: real spawn protection refuses digs and placements); walled at 5 to 9 with a gap or steps over |
+| `protected_tree_top` | a tree top inside protected ground (told or server), nothing in hand, food 6 and none carried: a tree 16 to 26 tall with a water pool at the foot of one side (deeper than the planner's normal window: only the wider look sees it), or 6 to 9 tall at 7 to 9 health (only the stuck watchdog's thinner margin, `localMove.stuckHealthMargin`, gets down); the watchdog runs after a minute |
 | `ledge_drop` | pillar or plateau 1x1 to 5x5, 3 to 24 high, nothing to climb down |
 | `cliff_water` | cliff 10 to 28 high, a water pool at the foot of one face |
 | `gap_jump` | a trench 1 to 3 wide, 6 to 12 deep, across the whole cell, nothing to build with: jump it |

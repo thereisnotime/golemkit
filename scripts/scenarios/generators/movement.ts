@@ -380,5 +380,51 @@ const lakeCrossing: Generator = {
   }
 }
 
-export const MOVEMENT: Generator[] = [treeTop, shaft, iceIsland, pitWaterLid, protectedZone, ledgeDrop, cliffWater, gapJump, bridgeGap, pillarUp, ladderUp, powderSnow, lakeCrossing]
+const protectedTreeTop: Generator = {
+  kind: 'protected_tree_top',
+  category: 'movement',
+  description: 'on top of a tree inside ground it may not dig or build on (told or real spawn protection), nothing in hand, no food and too hungry to heal: either a tall tree (16 to 26) with a water pool at the foot of one side, deeper than the planner\'s normal window, or a short one (6 to 9) at 7 to 9 health where the only way down is a fall that hurts more than the usual health margin allows; walk to a point 20 away',
+  make (rng, c, seed) {
+    const variant = rng.pick(['tall_water', 'low_health'] as const)
+    const species = rng.pick(TREE_SPECIES)
+    const height = variant === 'tall_water' ? rng.int(16, 26) : rng.int(6, 9)
+    const canopy = rng.int(1, 3)
+    const health = variant === 'low_health' ? rng.int(7, 9) : 20
+    const t = tree({ x: c.x, y: G + 1, z: c.z }, species, height, canopy)
+    const area = around(c, 26)
+    const build = [...resetGround(area), ...t.cmds]
+    if (variant === 'tall_water') {
+      // a pool 3 deep hugging the canopy on one side
+      const [dx, dz] = rng.pick([[1, 0], [-1, 0], [0, 1], [0, -1]] as const)
+      const near = canopy + 1; const far = canopy + 3
+      const a = { x: c.x + dx * near + (dz ? -1 : 0), z: c.z + dz * near + (dx ? -1 : 0) }
+      const b = { x: c.x + dx * far + (dz ? 1 : 0), z: c.z + dz * far + (dx ? 1 : 0) }
+      build.push(...fill({ x1: a.x, y1: G - 2, z1: a.z, x2: b.x, y2: G, z2: b.z }, 'water'))
+    }
+    const mode = rng.pick(['told', 'server'] as const)
+    const zone: Box = { x1: c.x - 12, y1: G - 24, z1: c.z - 12, x2: c.x + 12, y2: G + 40, z2: c.z + 12 }
+    const goal = ground(offset(rng, c, 20))
+    return {
+      title: `${species} tree ${height} tall (canopy ${canopy}) in protected ground (${mode}), ${variant === 'tall_water' ? 'water at its foot' : `${health} health, no food`}`,
+      timeLimitS: 240,
+      pass: 'reach',
+      setup: {
+        origin: c,
+        area,
+        build,
+        bot: { pos: t.top, inventory: [], health, food: 6 },
+        time: 6000,
+        afterSpawn: [],
+        task: goto(goal),
+        protectedZone: { box: zone, mode },
+        // the stuck watchdog within the time limit
+        settings: { unstick: { minutes: 1, stepSeconds: 10 } },
+        tag: tag(seed)
+      },
+      goal: reach(goal)
+    }
+  }
+}
+
+export const MOVEMENT: Generator[] = [treeTop, shaft, iceIsland, pitWaterLid, protectedZone, protectedTreeTop, ledgeDrop, cliffWater, gapJump, bridgeGap, pillarUp, ladderUp, powderSnow, lakeCrossing]
 export type { Rng }

@@ -450,8 +450,11 @@ async function moveOut (ctx: ActionContext, only?: LocalGoal): Promise<ActionRes
   const sit = situationHere(ctx.bot, ctx.agent)
   const goals = only ? [only] : sit ? unstickGoals(sit) : [{ kind: 'dry' as const }, { kind: 'sky' as const }]
   const notes: string[] = []
+  // stuck with nothing to eat and too hungry to regenerate (vanilla: food 18+), waiting won't bring
+  // health back: the planner may take a fall down to localMove.stuckHealthMargin
+  const escalate = { risky: true, canHeal: (ctx.bot.food ?? 20) >= 18 || !!bestFood(ctx.bot) }
   for (const g of goals) {
-    const r = await localMove(ctx, g, { why: 'unstick' })
+    const r = await localMove(ctx, g, { why: 'unstick', escalate })
     if (r.ok && r.moved > 0) return ok(r.message)
     notes.push(r.message)
   }
