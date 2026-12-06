@@ -71,6 +71,8 @@ test('a door top half in an air cell of a blueprint with that door is not "playe
 
 test('prune keeps only the zones it is told to', async () => {
   const { ProtectedAreas } = await import('../src/core/protection.ts')
+  const { tmpdir } = await import('node:os')
+  const { join } = await import('node:path')
   const pa = new ProtectedAreas(join(tmpdir(), `mcb-prune-${process.pid}.json`))
   pa.clear()
   pa.add({ x: 0, y: 64, z: 0 }, { confirmed: true })
