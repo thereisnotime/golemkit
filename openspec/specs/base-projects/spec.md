@@ -27,7 +27,7 @@ blocks and blocks it placed itself, leave every other block in the footprint alo
 floor cells under another build alone.
 
 #### Scenario: Pax's fortress
-- **WHEN** the place `fortress` is 560 68 -43 and the old plank walls stand one block up from fortress v2's origin
+- **WHEN** the place `fortress` is 560 68 -43 and the old plank walls stand one block up from the fortress origin (versions 1 to 3 share the wall ring round the same centre)
 - **THEN** the base is found at 560 67 -43, the plank walls count as done and the hut's floor columns are left alone
 
 ### Requirement: Owners steer the queue
@@ -113,7 +113,7 @@ hole in it with dirt, and place farm_plot SHALL move to its centre.
 
 #### Scenario: Pax's fortress
 - **WHEN** the fortress at 560 67 -43 keeps a 3x3 plot at 557 -43, its floor is stone and nothing stands on it
-- **THEN** farm_plot grows the plot to the 7x7 at 555 -45, which holds the old plot
+- **THEN** farm_plot grows the plot to the 7x7 at 555 -46, which holds the old plot and keeps clear of the stairs up to the walk
 
 #### Scenario: Nothing bigger fits
 - **WHEN** every column around the plot is kept for something else

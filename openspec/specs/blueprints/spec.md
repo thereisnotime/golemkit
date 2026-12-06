@@ -41,6 +41,13 @@ Every blueprint in `blueprints/library/` SHALL carry `meta.license` (MIT, Apache
 - **WHEN** a file in `blueprints/library/` has no `meta.author`
 - **THEN** `just blueprint-check` fails naming the file and the field
 
+### Requirement: Walkable, spider-proof, lit blueprints
+Our own blueprints tagged house, defence, fort or castle SHALL say `meta.walkable: true` or `false`. With `walkable: true`, `just blueprint-check` SHALL fail when a place to stand on the design (4+ cells) can't be walked to from outside (through doors, up stairs and ladders), when an enclosed room has no door, or when stairs lack two blocks of head room; tagged defence (unless `spiderproof: false`), when a spider from outside can climb to a place only reachable through a door; with `lit: true`, when a place inside is dark enough for mobs to spawn. The shipped fortress SHALL pass all of these: a walkway on all four sides reached by stairs, corner towers with a door to each walk and a ladder to the top, a lip of slabs round the top of the outer walls, and torches inside and on the walk.
+
+#### Scenario: Fortress without its lip
+- **WHEN** the fortress's lip slabs are left out
+- **THEN** the spider check finds a way in over the battlements and the check fails
+
 ### Requirement: Generated designs
 `registerGenerated(name, make, info)` SHALL register a parametric design: `make(agent, knobs)` returns a blueprint (or null when it has nothing to offer), `info` names a description, tags, knobs (description, default, values or min and max) and the settings key the knob values are read from. Generated designs SHALL appear in `blueprint_list`, `blueprint_search` and `blueprint_show` with their knobs, marked generated, and `build` SHALL find them by name; they come after every library and win by name. A generator that throws SHALL be reported, not break the library.
 

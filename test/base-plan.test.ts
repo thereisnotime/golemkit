@@ -22,9 +22,9 @@ function world (bp = fortress, origin = ORIGIN, facing: 'north' | 'south' = 'nor
   return { turned, cells, roles, stages }
 }
 
-test('fortress stages: every solid cell in exactly one stage, gate torches with the walls, tower torches with the towers', () => {
+test('fortress stages: every solid cell in exactly one stage, gate torches with the walls, tower torches, doors and ladders with the towers', () => {
   const { cells, stages } = world()
-  assert.deepEqual(stages.map(s => s.name), ['walls', 'floor', 'walkway', 'towers'])
+  assert.deepEqual(stages.map(s => s.name), ['walls', 'floor', 'walkway', 'towers', 'lip'])
   const seen = new Map<string, string>()
   for (const s of stages) for (const c of solidCells(stageCells(cells, s, stages))) {
     assert.equal(seen.get(key(c)), undefined, `${key(c)} in ${seen.get(key(c))} and ${s.name}`)
@@ -33,7 +33,13 @@ test('fortress stages: every solid cell in exactly one stage, gate torches with 
   assert.equal(seen.size, solidCells(cells).length)
   const walls = stageCells(cells, stages[0]!, stages)
   assert.equal(walls.filter(c => c.role === 'light').length, 2)
-  assert.equal(stageCells(cells, stages[3]!, stages).filter(c => c.role === 'light').length, 4)
+  const towers = stageCells(cells, stages[3]!, stages)
+  assert.equal(towers.filter(c => c.role === 'light').length, 12) // on top, in the room, on the yard corner
+  assert.equal(towers.filter(c => c.role === 'door').length, 8)
+  assert.equal(towers.filter(c => c.role === 'ladder').length, 12)
+  assert.equal(walls.filter(c => c.role === 'door').length, 1, 'the gate')
+  assert.equal(stageCells(cells, stages[2]!, stages).filter(c => c.role === 'light').length, 8, 'merlon torches with the walkway')
+  assert.ok(stageCells(cells, stages[4]!, stages).every(c => c.role === 'lip'))
   assert.equal(stages[1]!.skipCovered, true)
 })
 
@@ -100,11 +106,11 @@ test('anchor: fits the fortress one block below the old origin, and picks the ga
   assert.equal(fitAnchor([{ origin: { x: 0, y: 64, z: 0 }, facing: 'north', source: 'home' }], () => 0.1), null)
 })
 
-test('inside: floor columns clear of walls and ladder; a row against a wall facing in, away from the gate', () => {
+test('inside: floor columns clear of walls, stairs and torches; a row against a wall facing in, away from the gate', () => {
   const { cells, roles } = world(fortress, ORIGIN, 'north')
   const inside = interiorOf(cells, ['floor'])!
   assert.equal(inside.y, ORIGIN.y)
-  assert.equal(inside.cols.length, 13 * 13 - 4 - 1) // the floor inside, minus the corners under the towers and the ladder column
+  assert.equal(inside.cols.length, 13 * 13 - 4 * 4 - 2 - 4) // the floor inside, minus the corners under the towers, the stairs and the yard torches
   const door = cells.filter(c => roles[c.role]!.kind === 'door').map(c => ({ x: c.x, z: c.z }))
   const fit = fitRow(inside, 4, () => true, { avoid: door, keepClear: 2 })!
   assert.ok(fit)
@@ -132,7 +138,7 @@ test('farm plot: odd sides from plotSize, and growing a small plot inside the wa
   const old = { x0: 557, z0: -43, size: 3 }
   const inOld = (c: { x: number, z: number }) => c.x >= 557 && c.x <= 559 && c.z >= -43 && c.z <= -41
   const inSq = (s: { x0: number, z0: number, size: number }, c: { x: number, z: number }) => c.x >= s.x0 && c.x < s.x0 + s.size && c.z >= s.z0 && c.z < s.z0 + s.size
-  assert.deepEqual(growPlot(inside, () => true, old, { size: 7, margin: 1, avoid: door }), { plot: { x0: 555, z0: -45, size: 7 }, keepsOld: true }, 'the 7x7 around the old plot')
+  assert.deepEqual(growPlot(inside, () => true, old, { size: 7, margin: 1, avoid: door }), { plot: { x0: 555, z0: -46, size: 7 }, keepsOld: true }, 'the 7x7 around the old plot (clear of the stairs to the walk)')
   // a chest row along x 555-558 at z -45: the square keeps off it and still holds the old plot
   const chests = (c: { x: number, z: number }) => !(c.z === -45 && c.x >= 555 && c.x <= 558)
   const g5 = growPlot(inside, chests, old, { size: 7, margin: 1, avoid: door })!

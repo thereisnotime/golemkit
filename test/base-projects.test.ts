@@ -23,10 +23,10 @@ function paxWorld (): { blocks: Map<string, string>, origin: { x: number, y: num
   const origin = { x: 560, y: 67, z: -43 }
   const bp = rotate(loadBlueprints().blueprints.get('fortress')!, 'north')
   const blocks = new Map<string, string>()
-  // the old fortress: plank walls (layers 1-3 of v2), its door
+  // the old fortress: plank walls (layers 1-3 of v2 and v3), its gate door
   for (const c of placeCells(bp, origin)) {
     if (c.role === 'wall' && c.y <= origin.y + 3) blocks.set(`${c.x},${c.y},${c.z}`, 'spruce_planks')
-    if (c.role === 'door') blocks.set(`${c.x},${c.y},${c.z}`, 'spruce_door')
+    if (c.role === 'door' && c.y <= origin.y + 2) blocks.set(`${c.x},${c.y},${c.z}`, 'spruce_door')
   }
   // the hut inside, its floor one up
   for (let x = 558; x <= 562; x++) for (let z = -48; z <= -44; z++) blocks.set(`${x},68,${z}`, 'spruce_planks')
@@ -131,8 +131,8 @@ test('materials: the plan takes cobblestone from its chest first, digging only f
   if (typeof p === 'string') return
   const lines = planLines(agent, bot, p, true)
   const floor = lines.find(l => /^ {2}floor: /.test(l))!
-  // it carries 40 of the 139: the other 99 from the chest, nothing dug
-  assert.match(floor, /materials: using chests \(my chests hold 99 cobblestone\)/)
+  // it carries 40 of the 127: the other 87 from the chest, nothing dug
+  assert.match(floor, /materials: using chests \(my chests hold 87 cobblestone\)/)
   assert.doesNotMatch(floor, /nearby \(|mine \(/)
   // more than the chest holds: the rest is dug close by first, its mine and stone further out only if that falls short
   const plan = previewSources(agent, bot, { cobblestone: 200 })

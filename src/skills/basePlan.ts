@@ -1,5 +1,5 @@
 // Pure planning for base projects (src/skills/projects.ts): the stages of the base blueprint
-// (meta.stages in blueprints/fortress.yaml: walls, floor, towers, walkway), which of their
+// (meta.stages in blueprints/fortress.yaml: walls, floor, walkway, towers, lip), which of their
 // blocks are already there, where the base stands (fitting the blueprint to what is built),
 // where things go inside the walls (a storage row, a workshop, a reserved farm plot), the bill of
 // materials against what it carries and what its chests hold, and how much to gather per session.
@@ -387,7 +387,8 @@ export const STAGE_WORDS: Record<string, string[]> = {
   walls: ['walls', 'wall', 'gate', 'gate torches'],
   floor: ['floor', 'stone floor', 'cobblestone floor'],
   towers: ['towers', 'tower', 'corner towers', 'watchtower', 'watchtowers'],
-  walkway: ['walkway', 'walk', 'battlements', 'rampart', 'ramparts']
+  walkway: ['walkway', 'walk', 'battlements', 'rampart', 'ramparts', 'stairs'],
+  lip: ['lip', 'spider lip', 'overhang', 'anti spider', 'spider proof', 'spider wall']
 }
 
 /** Every project's words, for goalMentions and chat. */

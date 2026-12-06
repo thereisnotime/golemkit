@@ -58,7 +58,7 @@ interface Spots {
 }
 
 /** Default working order: what keeps the base safe and usable first, the big looks last. */
-export const DEFAULT_ORDER = ['walls', 'integrity', 'farm_plot', 'floor', 'lighting', 'storage', 'workshop', 'walkway', 'towers']
+export const DEFAULT_ORDER = ['walls', 'integrity', 'farm_plot', 'floor', 'lighting', 'storage', 'workshop', 'walkway', 'towers', 'lip']
 
 export const settingsOf = (agent: Pick<Agent, 'settings'>): ProjectsSettings => projectsSettings((agent.settings as { projects?: unknown }).projects)
 export const loadState = (agent: Pick<Agent, 'storage'>): ProjectState => normalizeState(agent.storage.get(STATE_KEY))
@@ -688,7 +688,7 @@ const projectsAction = defineAction({
 const projectAction = defineAction({
   name: 'project',
   description: 'Owners: decide about a base project. approve (ok to build), veto (never), skip (not now), unskip, next (build it next, implies ok), ' +
-    'pause / resume (all base work), reset (forget what was said about one, or all). Names: walls, floor, walkway, towers, lighting, storage, workshop, farm_plot.',
+    'pause / resume (all base work), reset (forget what was said about one, or all). Names: walls, floor, walkway, towers, lip, lighting, storage, workshop, farm_plot.',
   params: z.object({
     op: z.enum(PROJECT_OPS).describe('approve | veto | skip | unskip | next | pause | resume | reset'),
     name: z.string().optional().describe('the project (not for pause/resume); words like "chests" or "the towers" work')

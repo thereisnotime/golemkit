@@ -4992,7 +4992,7 @@
       },
       {
         "name": "build",
-        "description": "Build a whole structure from a blueprint. For \"build a house\" use small_house (cozy 5x5 wooden house: log corners, pitched stair roof, windows, door, torches, crafting table, chest, bed if there is wool). Others: cottage (bigger 7x7 house on a cobblestone foundation with porch, glass windows, furnace), cabin (log cabin), watchtower (ladder, fenced platform), fortress (15x15 walled compound to put a house in), hut (plain box, quick), shelter (emergency 3x3 box around the bot), wall_segment, platform, tower. Picks a flat, clear spot near whoever asked (never in protected areas or over player builds), fills small dips, digs bumps and plants, faces the door to the player (or an open side), places blocks with the right facing (stairs, slabs, logs, doors, torches...), checks every block afterwards and fixes mistakes, and skips blocks that are already right, so calling it again resumes an interrupted build. gather=true first gathers what is missing. Reports blocks built and what was skipped. Learned blueprints (captured, imported, designed) build the same way; blueprint_pick chooses one when the request names none.",
+        "description": "Build a whole structure from a blueprint. For \"build a house\" use small_house (cozy 5x5 wooden house: log corners, pitched stair roof, windows, door, torches, crafting table, chest, bed if there is wool). Others: cottage (bigger 7x7 house on a cobblestone foundation with porch, glass windows, furnace), cabin (log cabin), watchtower (ladder, fenced platform), fortress (21x21 walled fort with a walkway, corner towers and a spider lip, to put a house in), hut (plain box, quick), shelter (emergency 3x3 box around the bot), wall_segment, platform, tower. Picks a flat, clear spot near whoever asked (never in protected areas or over player builds), fills small dips, digs bumps and plants, faces the door to the player (or an open side), places blocks with the right facing (stairs, slabs, logs, doors, torches...), checks every block afterwards and fixes mistakes, and skips blocks that are already right, so calling it again resumes an interrupted build. gather=true first gathers what is missing. Reports blocks built and what was skipped. Learned blueprints (captured, imported, designed) build the same way; blueprint_pick chooses one when the request names none.",
         "inputSchema": {
           "$schema": "https://json-schema.org/draft/2020-12/schema",
           "type": "object",
@@ -6920,7 +6920,7 @@
       },
       {
         "name": "project",
-        "description": "Owners: decide about a base project. approve (ok to build), veto (never), skip (not now), unskip, next (build it next, implies ok), pause / resume (all base work), reset (forget what was said about one, or all). Names: walls, floor, walkway, towers, lighting, storage, workshop, farm_plot.",
+        "description": "Owners: decide about a base project. approve (ok to build), veto (never), skip (not now), unskip, next (build it next, implies ok), pause / resume (all base work), reset (forget what was said about one, or all). Names: walls, floor, walkway, towers, lip, lighting, storage, workshop, farm_plot.",
         "inputSchema": {
           "$schema": "https://json-schema.org/draft/2020-12/schema",
           "type": "object",
@@ -9127,7 +9127,7 @@
       },
       {
         "name": "build",
-        "description": "Build a whole structure from a blueprint. For \"build a house\" use small_house (cozy 5x5 wooden house: log corners, pitched stair roof, windows, door, torches, crafting table, chest, bed if there is wool). Others: cottage (bigger 7x7 house on a cobblestone foundation with porch, glass windows, furnace), cabin (log cabin), watchtower (ladder, fenced platform), fortress (15x15 walled compound to put a house in), hut (plain box, quick), shelter (emergency 3x3 box around the bot), wall_segment, platform, tower. Picks a flat, clear spot near whoever asked (never in protected areas or over player builds), fills small dips, digs bumps and plants, faces the door to the player (or an open side), places blocks with the right facing (stairs, slabs, logs, doors, torches...), checks every block afterwards and fixes mistakes, and skips blocks that are already right, so calling it again resumes an interrupted build. gather=true first gathers what is missing. Reports blocks built and what was skipped. Learned blueprints (captured, imported, designed) build the same way; blueprint_pick chooses one when the request names none.",
+        "description": "Build a whole structure from a blueprint. For \"build a house\" use small_house (cozy 5x5 wooden house: log corners, pitched stair roof, windows, door, torches, crafting table, chest, bed if there is wool). Others: cottage (bigger 7x7 house on a cobblestone foundation with porch, glass windows, furnace), cabin (log cabin), watchtower (ladder, fenced platform), fortress (21x21 walled fort with a walkway, corner towers and a spider lip, to put a house in), hut (plain box, quick), shelter (emergency 3x3 box around the bot), wall_segment, platform, tower. Picks a flat, clear spot near whoever asked (never in protected areas or over player builds), fills small dips, digs bumps and plants, faces the door to the player (or an open side), places blocks with the right facing (stairs, slabs, logs, doors, torches...), checks every block afterwards and fixes mistakes, and skips blocks that are already right, so calling it again resumes an interrupted build. gather=true first gathers what is missing. Reports blocks built and what was skipped. Learned blueprints (captured, imported, designed) build the same way; blueprint_pick chooses one when the request names none.",
         "inputSchema": {
           "$schema": "https://json-schema.org/draft/2020-12/schema",
           "type": "object",
@@ -11055,7 +11055,7 @@
       },
       {
         "name": "project",
-        "description": "Owners: decide about a base project. approve (ok to build), veto (never), skip (not now), unskip, next (build it next, implies ok), pause / resume (all base work), reset (forget what was said about one, or all). Names: walls, floor, walkway, towers, lighting, storage, workshop, farm_plot.",
+        "description": "Owners: decide about a base project. approve (ok to build), veto (never), skip (not now), unskip, next (build it next, implies ok), pause / resume (all base work), reset (forget what was said about one, or all). Names: walls, floor, walkway, towers, lip, lighting, storage, workshop, farm_plot.",
         "inputSchema": {
           "$schema": "https://json-schema.org/draft/2020-12/schema",
           "type": "object",
@@ -15229,7 +15229,7 @@
       },
       {
         "name": "build",
-        "description": "Build a whole structure from a blueprint. For \"build a house\" use small_house (cozy 5x5 wooden house: log corners, pitched stair roof, windows, door, torches, crafting table, chest, bed if there is wool). Others: cottage (bigger 7x7 house on a cobblestone foundation with porch, glass windows, furnace), cabin (log cabin), watchtower (ladder, fenced platform), fortress (15x15 walled compound to put a house in), hut (plain box, quick), shelter (emergency 3x3 box around the bot), wall_segment, platform, tower. Picks a flat, clear spot near whoever asked (never in protected areas or over player builds), fills small dips, digs bumps and plants, faces the door to the player (or an open side), places blocks with the right facing (stairs, slabs, logs, doors, torches...), checks every block afterwards and fixes mistakes, and skips blocks that are already right, so calling it again resumes an interrupted build. gather=true first gathers what is missing. Reports blocks built and what was skipped. Learned blueprints (captured, imported, designed) build the same way; blueprint_pick chooses one when the request names none.",
+        "description": "Build a whole structure from a blueprint. For \"build a house\" use small_house (cozy 5x5 wooden house: log corners, pitched stair roof, windows, door, torches, crafting table, chest, bed if there is wool). Others: cottage (bigger 7x7 house on a cobblestone foundation with porch, glass windows, furnace), cabin (log cabin), watchtower (ladder, fenced platform), fortress (21x21 walled fort with a walkway, corner towers and a spider lip, to put a house in), hut (plain box, quick), shelter (emergency 3x3 box around the bot), wall_segment, platform, tower. Picks a flat, clear spot near whoever asked (never in protected areas or over player builds), fills small dips, digs bumps and plants, faces the door to the player (or an open side), places blocks with the right facing (stairs, slabs, logs, doors, torches...), checks every block afterwards and fixes mistakes, and skips blocks that are already right, so calling it again resumes an interrupted build. gather=true first gathers what is missing. Reports blocks built and what was skipped. Learned blueprints (captured, imported, designed) build the same way; blueprint_pick chooses one when the request names none.",
         "inputSchema": {
           "$schema": "https://json-schema.org/draft/2020-12/schema",
           "type": "object",
@@ -17157,7 +17157,7 @@
       },
       {
         "name": "project",
-        "description": "Owners: decide about a base project. approve (ok to build), veto (never), skip (not now), unskip, next (build it next, implies ok), pause / resume (all base work), reset (forget what was said about one, or all). Names: walls, floor, walkway, towers, lighting, storage, workshop, farm_plot.",
+        "description": "Owners: decide about a base project. approve (ok to build), veto (never), skip (not now), unskip, next (build it next, implies ok), pause / resume (all base work), reset (forget what was said about one, or all). Names: walls, floor, walkway, towers, lip, lighting, storage, workshop, farm_plot.",
         "inputSchema": {
           "$schema": "https://json-schema.org/draft/2020-12/schema",
           "type": "object",

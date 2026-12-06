@@ -320,6 +320,14 @@ template=my_keep preview=true`.
 | names | unique across both folders; a shared file is called `<name>.yaml` |
 | attribution (shared) | `meta.license` from the list, `meta.author`, `meta.source` (https), `meta.tags`, `meta.feasibility`, `meta.license_file` existing under `licenses/` (unless no notice is needed) |
 | LICENSES.md (shared) | matches the blueprints' meta exactly |
+| walkable | our own `house`, `defence`, `fort` and `castle` blueprints say `meta.walkable: true` or `false`; with `true`: every place to stand on the design (4+ cells) is reachable on foot from outside, through doors and up stairs and ladders; every enclosed room has a door; stairs have two blocks of head room |
+| spider proof | `walkable: true` and tagged `defence` (or `spiderproof: true`; `spiderproof: false` opts out): a spider from outside, which climbs any face but not out from under an overhang and can't open doors, can't get anywhere you can only reach through a door. A lip of bottom slabs sticking out at the top of the outer wall, all round, is the usual answer |
+| lit | `walkable: true` and `lit: true`: no place inside (reachable only through a door) where a mob can spawn in the dark |
+
+The walking checks are in `src/skills/blueprintWalk.ts` (pure, on the voxel helpers in
+`voxelPlan.ts`; `test/blueprint-walk.test.ts`). They cover the fortress, cabin, cottage,
+small_house, tower and watchtower; the hut (a flat roof nobody walks on), the outpost (walls with
+no walkway), the shelter (sealed on purpose) and wall_segment say `walkable: false`.
 
 `just blueprint-check --full` adds the survival simulation and fails when `meta.feasibility` is out
 of date; `--fix` rewrites the computed meta (size, blocks, materials, feasibility) and `LICENSES.md`;

@@ -10,6 +10,8 @@ meta:
   tags: [defence, fort, walls, stone, small]
   style: rustic
   author: golemkit
+  # no walkway or spider lip: a quick starter; the fortress is the walkable, spider-proof base
+  walkable: false
   stages:
     - { name: walls, title: walls and gate, roles: [foundation, wall, door] }
     - { name: floor, title: stone floor, roles: [floor], after: [walls], skipCovered: true }

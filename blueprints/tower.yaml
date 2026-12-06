@@ -1,8 +1,8 @@
-# Small lookout tower: hollow 3x3 shaft, 5 high, a doorway at the bottom, a capped top with
-# corner posts and a torch. 51 blocks + torch.
+# Small lookout tower: hollow 3x3 shaft, 5 high, a doorway at the bottom, a ladder up the inside
+# through a hole in the cap, corner posts and a torch on top. 50 blocks, 6 ladders and a torch.
 name: tower
-description: Small 3x3 lookout tower, 7 high, with a doorway and corner posts
-meta: { tags: [defence, tower, stone], author: golemkit }
+description: Small 3x3 lookout tower, 7 high, with a doorway, a ladder up to the top and corner posts
+meta: { tags: [defence, tower, stone], author: golemkit, walkable: true }
 facing: south
 site: near
 roles:
@@ -10,16 +10,18 @@ roles:
     default: cobblestone
     accept: "^(cobblestone|cobbled_deepslate|stone|stone_bricks|mossy_cobblestone|[a-z_]+_planks)$"
     material: true
+  ladder: { default: ladder, kind: attachment }
   light: { default: torch, accept: "^(wall_)?torch$", kind: attachment, optional: true }
 palette:
   "#": wall
+  H: "ladder[facing=south]"               # on the wall to its north
   T: light
   ".": air
 layers:
-  - ["###", "#.#", "#.#"]
-  - ["###", "#.#", "#.#"]
-  - ["###", "#.#", "###"]
-  - ["###", "#.#", "###"]
-  - ["###", "#.#", "###"]
-  - ["###", "###", "###"]
-  - ["# #", " T ", "# #"]
+  - ["###", "#H#", "#.#"]
+  - ["###", "#H#", "#.#"]
+  - ["###", "#H#", "###"]
+  - ["###", "#H#", "###"]
+  - ["###", "#H#", "###"]
+  - ["###", "#H#", "###"]
+  - ["# #", "   ", "#T#"]

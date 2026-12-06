@@ -48,8 +48,9 @@ split it into projects; the rest come after:
 | `lighting` | `light_up` over the whole base until no spot inside can spawn a mob; re-checked once a day | walls, floor |
 | `storage` | four chests against an inside wall (`storage_row`), when there is no chest at the base or every one there is nearly full | floor |
 | `workshop` | crafting table and two furnaces (`workshop_row`), when there is no table or no furnace inside | floor |
-| `walkway` | walkway behind the walls and the ladder up | walls |
-| `towers` | the four corner towers with torches on top | |
+| `walkway` | walkway behind the walls on all four sides, the stairs up from the yard and the torches on the merlons | walls |
+| `towers` | the four corner towers: a room at walk level with a door to each walk (the walk goes round through them), a ladder to the top, torches in the room, on top and on the yard corner | |
+| `lip` | the spider lip: bottom slabs sticking out round the top of the outer walls and towers | walls, towers |
 
 `blueprints/outpost.yaml` is a small 9x9 base with the same stages (walls, floor, corner posts),
 for a bot with no fortress yet. Any blueprint can be a base: give it `meta.stages`
@@ -63,7 +64,7 @@ The bot never rebuilds what stands. It finds the base in this order: `settings.p
 the world at a build in progress (`build.active`), a finished placement, a place named like the
 template (or `fortress`, `base`) and home, one block up or down and each gate side, and takes the
 fit where the largest share of the walls already stands (at least 30%). For Pax that is the place
-`fortress` (560 68 -43) one block down: its old plank walls are v2's walls one block up, and the
+`fortress` (560 68 -43) one block down: its old plank walls are the walls of v2 and v3 (the same ring round the same centre) one block up, and the
 walls role accepts planks, so they count as done. With nothing found and the bot at home, a new
 base goes on a flat spot near home, picked like `build` picks one, and is remembered once work starts.
 

@@ -48,14 +48,14 @@ test('attachments: a ladder hangs on the block behind it, a standing torch on th
   assert.equal(supportOf('cobblestone', undefined, { x: 0, y: 0, z: 0 }), null)
 })
 
-test('walkway survey: ladders whose wall spot holds someone else\'s block are left alone, not retried every session', () => {
+test('towers survey: ladders whose wall spot holds someone else\'s block are left alone, not retried every session', () => {
   const { cells, roles, stages } = fort()
-  const walkway = stageCells(cells, stages[2]!, stages)
+  const walkway = stageCells(cells, stages[3]!, stages)
   const ladders = walkway.filter(c => c.role === 'ladder')
-  assert.equal(ladders.length, 3)
-  // everything of the walkway built except two ladders; the wall behind them holds a block the bot may not touch and that isn't a face
-  const missing = new Set(ladders.slice(1).map(key))
-  const behind = new Set(ladders.slice(1).map(l => key(supportOf('ladder', l.state, l)!)))
+  assert.equal(ladders.length, 12)
+  // everything of the towers built except two ladders; the wall behind them holds a block the bot may not touch and that isn't a face
+  const missing = new Set(ladders.slice(1, 3).map(key))
+  const behind = new Set(ladders.slice(1, 3).map(l => key(supportOf('ladder', l.state, l)!)))
   const blockAt = (p: Pos) => missing.has(key(p)) ? 'air' : roles[cells.find(c => key(c) === key(p))?.role ?? '']?.item ?? 'air'
   const solidAt = (p: Pos) => !behind.has(key(p))
   const planned = new Set(solidCells(cells).map(key))

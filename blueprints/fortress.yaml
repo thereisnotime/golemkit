@@ -1,33 +1,44 @@
-# A small walled fort, 17x17: stone foundation and a cobblestone floor, walls 3 high (plank or
-# stone) with battlements, a walkway behind them reached by a ladder, four 3x3 stone corner towers
-# two blocks taller with crenels and a torch on top, and a gate with a door and torches either
-# side. The inside is left as it is (a house or a farm goes there).
+# A small walled fort, 21x21: stone foundation and a cobblestone floor, walls 3 high (plank or
+# stone) with battlements, a walkway behind them on all four sides reached from the yard by stairs,
+# four 5x5 stone corner towers with a room at walk level (a door to each walk, so the walk goes
+# round through them, and a ladder up to the crenellated top), a lip of slabs sticking out round
+# the whole outside at the top of the walls so spiders can't climb in, torches in the yard, on the
+# merlons, in the tower rooms and on the tower tops, and a gate with a door and torches either
+# side. The yard is left as it is (a house or a farm goes there).
 #
-# Version 2 of the fortress: same walls and gate as the first one (15x15 ring) one block up, so
-# building it with its origin one block lower (y = ground level) upgrades an old fortress in
-# place: existing plank walls count as done, and towers, floor and walkway are added.
+# Version 3. The walls and gate are the same as versions 1 and 2 (a 15x15 ring) round the same
+# centre, so building it at an old fortress's origin upgrades it in place: existing walls count as
+# done. Version 2's solid 3x3 towers are the bottom of the new towers' outer corner, but their top
+# (y=4-6) is where the tower room is, so a built v2 tower needs its top cleared by hand.
 name: fortress
-description: Walled fort 17x17 with stone corner towers, battlements, a walkway with a ladder, a stone floor and a gate with torches
+description: Walled fort 21x21 with a walkway all round reached by stairs, corner towers with rooms and doors, battlements, a spider lip, torches and a gate
 facing: south            # the gate side, as drawn
 site: near
 meta:
   tags: [defence, fort, walls, stone]
   style: medieval
   author: golemkit
-  version: 2
+  version: 3
+  # blueprint-check: every standing spot reachable from outside, rooms with doors, stairs with
+  # head room, spider proof outside, no dark spot inside (docs/guide/blueprints.md)
+  walkable: true
+  lit: true
   # Base projects (docs/guide/base-projects.md) build the fortress in these stages, each its own
   # project with its own ok: a glyph puts a cell in the stage that names it, the rest go by role.
   stages:
     - { name: walls, title: walls and gate, roles: [foundation, wall, door], glyphs: [t] }
     - { name: floor, title: stone floor, roles: [floor], after: [walls], skipCovered: true }
-    - { name: walkway, title: walkway and ladder, roles: [walk, ladder], after: [walls] }
-    - { name: towers, title: corner towers, roles: [stone], glyphs: [T] }
+    - { name: walkway, title: walkway and stairs, roles: [walk, stairs], glyphs: [m], after: [walls] }
+    - { name: towers, title: corner towers, roles: [stone], glyphs: [T, x, z, L, J, a, b] }
+    - { name: lip, title: spider lip round the top of the walls, roles: [lip], after: [walls, towers] }
 roles:
   stone: { default: cobblestone, accept: "^(cobblestone|mossy_cobblestone|cobbled_deepslate|stone|stone_bricks|mossy_stone_bricks|andesite|polished_andesite)$" }
   foundation: { default: cobblestone, accept: "^(cobblestone|mossy_cobblestone|cobbled_deepslate|stone|stone_bricks|mossy_stone_bricks|andesite|polished_andesite)$" }
   floor: { default: cobblestone, accept: "^(cobblestone|mossy_cobblestone|cobbled_deepslate|stone|stone_bricks|mossy_stone_bricks|andesite|polished_andesite|smooth_stone)$" }
   wall: { default: cobblestone, accept: "^(cobblestone|mossy_cobblestone|cobbled_deepslate|stone|stone_bricks|mossy_stone_bricks|[a-z_]+_planks)$", material: true }
   walk: { default: cobblestone, accept: "^(cobblestone|mossy_cobblestone|cobbled_deepslate|stone|stone_bricks|mossy_stone_bricks|smooth_stone)$" }
+  stairs: { default: cobblestone_stairs, accept: "^(cobblestone|mossy_cobblestone|cobbled_deepslate|stone|stone_brick|mossy_stone_brick|andesite|polished_andesite)_stairs$" }
+  lip: { default: cobblestone_slab, accept: "^(cobblestone|mossy_cobblestone|cobbled_deepslate|stone|stone_brick|mossy_stone_brick|andesite|polished_andesite|smooth_stone)_slab$", state: { type: bottom } }
   ladder: { default: ladder, kind: attachment }
   door: { default: oak_door, accept: "_door$", kind: door, wood: true }
   light: { default: torch, accept: "^(wall_)?torch$|^lantern$", kind: attachment, optional: true }
@@ -37,134 +48,193 @@ palette:
   "=": floor
   "#": wall
   w: walk
-  H: "ladder[facing=south]"               # on the north wall's inner face
-  D: "door[facing=north,hinge=left]"
+  r: "stairs[facing=east]"                # two steps up along the north wall, then onto the walk
+  o: lip                                  # bottom slabs: a spider climbing the wall hits them
+  D: "door[facing=north,hinge=left]"      # the gate
+  x: "door[facing=east,hinge=left]"       # tower doors to the north and south walks
+  z: "door[facing=south,hinge=left]"      # tower doors to the west and east walks
+  L: "ladder[facing=east]"                # in a west tower, on its west wall
+  J: "ladder[facing=west]"                # in an east tower, on its east wall
   t: "light[facing=south]"                # wall torches on the outside of the gate
+  a: "light[facing=west]"                 # wall torches on a wall to the east
+  b: "light[facing=east]"                 # wall torches on a wall to the west
+  m: light                                # standing torch on a merlon
   T: light                                # standing torch on top of each tower
 layers:
-  # y=0: ground level: stone foundation under the walls and towers, cobblestone floor inside
-  - ["SSS           SSS",
-     "SSScccccccccccSSS",
-     "SSS===========SSS",
-     " c=============c ",
-     " c=============c ",
-     " c=============c ",
-     " c=============c ",
-     " c=============c ",
-     " c=============c ",
-     " c=============c ",
-     " c=============c ",
-     " c=============c ",
-     " c=============c ",
-     " c=============c ",
-     "SSS===========SSS",
-     "SSScccccccccccSSS",
-     "SSS           SSS"]
-  # y=1: walls, door in the gate, ladder up the north wall
-  - ["SSS           SSS",
-     "SSS###########SSS",
-     "SSS     H     SSS",
-     " #             # ",
-     " #             # ",
-     " #             # ",
-     " #             # ",
-     " #             # ",
-     " #             # ",
-     " #             # ",
-     " #             # ",
-     " #             # ",
-     " #             # ",
-     " #             # ",
-     "SSS           SSS",
-     "SSS#####D#####SSS",
-     "SSS           SSS"]
-  # y=2: walls, door top half, ladder, torches either side of the gate
-  - ["SSS           SSS",
-     "SSS###########SSS",
-     "SSS     H     SSS",
-     " #             # ",
-     " #             # ",
-     " #             # ",
-     " #             # ",
-     " #             # ",
-     " #             # ",
-     " #             # ",
-     " #             # ",
-     " #             # ",
-     " #             # ",
-     " #             # ",
-     "SSS           SSS",
-     "SSS##### #####SSS",
-     "SSS    t t    SSS"]
-  # y=3: walls closed over the gate, walkway behind the walls, top of the ladder
-  - ["SSS           SSS",
-     "SSS###########SSS",
-     "SSSwwwwwHwwwwwSSS",
-     " #w           w# ",
-     " #w           w# ",
-     " #w           w# ",
-     " #w           w# ",
-     " #w           w# ",
-     " #w           w# ",
-     " #w           w# ",
-     " #w           w# ",
-     " #w           w# ",
-     " #w           w# ",
-     " #w           w# ",
-     "SSSwwwwwwwwwwwSSS",
-     "SSS###########SSS",
-     "SSS           SSS"]
-  # y=4: battlements (every other block) to stand behind on the walkway
-  - ["SSS           SSS",
-     "SSS# # # # # #SSS",
-     "SSS           SSS",
-     " #             # ",
-     "                 ",
-     " #             # ",
-     "                 ",
-     " #             # ",
-     "                 ",
-     " #             # ",
-     "                 ",
-     " #             # ",
-     "                 ",
-     " #             # ",
-     "SSS           SSS",
-     "SSS# # # # # #SSS",
-     "SSS           SSS"]
-  # y=5: towers rise above the walls
-  - ["SSS           SSS",
-     "SSS           SSS",
-     "SSS           SSS",
-     "                 ",
-     "                 ",
-     "                 ",
-     "                 ",
-     "                 ",
-     "                 ",
-     "                 ",
-     "                 ",
-     "                 ",
-     "                 ",
-     "                 ",
-     "SSS           SSS",
-     "SSS           SSS",
-     "SSS           SSS"]
-  # y=6: tower crenels, a torch on top of each tower
-  - ["S S           S S",
-     " T             T ",
-     "S S           S S",
-     "                 ",
-     "                 ",
-     "                 ",
-     "                 ",
-     "                 ",
-     "                 ",
-     "                 ",
-     "                 ",
-     "                 ",
-     "                 ",
-     "                 ",
-     "S S           S S",
-     " T             T ",
-     "S S           S S"]
+  # y=0: ground level: stone foundation under the walls, the towers solid, cobblestone floor inside
+  - ["                     ",
+     " SSSSS         SSSSS ",
+     " SSSSS         SSSSS ",
+     " SSSSScccccccccSSSSS ",
+     " SSSSS=========SSSSS ",
+     " SSSSS=========SSSSS ",
+     "   c=============c   ",
+     "   c=============c   ",
+     "   c=============c   ",
+     "   c=============c   ",
+     "   c=============c   ",
+     "   c=============c   ",
+     "   c=============c   ",
+     "   c=============c   ",
+     "   c=============c   ",
+     " SSSSS=========SSSSS ",
+     " SSSSS=========SSSSS ",
+     " SSSSScccccccccSSSSS ",
+     " SSSSS         SSSSS ",
+     " SSSSS         SSSSS ",
+     "                     "]
+  # y=1: walls, gate door, the first stair up to the north walk and the second one's support
+  - ["                     ",
+     " SSSSS         SSSSS ",
+     " SSSSS         SSSSS ",
+     " SSSSS#########SSSSS ",
+     " SSSSS         SSSSS ",
+     " SSSSS   rw    SSSSS ",
+     "   #             #   ",
+     "   #             #   ",
+     "   #             #   ",
+     "   #             #   ",
+     "   #             #   ",
+     "   #             #   ",
+     "   #             #   ",
+     "   #             #   ",
+     "   #             #   ",
+     " SSSSS         SSSSS ",
+     " SSSSS         SSSSS ",
+     " SSSSS####D####SSSSS ",
+     " SSSSS         SSSSS ",
+     " SSSSS         SSSSS ",
+     "                     "]
+  # y=2: walls, door top half, upper stair, gate torches outside, a torch on each tower's yard corner
+  - ["                     ",
+     " SSSSS         SSSSS ",
+     " SSSSS         SSSSS ",
+     " SSSSS#########SSSSS ",
+     " SSSSS         SSSSS ",
+     " SSSSSb   r   aSSSSS ",
+     "   #             #   ",
+     "   #             #   ",
+     "   #             #   ",
+     "   #             #   ",
+     "   #             #   ",
+     "   #             #   ",
+     "   #             #   ",
+     "   #             #   ",
+     "   #             #   ",
+     " SSSSSb       aSSSSS ",
+     " SSSSS         SSSSS ",
+     " SSSSS#### ####SSSSS ",
+     " SSSSS   t t   SSSSS ",
+     " SSSSS         SSSSS ",
+     "                     "]
+  # y=3: walls closed over the gate, the walkway behind them, tower rooms' floors
+  - ["                     ",
+     " SSSSS         SSSSS ",
+     " SSSSS         SSSSS ",
+     " SSSSS#########SSSSS ",
+     " SSSSSwwwwwwwwwSSSSS ",
+     " SSSSS         SSSSS ",
+     "   #w           w#   ",
+     "   #w           w#   ",
+     "   #w           w#   ",
+     "   #w           w#   ",
+     "   #w           w#   ",
+     "   #w           w#   ",
+     "   #w           w#   ",
+     "   #w           w#   ",
+     "   #w           w#   ",
+     " SSSSS         SSSSS ",
+     " SSSSSwwwwwwwwwSSSSS ",
+     " SSSSS#########SSSSS ",
+     " SSSSS         SSSSS ",
+     " SSSSS         SSSSS ",
+     "                     "]
+  # y=4: battlements on the walls, the spider lip (bottom slabs) sticking out all round, tower rooms
+  # with a door to each walk and a ladder in the outer corner
+  - ["ooooooo       ooooooo",
+     "oSSSSSo       oSSSSSo",
+     "oSL  SoooooooooS  JSo",
+     "oS   S # # # # S   So",
+     "oS   x         x   So",
+     "oSSSzS         SzSSSo",
+     "ooo               ooo",
+     "  o#             #o  ",
+     "  o               o  ",
+     "  o#             #o  ",
+     "  o               o  ",
+     "  o#             #o  ",
+     "  o               o  ",
+     "  o#             #o  ",
+     "ooo               ooo",
+     "oSSSzS         SzSSSo",
+     "oS   x         x   So",
+     "oS   S # # # # S   So",
+     "oSL  SoooooooooS  JSo",
+     "oSSSSSo       oSSSSSo",
+     "ooooooo       ooooooo"]
+  # y=5: door tops, torches on the merlons and in the tower rooms
+  - ["                     ",
+     " SSSSS         SSSSS ",
+     " SL aS         Sb JS ",
+     " S   S m     m S   S ",
+     " S                 S ",
+     " SSS S         S SSS ",
+     "                     ",
+     "   m             m   ",
+     "                     ",
+     "                     ",
+     "                     ",
+     "                     ",
+     "                     ",
+     "   m             m   ",
+     "                     ",
+     " SSS S         S SSS ",
+     " S                 S ",
+     " S   S m     m S   S ",
+     " SL aS         Sb JS ",
+     " SSSSS         SSSSS ",
+     "                     "]
+  # y=6: tower roofs, the ladder through a hole to the top
+  - ["                     ",
+     " SSSSS         SSSSS ",
+     " SLSSS         SSSJS ",
+     " SSSSS         SSSSS ",
+     " SSSSS         SSSSS ",
+     " SSSSS         SSSSS ",
+     "                     ",
+     "                     ",
+     "                     ",
+     "                     ",
+     "                     ",
+     "                     ",
+     "                     ",
+     "                     ",
+     "                     ",
+     " SSSSS         SSSSS ",
+     " SSSSS         SSSSS ",
+     " SSSSS         SSSSS ",
+     " SLSSS         SSSJS ",
+     " SSSSS         SSSSS ",
+     "                     "]
+  # y=7: tower crenels and a torch on top of each tower
+  - ["                     ",
+     " S S S         S S S ",
+     "                     ",
+     " S T S         S T S ",
+     "                     ",
+     " S S S         S S S ",
+     "                     ",
+     "                     ",
+     "                     ",
+     "                     ",
+     "                     ",
+     "                     ",
+     "                     ",
+     "                     ",
+     "                     ",
+     " S S S         S S S ",
+     "                     ",
+     " S T S         S T S ",
+     "                     ",
+     " S S S         S S S ",
+     "                     "]

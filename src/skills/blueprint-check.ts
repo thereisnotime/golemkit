@@ -3,12 +3,19 @@
 // stays inside the size limits; every blueprint in the shared library (blueprints/library/) also
 // carries its license, author and source, a license that allows sharing it, the license text, and
 // a row in LICENSES.md. `full` adds the survival simulation (placeable in order, nothing floating,
-// what gather_materials can't make) and compares it with meta.feasibility.
+// what gather_materials can't make) and compares it with meta.feasibility. Blueprints whose meta
+// says walkable: true get the walking checks (blueprintWalk.ts: reachable from outside, rooms with
+// doors, stairs with head room; spider proof for defence ones, no dark spot inside with lit: true),
+// and our own houses and defences must say walkable: true or false.
 import { readdirSync, readFileSync, existsSync, lstatSync } from 'node:fs'
 import { join, basename } from 'node:path'
 import { parseBlueprint, renderBlueprint, solidCells, isBlueprintFile, type Blueprint } from './blueprint.ts'
 import { checkName, licenseAllowed, licensesMarkdown, NO_TEXT_NEEDED, FEASIBILITY, type LicenseRow } from './blueprint-library.ts'
 import { survivalReport } from './blueprint-survival.ts'
+import { walkProblems } from './blueprintWalk.ts'
+
+/** Tags of our own blueprints that must say whether they are walkable (meta.walkable true or false). */
+export const WALK_TAGS = ['house', 'defence', 'fort', 'castle']
 
 export interface CheckLimits {
   /** Largest side (width, depth or height). */
@@ -76,6 +83,10 @@ export function checkBlueprintFile (path: string, shared: boolean, opts: CheckOp
     r.problems.push(`preview fails: ${(e as Error).message}`)
   }
   const m = (bp.meta ?? {}) as Record<string, unknown>
+  if (!shared && Array.isArray(m.tags) && m.tags.some(t => WALK_TAGS.includes(String(t))) && typeof m.walkable !== 'boolean') {
+    r.problems.push(`meta.walkable is missing: a ${WALK_TAGS.filter(t => (m.tags as unknown[]).includes(t)).join('/')} blueprint says walkable: true (checked: reachable, doors, head room, spider proof) or false`)
+  }
+  r.problems.push(...walkProblems(bp))
   if (shared) {
     for (const k of ['license', 'author', 'source'] as const) if (typeof m[k] !== 'string' || !(m[k] as string).trim()) r.problems.push(`meta.${k} is missing`)
     if (typeof m.license === 'string' && !licenseAllowed(m.license)) r.problems.push(`license "${m.license}" doesn't allow sharing a converted copy (MIT, Apache-2.0, CC0-1.0, CC-BY, CC-BY-SA, LGPL, BSD, public domain)`)
