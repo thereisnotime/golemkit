@@ -77,6 +77,8 @@ export const FOOTING = 'footing'
 const FOOTING_ACCEPT = '^(smooth_stone|stone_bricks|dirt|coarse_dirt|grass_block|podzol|mycelium|rooted_dirt|mud|moss_block|stone|granite|diorite|andesite|deepslate|tuff|calcite|gravel|sand|red_sand|sandstone|red_sandstone|clay|terracotta|cobblestone|mossy_cobblestone|dirt_path|farmland|snow_block)$'
 
 const LIGHT = 'sea_lantern'
+/** Block light every walkable cell and surface gets (sea lanterns give 15: one within about 5 blocks). */
+const BRIGHT = 10
 const LIGHTS = new Set([LIGHT])
 const RIB = 'white_concrete'
 const RING = 'quartz_block'
@@ -189,11 +191,11 @@ export function designBrasilia (raw: Partial<BrasiliaOptions> = {}): BrasiliaDes
       const rho = Math.hypot(dx, dz)
       set(x, gl - 2, z, FOOTING)
       set(x, gl - 1, z, FOOTING)
-      set(x, gl, z, am(dx, 7) === 0 && am(dz, 7) === 0 ? LIGHT : PAVING)
+      set(x, gl, z, am(dx, 5) === 0 && am(dz, 5) === 0 ? LIGHT : PAVING)
       if (rho < ringIn) {
         // the nave: a floor four under the plaza with a light grid, clear up to the plaza
         set(x, 0, z, FOOTING)
-        set(x, 1, z, am(dx, 6) === 3 && am(dz, 6) === 3 ? LIGHT : BORDER)
+        set(x, 1, z, am(dx, 4) === 2 && am(dz, 4) === 2 ? LIGHT : BORDER)
         for (let y = 2; y <= gl; y++) set(x, y, z, 'air')
       } else if (rho < ringOut) {
         set(x, 0, z, FOOTING)
@@ -404,7 +406,8 @@ export function designBrasilia (raw: Partial<BrasiliaOptions> = {}): BrasiliaDes
     const z = rest % D
     reachable.push({ x, y: (rest - z) / D, z })
   }
-  const extraLights = lightUp(g, gl, BRASILIA_MATERIALS, LIGHT_HOSTS, () => LIGHT, reachable)
+  // bright, not just safe: every walkable cell and surface at block light 10 or more (owner: "really dark")
+  const extraLights = lightUp(g, gl, BRASILIA_MATERIALS, LIGHT_HOSTS, () => LIGHT, reachable, BRIGHT)
 
   return {
     options: o,

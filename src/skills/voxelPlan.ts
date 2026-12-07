@@ -174,15 +174,16 @@ export function spawnSurfaces (v: View): { x: number, y: number, z: number }[] {
 /**
  * Adds lights until every spawn surface (and every cell in `also`, such as the cells reachable on
  * foot) is lit: a host block (one of `hosts`) under or beside the dark cell becomes
- * `pick(x, y, z)`. Returns how many it added.
+ * `pick(x, y, z)`. `minLight`: the block light every such cell needs (1: just no spawns; higher: brighter).
+ * Returns how many it added.
  */
-export function lightUp (g: Grid, groundLayer: number, mat: Materials, hosts: ReadonlySet<string>, pick: (x: number, y: number, z: number) => string, also: { x: number, y: number, z: number }[] = []): number {
+export function lightUp (g: Grid, groundLayer: number, mat: Materials, hosts: ReadonlySet<string>, pick: (x: number, y: number, z: number) => string, also: { x: number, y: number, z: number }[] = [], minLight = 1): number {
   const v = gridView(g, groundLayer, mat)
   const light = lightLevels(v)
   let added = 0
   const idx = (x: number, y: number, z: number) => (y * g.d + z) * g.w + x
   for (const s of [...spawnSurfaces(v), ...also]) {
-    if (light[idx(s.x, s.y, s.z)]! > 0) continue
+    if (light[idx(s.x, s.y, s.z)]! >= minLight) continue
     // the block underneath, else a host beside or two below, else the wall beside or the ceiling
     const near = [[0, -1, 0], [1, -1, 0], [-1, -1, 0], [0, -1, 1], [0, -1, -1], [0, -2, 0], [1, 0, 0], [-1, 0, 0], [0, 0, 1], [0, 0, -1], [0, 2, 0], [0, -3, 0]] as const
     for (const [dx, dy, dz] of near) {
