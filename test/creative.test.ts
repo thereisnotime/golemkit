@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
 import { Vec3 } from 'vec3'
-import { flyNear, planFlight, takeFromCreative } from '../src/skills/creative.ts'
+import { flyNear, planFlight, takeFromCreative, forgetWideFlights } from '../src/skills/creative.ts'
 
 const require = createRequire(import.meta.url)
 const Registry = require('prismarine-registry')
@@ -151,4 +151,35 @@ test('planFlight via the sky: a low start beside a tall build, the way in high u
   const legs = planFlight({ x: 0.5, y: 64, z: 0.5 }, { x: 10.5, y: 95, z: 0.5 }, body)
   assert.ok(legs, 'over the top and down in')
   assert.deepEqual(legs!.at(-1), { x: 10.5, y: 95, z: 0.5 })
+})
+
+test('flight: into a big closed hall whose only door is far round', () => {
+  // live: Rax outside the cathedral's north side, the frozen water inside the nave, the door 50 blocks round to the south
+  forgetWideFlights()
+  const inHall = (x: number, y: number, z: number) => x >= 0 && x <= 40 && z >= 0 && z <= 60 && y >= 1 && y <= 12
+  const wall = (x: number, y: number, z: number) => (x === -1 || x === 41 || z === -1 || z === 61) && x >= -1 && x <= 41 && z >= -1 && z <= 61 && y >= 0 && y <= 13
+  const roof = (x: number, y: number, z: number) => y === 13 && x >= -1 && x <= 41 && z >= -1 && z <= 61
+  const door = (x: number, y: number, z: number) => z === 61 && x >= 19 && x <= 21 && y >= 1 && y <= 3
+  const free = (p: { x: number, y: number, z: number }) => {
+    const x = Math.floor(p.x); const y = Math.floor(p.y); const z = Math.floor(p.z)
+    if (y < 1) return false
+    if (door(x, y, z)) return true
+    if (roof(x, y, z) || wall(x, y, z)) return false
+    return true
+  }
+  const start = { x: 20.5, y: 5, z: -10.5 } // outside the north wall
+  const dest = { x: 10.5, y: 2, z: 15.5 } // inside, by the north end
+  assert.ok(inHall(10, 2, 15))
+  const legs = planFlight(start, dest, free)
+  assert.ok(legs, 'a way in through the far door')
+  assert.deepEqual(legs!.at(-1), dest)
+  // a hall with no door at all: none, and the same search isn't run again within a minute
+  const shut = (p: { x: number, y: number, z: number }) => free(p) && !door(Math.floor(p.x), Math.floor(p.y), Math.floor(p.z))
+  forgetWideFlights()
+  const t0 = performance.now()
+  assert.equal(planFlight(start, dest, shut), null)
+  const first = performance.now() - t0
+  const t1 = performance.now()
+  assert.equal(planFlight(start, dest, shut), null)
+  assert.ok(performance.now() - t1 < first, 'the failed wide search is remembered')
 })

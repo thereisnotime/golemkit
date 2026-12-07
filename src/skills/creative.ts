@@ -124,8 +124,32 @@ export function planFlight (start: Pt, dest: Pt, free: (p: Pt) => boolean): Pt[]
     const over = { x: dest.x, y: top + climb, z: dest.z }
     if (legClear(start, up, free) && legClear(up, over, free) && legClear(over, dest, free)) return [up, over, dest]
   }
-  return mazeFlight(start, dest, free) ?? viaSky(start, dest, free)
+  return mazeFlight(start, dest, free) ?? viaSky(start, dest, free) ?? wideViaSky(start, dest, free)
 }
+
+/** A wide way-out search: radius and cells (a cathedral's nave whose door is 50 blocks round). */
+const WIDE_RADIUS = 72
+const WIDE_MAX = 40_000
+/** A wide search that found nothing isn't repeated for the same end within this (it costs ~0.5 s). */
+const WIDE_FAILED_MS = 60_000
+const wideFailed = new Map<string, number>()
+
+/**
+ * The last try: the way out to the sky searched far from each end (a spot inside a big closed
+ * hall whose only door is far round). Ends it found no way for are remembered for a minute,
+ * so a builder retrying cell after cell in there doesn't stall on the same search each time.
+ */
+function wideViaSky (start: Pt, dest: Pt, free: (p: Pt) => boolean, now = Date.now()): Pt[] | null {
+  const k = (p: Pt) => `${Math.floor(p.x)},${Math.floor(p.y)},${Math.floor(p.z)}`
+  for (const [key, at] of wideFailed) if (now - at > WIDE_FAILED_MS) wideFailed.delete(key)
+  if (wideFailed.has(k(start)) || wideFailed.has(k(dest))) return null
+  const path = viaSky(start, dest, free, WIDE_RADIUS, 24, WIDE_MAX)
+  if (!path) { wideFailed.set(k(dest), now); if (wideFailed.size > 500) wideFailed.clear() }
+  return path
+}
+
+/** Forgets the wide searches that failed (tests). */
+export function forgetWideFlights (): void { wideFailed.clear() }
 
 /**
  * Both ends under something (a builder beneath the part it already built, the spot it needs under
@@ -135,12 +159,12 @@ export function planFlight (start: Pt, dest: Pt, free: (p: Pt) => boolean): Pt[]
 /** Cells each end's search to the sky settles at most (every cell checks the whole body). */
 const VIA_SKY_MAX = 1500
 
-function viaSky (start: Pt, dest: Pt, free: (p: Pt) => boolean, radius = 10, height = 24): Pt[] | null {
+function viaSky (start: Pt, dest: Pt, free: (p: Pt) => boolean, radius = 10, height = 24, maxCells = VIA_SKY_MAX): Pt[] | null {
   const mid = (c: Pt): Pt => ({ x: c.x + 0.5, y: c.y, z: c.z + 0.5 })
   const fc = (c: Pt) => free(mid(c))
   const sky = (c: Pt) => { for (let y = c.y; y <= c.y + height; y++) if (!fc({ ...c, y })) return false; return true }
-  const a = escapePlan(start, fc, () => false, sky, radius, VIA_SKY_MAX)
-  const b = a && escapePlan(dest, fc, () => false, sky, radius, VIA_SKY_MAX)
+  const a = escapePlan(start, fc, () => false, sky, radius, maxCells)
+  const b = a && escapePlan(dest, fc, () => false, sky, radius, maxCells)
   if (!a || !b) return null
   const cellOf = (p: Pt) => ({ x: Math.floor(p.x), y: Math.floor(p.y), z: Math.floor(p.z) })
   const A = a.path.at(-1) ?? cellOf(start)
