@@ -226,7 +226,7 @@ export function sameBuild (a: Record<string, unknown>, b: Record<string, unknown
 // ------------------------------------------------------------------ the owner's order
 
 export type GroupOrder =
-  | { op: 'build', here: boolean, at?: { x: number, y?: number, z: number }, facing?: string, knobs: Record<string, string> }
+  | { op: 'build', here: boolean, at?: { x: number, y?: number, z: number }, facing?: string, knobs: Record<string, string>, design?: string }
   | { op: 'stop' | 'pause' | 'resume' | 'status' }
 
 const FACINGS = ['north', 'south', 'east', 'west']
@@ -237,10 +237,13 @@ const FACINGS = ['north', 'south', 'east', 'west']
  * facing east scale=0.8", "stop the cathedral", "pause/resume the cathedral", "cathedral
  * status". Pure.
  */
-export function parseGroupOrder (body: string, words: readonly string[]): GroupOrder | null {
+export function parseGroupOrder (body: string, words: readonly string[], designs: Readonly<Record<string, string>> = {}): GroupOrder | null {
   const t = body.toLowerCase().replace(/[’`´]/g, "'")
   const named = words.some(w => new RegExp(`\\b${w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`).test(t))
-  if (!named) return null
+  // another design by name ("build the colosseum here"), spelling slips allowed: only for build orders
+  const other = named ? null : designNamed(t, designs)
+  if (!named && !other) return null
+  if (other && !/\b(build|make|start|begin|do|put|raise|construct)\b/.test(t)) return null
   if (/\b(stop|cancel|halt|abort|enough)\b/.test(t)) return { op: 'stop' }
   if (/\b(pause|hold on|wait)\b/.test(t)) return { op: 'pause' }
   if (/\b(resume|unpause|carry on|continue)\b/.test(t) && !/\bbuild\b/.test(t)) return { op: 'resume' }
@@ -255,7 +258,58 @@ export function parseGroupOrder (body: string, words: readonly string[]): GroupO
   const three = /(-?\d{1,7})[ ,]+(-?\d{1,3})[ ,]+(-?\d{1,7})/.exec(plain)
   const two = three ? null : /(-?\d{1,7})[ ,]+(-?\d{1,7})/.exec(plain)
   const at = three ? { x: Number(three[1]), y: Number(three[2]), z: Number(three[3]) } : two ? { x: Number(two[1]), z: Number(two[2]) } : undefined
-  return { op: 'build', here: !at, ...(at ? { at } : {}), ...(facing && FACINGS.includes(facing) ? { facing } : {}), knobs }
+  return { op: 'build', here: !at, ...(at ? { at } : {}), ...(facing && FACINGS.includes(facing) ? { facing } : {}), knobs, ...(other ? { design: other } : {}) }
+}
+
+/** Edit distance (insert, delete, change), stopping once it is over `max`. Pure. */
+export function editDistance (a: string, b: string, max = 3): number {
+  if (Math.abs(a.length - b.length) > max) return max + 1
+  let prev = Array.from({ length: b.length + 1 }, (_, j) => j)
+  for (let i = 1; i <= a.length; i++) {
+    const cur = [i]
+    let low = i
+    for (let j = 1; j <= b.length; j++) {
+      cur[j] = Math.min(prev[j]! + 1, cur[j - 1]! + 1, prev[j - 1]! + (a[i - 1] === b[j - 1] ? 0 : 1))
+      if (cur[j]! < low) low = cur[j]!
+    }
+    if (low > max) return max + 1
+    prev = cur
+  }
+  return prev[b.length]!
+}
+
+/**
+ * The design a line names, from `designs` (word -> design name, e.g. colosseum -> colosseum),
+ * single words and word pairs, allowing a slip of 1 letter in words of 4+ and 2 in words of 7+
+ * ("colloseum", "coliseum"). Null when none or two different designs are equally close. Pure.
+ */
+export function designNamed (t: string, designs: Readonly<Record<string, string>>): string | null {
+  const toks = t.split(/[^a-z0-9_]+/).filter(Boolean)
+  const grams = [...toks, ...toks.slice(1).map((w, i) => `${toks[i]}_${w}`)]
+  let best: { d: string, cost: number } | null = null
+  let tie = false
+  for (const g of grams) {
+    for (const [word, d] of Object.entries(designs)) {
+      const w = word.toLowerCase().replace(/\s+/g, '_')
+      const max = w.length >= 7 ? 2 : w.length >= 4 ? 1 : 0
+      const cost = g === w ? 0 : editDistance(g, w, max)
+      if (cost > max) continue
+      if (!best || cost < best.cost) { best = { d, cost }; tie = false } else if (cost === best.cost && d !== best.d) tie = true
+    }
+  }
+  return best && !tie ? best.d : null
+}
+
+/** Words that name each design: its name, its name with spaces, and its parts of 5+ letters ("brasilia", "cathedral"). Pure. */
+export function designWords (names: readonly string[]): Record<string, string> {
+  const out: Record<string, string> = {}
+  const parts = new Map<string, Set<string>>()
+  for (const n of names) {
+    out[n] = n
+    for (const p of n.split('_')) if (p.length >= 5) parts.set(p, (parts.get(p) ?? new Set()).add(n))
+  }
+  for (const [p, ds] of parts) if (ds.size === 1 && !(p in out)) out[p] = [...ds][0]!
+  return out
 }
 
 /**

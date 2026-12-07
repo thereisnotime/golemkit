@@ -23,7 +23,7 @@ import { resolveDesign } from './buildJobStore.ts'
 import { planSections } from './bigBuildPlan.ts'
 import { buildCells, cellsLeft, todoCount, flyToBuild, blockAt, clearPlan, clearJob, type CellsJob, type ClearPlan } from './bigBuild.ts'
 import { isCreative } from './creative.ts'
-import { splitUnits, withClearUnits, migrateClearUnits, needsClearUnits, GROUP_SPEC_VERSION, spreadScore, inArea, sameBuild, parseGroupOrder, originFor, type GroupBuildSpec } from './groupBuildPlan.ts'
+import { splitUnits, withClearUnits, migrateClearUnits, needsClearUnits, GROUP_SPEC_VERSION, spreadScore, inArea, sameBuild, parseGroupOrder, designWords, originFor, type GroupBuildSpec } from './groupBuildPlan.ts'
 
 type Ctx = Pick<ActionContext, 'bot' | 'agent' | 'signal' | 'log' | 'player' | 'caller'>
 
@@ -451,21 +451,23 @@ export const groupBuildBrain = (o: GroupBuildBrainOptions) => defineBrain({
   start (agent: Agent, scope) {
     const as = (who: string) => ({ caller: { kind: 'player' as const, name: who }, priority: PRIORITY.player, player: who })
     const mates = (o.aliases ?? []).filter(a => a.toLowerCase() !== agent.username.toLowerCase())
-    const post = async (msg: ChatMessage, owner: string, ground: Pos, order: { facing?: string, knobs: Record<string, string> }) => {
+    const post = async (msg: ChatMessage, owner: string, ground: Pos, order: { facing?: string, knobs: Record<string, string>, design?: string }) => {
       const mode = (agent.adapter.self?.() as { game?: { gameMode?: string } } | null)?.game?.gameMode
       if (mode && mode !== 'creative') {
         // the owner asking for the build is asking for creative (own game mode only)
         await agent.act('gamemode', { mode: 'creative' }, as(owner)).catch(() => null)
       }
-      const origin = originFor(ground, o.groundLayer ?? 0)
-      const knobs = [o.knobs ?? '', ...Object.entries(order.knobs).map(([k, v]) => `${k}=${v}`)].join(' ').trim()
-      const r = await agent.act('group_post', { design: o.design, ...origin, facing: order.facing ?? o.facing ?? 'south', ...(knobs ? { knobs } : {}) }, as(owner)).catch(e => ({ ok: false, message: (e as Error).message }))
+      // another design than the group's own ("build the colosseum here"): its layer 0 on the ground, its own knob defaults
+      const own = !order.design || order.design === o.design
+      const origin = originFor(ground, own ? (o.groundLayer ?? 0) : 0)
+      const knobs = [own ? (o.knobs ?? '') : '', ...Object.entries(order.knobs).map(([k, v]) => `${k}=${v}`)].join(' ').trim()
+      const r = await agent.act('group_post', { design: own ? o.design : order.design, ...origin, facing: order.facing ?? o.facing ?? 'south', ...(knobs ? { knobs } : {}) }, as(owner)).catch(e => ({ ok: false, message: (e as Error).message }))
       agent.reply(msg, r.message.slice(0, 220))
     }
     scope.prepend(agent, 'chat', (msg: ChatMessage) => {
       if (msg.claimedBy || msg.from === agent.username || !agent.isOwner(msg.from)) return
       const a = addressed(msg.message, { names: [agent.username, ...(o.aliases ?? [])], whisper: msg.whisper })
-      const order = a ? parseGroupOrder(a.body, o.words) : null
+      const order = a ? parseGroupOrder(a.body, o.words, designWords(generatedDesigns().map(d => d.name))) : null
       if (!order) return
       msg.claimedBy = GROUP_CALLER
       const owner = msg.from
@@ -482,7 +484,7 @@ export const groupBuildBrain = (o: GroupBuildBrainOptions) => defineBrain({
         return
       }
       if (order.at) {
-        if (order.at.y === undefined) { if (speaker) agent.reply(msg, `I need all three: "build the ${o.words[0]} at X Y Z" (Y = the height you stand at, from F3)`); return }
+        if (order.at.y === undefined) { if (speaker) agent.reply(msg, `I need all three: "build the ${order.design ?? o.words[0]} at X Y Z" (Y = the height you stand at, from F3)`); return }
         void post(msg, owner, { x: order.at.x, y: order.at.y - 1, z: order.at.z }, order)
         return
       }
@@ -499,7 +501,7 @@ export const groupBuildBrain = (o: GroupBuildBrainOptions) => defineBrain({
           const q = agent.adapter.playerPosition?.(owner)
           if (q) { await post(msg, owner, { x: Math.floor(q.x), y: Math.floor(q.y) - 1, z: Math.floor(q.z) }, order); return }
         }
-        agent.whisper(owner, `the teleport didn't bring me to you; say "build the ${o.words[0]} at X Y Z"`)
+        agent.whisper(owner, `the teleport didn't bring me to you; say "build the ${order.design ?? o.words[0]} at X Y Z"`)
       })()
     })
   }

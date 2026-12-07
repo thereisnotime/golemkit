@@ -72,3 +72,11 @@ A bot that loads a build job of an older spec (no clear units) SHALL insert them
 #### Scenario: Running job after an update
 - **WHEN** Jax and Rax reload with the new code while a v1 cathedral job is on the board
 - **THEN** the first bot to load it adds the clear units, the held build units are dropped, and both bots continue with the clear units
+
+### Requirement: Other designs by name
+A group's build order SHALL accept any generated design by name, not only the group's own design. Short names need an exact match; names of 4+ letters allow one slip and 7+ allow two. A tie between designs SHALL match none. Only build orders take another design; stop, pause, resume and status stay with the group's own words.
+
+#### Scenario: Misspelt colosseum
+- **WHEN** the owner says "jax rax build colloseum here" to the cathedral group
+- **THEN** the bots post a colosseum job at the owner's feet, from its layer 0 with its own knob defaults
+

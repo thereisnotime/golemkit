@@ -191,3 +191,21 @@ test('old boards (version 1) read as version 2 with their job intact', () => {
   assert.equal(b.version, 2)
   assert.equal(b.job!.units.length, 2)
 })
+
+test('group order: another design by name, spelling slips allowed', async () => {
+  const { designNamed, designWords, editDistance } = await import('../src/skills/groupBuildPlan.ts')
+  const d = designWords(['colosseum', 'brasilia_cathedral', 'fortress'])
+  assert.equal(d.cathedral, 'brasilia_cathedral')
+  // live 2026-12-07: "jax rax build colloseum here" went nowhere: the group brain knew only the cathedral
+  const o = parseGroupOrder('rax build colloseum here', ['cathedral', 'brasilia'], d)
+  assert.deepEqual(o, { op: 'build', here: true, knobs: {}, design: 'colosseum' })
+  assert.equal(designNamed('build a coliseum', d), 'colosseum')
+  assert.equal(designNamed('build the colosseum at 1 2 3', d), 'colosseum')
+  assert.equal(designNamed('build a house', d), null)
+  assert.equal(designNamed('fort', d), null, 'short words need an exact name')
+  assert.equal(editDistance('colloseum', 'colosseum'), 2)
+  // the group's own design still wins, with no design field (its own ground layer and knobs)
+  assert.deepEqual(parseGroupOrder('build the cathedral here', ['cathedral', 'brasilia'], d), { op: 'build', here: true, knobs: {} })
+  // only build orders for other designs: "stop the colosseum" is not this group's
+  assert.equal(parseGroupOrder('stop the colosseum', ['cathedral', 'brasilia'], d), null)
+})
