@@ -364,7 +364,8 @@ export const reflexes = (defaults: ReflexOptions = {}) => {
         gearSoon = true
         scope.timeout(() => { gearSoon = false; try { gearCheck(true) } catch {} }, 300)
       }
-      scope.on(bot.inventory as any, 'updateSlot', onGearSlot)
+      // mineflayer's inventory is an event emitter (a Window); a bare stand-in has no events, the tick covers it
+      if (typeof (bot.inventory as any)?.on === 'function') scope.on(bot.inventory as any, 'updateSlot', onGearSlot)
 
       // ---- phantoms (combat.phantoms, skills/phantomPlan.ts): a bed resets their timer and they
       // don't stop sleep; with no bed to use, fight them before the dive instead of after the hit ----
