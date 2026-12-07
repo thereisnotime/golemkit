@@ -5,8 +5,10 @@ import assert from 'node:assert/strict'
 import { loadBlueprints, rotate, placeCells, resolveRoles, solidCells, type Pos } from '../src/skills/blueprint.ts'
 import {
   blueprintStages, stageCells, surveyStage, fitAnchor, interiorOf, fitRow, fitSquare, growPlot, billOfMaterials, chestTakes, sessionWants,
-  projectWords, projectNamed, safeToWork
+  projectWords, projectNamed, safeToWork, clearanceOf, clearanceRing, withClearance, isTreeBlock, DEFAULT_CLEARANCE
 } from '../src/skills/basePlan.ts'
+import { runGenerated, generatedDesigns } from '../src/skills/blueprint-library.ts'
+import '../src/skills/stockFortress.ts'
 import { goalHolds } from '../src/skills/projects.ts'
 
 const { blueprints } = loadBlueprints()
@@ -24,7 +26,7 @@ function world (bp = fortress, origin = ORIGIN, facing: 'north' | 'south' = 'nor
 
 test('fortress stages: every solid cell in exactly one stage, gate torches with the walls, tower torches, doors and ladders with the towers', () => {
   const { cells, stages } = world()
-  assert.deepEqual(stages.map(s => s.name), ['walls', 'floor', 'walkway', 'towers', 'lip'])
+  assert.deepEqual(stages.map(s => s.name), ['walls', 'floor', 'walkway', 'towers', 'lip', 'clearance'])
   const seen = new Map<string, string>()
   for (const s of stages) for (const c of solidCells(stageCells(cells, s, stages))) {
     assert.equal(seen.get(key(c)), undefined, `${key(c)} in ${seen.get(key(c))} and ${s.name}`)
@@ -187,4 +189,99 @@ test('names and words; safe needs; an LLM goal holds the building only while it 
   assert.equal(goalHolds({ ...g, paused: 'waiting for the owner' }, now), false)
   assert.equal(goalHolds({ ...g, updatedAt: now - 3_600_000 }, now), false)
   assert.equal(goalHolds({ text: 'find diamonds', updatedAt: now }, now), false)
+})
+
+// ------------------------------------------------------------------ the air gap round the walls
+
+test('clearance knobs: defaults 2 out and 2 above, clamped, off with 0 or false', () => {
+  assert.deepEqual(clearanceOf({}), DEFAULT_CLEARANCE)
+  assert.deepEqual(DEFAULT_CLEARANCE, { width: 2, above: 2 })
+  assert.deepEqual(clearanceOf({ clearance: '3', clearanceAbove: 1 }), { width: 3, above: 1 })
+  assert.deepEqual(clearanceOf({ clearance: 99 }), { width: 4, above: 2 })
+  assert.deepEqual(clearanceOf({ clearance: 0 }), { width: 0, above: 0 })
+  assert.deepEqual(clearanceOf({ clearance: false }), { width: 0, above: 0 })
+  assert.deepEqual(clearanceOf({ clearance: 'nonsense' }), DEFAULT_CLEARANCE)
+})
+
+test('the fortress gap: air round the outside of the walls and towers, above the ground layer, up past the wall tops', () => {
+  const ring = clearanceRing(fortress, DEFAULT_CLEARANCE)
+  assert.ok(ring.length > 0)
+  const planned = new Set(fortress.cells.map(c => key(c)))
+  assert.ok(ring.every(c => c.role === 'air' && !planned.has(key(c))), 'never on a planned cell (the lip, the gate torches)')
+  assert.ok(ring.every(c => c.y >= 1), 'the ground layer stays: air above the ground, not a moat')
+  // never inside the walls: the yard is x 4..16, z 4..16 between the wall lines at 3 and 17
+  assert.ok(!ring.some(c => c.x > 3 && c.x < 17 && c.z > 3 && c.z < 17))
+  // all round: 2 out from the west wall (x=3) and from the towers (x=1)
+  const at = (x: number, z: number) => ring.filter(c => c.x === x && c.z === z).map(c => c.y)
+  assert.deepEqual(at(2, 10), [1, 2, 3, 5, 6], 'by a wall: y 1-3 and over the lip (y=4) to merlon top 4 + 2')
+  assert.deepEqual(at(1, 10), [1, 2, 3, 4, 5, 6])
+  assert.deepEqual(at(0, 10), [], 'three out from the wall: no gap')
+  assert.equal(Math.max(...at(-1, 3)), 9, 'by a tower: up to its crenels (7) + 2')
+  assert.equal(Math.min(...ring.map(c => c.x)), -1)
+  assert.equal(Math.max(...ring.map(c => c.x)), 21)
+  // the gate (door at x=10, z=17): the approach is air at walking height, the ground under it is left
+  assert.deepEqual(at(10, 18).slice(0, 2), [1, 2])
+  assert.deepEqual(at(10, 19).slice(0, 2), [1, 2])
+  assert.ok(!ring.some(c => c.x === 10 && c.z === 17), 'the gate itself is the wall')
+  // wider and taller with the knobs, none with 0
+  assert.ok(clearanceRing(fortress, { width: 3, above: 1 }).some(c => c.x === 0 && c.z === 10))
+  assert.equal(Math.max(...clearanceRing(fortress, { width: 2, above: 0 }).filter(c => c.x === 2 && c.z === 10).map(c => c.y)), 3)
+  assert.deepEqual(clearanceRing(fortress, { width: 0, above: 2 }), [])
+})
+
+test('withClearance: the box grows evenly so the fort stays where it was, and the gap is a stage of its own', () => {
+  const bp = withClearance(fortress, DEFAULT_CLEARANCE)
+  assert.equal(bp.width, fortress.width + 2)
+  assert.equal(bp.depth, fortress.depth + 2)
+  assert.equal(bp.height, 10)
+  assert.deepEqual(bp.meta?.clearance, DEFAULT_CLEARANCE)
+  assert.ok(bp.cells.every(c => c.x >= 0 && c.x < bp.width && c.z >= 0 && c.z < bp.depth))
+  // same origin, same world cells for the fort itself (an old build lines up)
+  const before = new Set(placeCells(rotate(fortress, 'north'), ORIGIN).map(c => `${key(c)}|${c.role}`))
+  const after = placeCells(rotate(bp, 'north'), ORIGIN)
+  assert.equal(after.filter(c => c.role !== 'air').length, before.size)
+  assert.ok(after.filter(c => c.role !== 'air').every(c => before.has(`${key(c)}|${c.role}`)))
+  // the clearance stage holds exactly the air cells; the solid stages are as before
+  const stages = blueprintStages(bp)
+  const gap = stageCells(after, stages.find(s => s.name === 'clearance')!, stages)
+  assert.equal(gap.length, after.filter(c => c.role === 'air').length)
+  assert.ok(gap.every(c => c.role === 'air'))
+  assert.equal(withClearance(fortress, { width: 0, above: 0 }), fortress)
+})
+
+test('survey of the gap: dirt piled by the wall, leaves and a trunk are dug out; someone\'s block is left; empty is done', () => {
+  const bp = withClearance(fortress, DEFAULT_CLEARANCE)
+  const { cells, roles, stages } = world(bp)
+  const gap = stageCells(cells, stages.find(s => s.name === 'clearance')!, stages)
+  const blocks = new Map<string, string>()
+  const [a, b, c, d] = [gap[0]!, gap[10]!, gap[20]!, gap[30]!]
+  blocks.set(key(a), 'dirt')
+  blocks.set(key(b), 'oak_leaves')
+  blocks.set(key(c), 'oak_log')
+  blocks.set(key(d), 'spruce_planks')
+  const at = (p: Pos) => blocks.get(key(p)) ?? 'air'
+  const trees = (p: Pos) => isTreeBlock(at(p))
+  const sv = surveyStage(gap, at, roles, { canDig: true, own: trees })
+  assert.equal(sv.total, gap.length)
+  assert.deepEqual(sv.todo.map(key).sort(), [a, b, c].map(key).sort())
+  assert.deepEqual(sv.blocked.map(key), [key(d)])
+  assert.equal(sv.done.length, gap.length - 4)
+  // without the tree rule a trunk is left like any log
+  assert.ok(surveyStage(gap, at, roles, { canDig: true }).blocked.some(x => key(x) === key(c)))
+})
+
+test('tree blocks: logs, wood, stems and mangrove roots; not stripped or planks', () => {
+  for (const n of ['oak_log', 'dark_oak_wood', 'crimson_stem', 'warped_hyphae', 'mushroom_stem', 'mangrove_roots', 'muddy_mangrove_roots']) assert.ok(isTreeBlock(n), n)
+  for (const n of ['stripped_oak_log', 'oak_planks', 'melon_stem', 'cobblestone']) assert.ok(!isTreeBlock(n), n)
+})
+
+test('the stock fortress is generated with its gap from settings.fortress', () => {
+  assert.ok(generatedDesigns().some(g => g.name === 'fortress' && g.info.settings === 'fortress'))
+  const agent = { settings: {}, dataDir: '.' }
+  const dflt = runGenerated('fortress', agent, { clearance: 2, clearanceAbove: 2 })!
+  assert.equal(dflt.width, 23)
+  assert.ok(dflt.cells.some(c => c.role === 'air'))
+  const off = runGenerated('fortress', agent, { clearance: 0 })!
+  assert.equal(off.width, fortress.width)
+  assert.ok(!off.cells.some(c => c.role === 'air'))
 })

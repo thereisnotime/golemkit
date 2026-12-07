@@ -53,6 +53,8 @@ export { buildBig } from './bigBuild.ts'
 import './colosseum.ts'
 // so does the Cathedral of Brasília (build template=brasilia_cathedral)
 import './brasiliaCathedral.ts'
+// and the stock fortress, with the air gap round its walls (knobs in settings.fortress)
+import './stockFortress.ts'
 export { buildJobs, buildJobPaused, buildJobState, buildHeadline } from './buildJob.ts'
 export { groupBuilds, groupBuildBrain, groupStatusLine, GROUP_PRIORITY, GROUP_CALLER, type GroupBuildBrainOptions } from './groupBuild.ts'
 export { parseGroupOrder, splitUnits, originFor } from './groupBuildPlan.ts'

@@ -10,6 +10,12 @@
 # centre, so building it at an old fortress's origin upgrades it in place: existing walls count as
 # done. Version 2's solid 3x3 towers are the bottom of the new towers' outer corner, but their top
 # (y=4-6) is where the tower room is, so a built v2 tower needs its top cleared by hand.
+#
+# Built, it keeps an air gap round the outside of the walls (2 blocks out, up to 2 above the wall
+# top next to it, by default): nothing next to the walls (a hill, a tree, a pile of blocks) lets a
+# mob jump onto them or climb over. The gap is not drawn here: src/skills/stockFortress.ts adds it
+# (basePlan.ts clearanceRing), sized by settings.fortress clearance and clearanceAbove (0: none).
+# The ground under the gap stays, so the gate is still reached on foot.
 name: fortress
 description: Walled fort 21x21 with a walkway all round reached by stairs, corner towers with rooms and doors, battlements, a spider lip, torches and a gate
 facing: south            # the gate side, as drawn
@@ -31,6 +37,9 @@ meta:
     - { name: walkway, title: walkway and stairs, roles: [walk, stairs], glyphs: [m], after: [walls] }
     - { name: towers, title: corner towers, roles: [stone], glyphs: [T, x, z, L, J, a, b] }
     - { name: lip, title: spider lip round the top of the walls, roles: [lip], after: [walls, towers] }
+    # the air gap round the outside of the walls (settings.fortress clearance, clearanceAbove;
+    # src/skills/stockFortress.ts adds its air cells): whatever stands there is dug out, the ground stays
+    - { name: clearance, title: air gap round the outside of the walls, roles: [air], after: [walls] }
 roles:
   stone: { default: cobblestone, accept: "^(cobblestone|mossy_cobblestone|cobbled_deepslate|stone|stone_bricks|mossy_stone_bricks|andesite|polished_andesite)$" }
   foundation: { default: cobblestone, accept: "^(cobblestone|mossy_cobblestone|cobbled_deepslate|stone|stone_bricks|mossy_stone_bricks|andesite|polished_andesite)$" }

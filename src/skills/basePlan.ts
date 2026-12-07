@@ -1,11 +1,12 @@
 // Pure planning for base projects (src/skills/projects.ts): the stages of the base blueprint
 // (meta.stages in blueprints/fortress.yaml: walls, floor, walkway, towers, lip), which of their
 // blocks are already there, where the base stands (fitting the blueprint to what is built),
-// where things go inside the walls (a storage row, a workshop, a reserved farm plot), the bill of
-// materials against what it carries and what its chests hold, and how much to gather per session.
+// where things go inside the walls (a storage row, a workshop, a reserved farm plot), the air gap
+// kept round the outside of the walls (clearanceRing), the bill of materials against what it
+// carries and what its chests hold, and how much to gather per session.
 // No bot, no world: callers pass block readers. Unit tests: test/base-plan.test.ts.
-import type { Blueprint, Facing, Pos, ResolvedRole, WorldCell } from './blueprint.ts'
-import { diffCells, haveFor, isNaturalBlock, isReplaceableName, roleAccepts, solidCells } from './blueprint.ts'
+import type { Blueprint, Cell, Facing, Pos, ResolvedRole, WorldCell } from './blueprint.ts'
+import { diffCells, enclosedColumns, haveFor, isNaturalBlock, isReplaceableName, roleAccepts, solidCells } from './blueprint.ts'
 import { familyOf, opposite, isFacing, DIR_VEC, type Dir, type BlockState } from './blockstate.ts'
 
 // ------------------------------------------------------------------ stages
@@ -59,7 +60,7 @@ export function stageCells<T extends { role: string, local?: { glyph?: string } 
 // ------------------------------------------------------------------ survey
 
 export interface StageSurvey<T> {
-  /** Solid cells in the stage. */
+  /** Cells in the stage: solid ones, and air cells (the gap round the walls) that must be empty. */
   total: number
   done: T[]
   /** To place or to dig and place. */
@@ -90,17 +91,26 @@ export interface SurveyOptions {
 /**
  * What a stage still needs at its spot. Pure. Uses the build's own cell check (a block the role
  * accepts counts, natural blocks and the bot's own may be dug, anything else is someone's build
- * and is left alone). With skipCovered a cell holding a block is left alone when the block above
+ * and is left alone). An air cell is done when it is empty, todo when a block the bot may dig
+ * stands in it (dirt, leaves, its own block, a tree's log when `own` says so), else blocked. With skipCovered a cell holding a block is left alone when the block above
  * it is not natural, not air and not planned (the old hut stands on the floor, a torch sits on
  * it); an empty cell (a hole in the floor) is always counted, whatever is above it.
  */
 export function surveyStage<T extends WorldCell> (cells: readonly T[], blockAt: (p: Pos) => string | undefined, roles: Record<string, ResolvedRole>, o: SurveyOptions): StageSurvey<T> {
   const out: StageSurvey<T> = { total: 0, done: [], todo: [], blocked: [], covered: [], unknown: [], unsupported: [] }
-  for (const c of solidCells([...cells])) {
-    if (o.exclude?.(c)) continue
+  for (const c of cells) {
+    if (c.passive || o.exclude?.(c)) continue
     out.total++
     const here = blockAt(c)
     if (here === undefined) { out.unknown.push(c); continue }
+    if (c.role === 'air') {
+      // an air cell (the gap round the walls): done when empty, todo when there is something to dig out
+      const d = diffCells([c], blockAt, roles, o.canDig, o.own)
+      if (d.done.length) out.done.push(c)
+      else if (d.clear.length) out.todo.push(c)
+      else out.blocked.push(c)
+      continue
+    }
     const r = roles[c.role]
     if (r && roleAccepts(r, here)) { out.done.push(c); continue }
     // an empty cell under a build is a hole all the same: covered only matters for a block that would be replaced
@@ -154,6 +164,120 @@ export function fitAnchor (candidates: readonly AnchorCandidate[], score: (origi
     }
   }
   return best
+}
+
+// ------------------------------------------------------------------ the air gap round the walls
+
+/**
+ * The air gap kept round the outside of the walls, so nothing next to them (a hill, a tree, a
+ * pile of blocks) lets a mob jump onto the wall or climb over it.
+ */
+export interface Clearance {
+  /** How far out from the outer walls, in blocks, corners included; 0: no gap. */
+  width: number
+  /** Blocks of air above the top of the wall next to it. */
+  above: number
+}
+
+/** The stock fortress's gap: 2 blocks out, up to 2 above the wall top next to it. */
+export const DEFAULT_CLEARANCE: Clearance = { width: 2, above: 2 }
+export const MAX_CLEARANCE = 4
+
+const intIn = (v: unknown, dflt: number, max: number): number => {
+  if (v === undefined || v === null || v === '') return dflt
+  if (v === false || (typeof v === 'string' && /^(false|off|no)$/i.test(v))) return 0
+  if (v === true || (typeof v === 'string' && /^(true|on|yes)$/i.test(v))) return dflt
+  const n = Math.floor(Number(v))
+  return Number.isFinite(n) ? Math.min(max, Math.max(0, n)) : dflt
+}
+
+/**
+ * The gap from knob values (settings.fortress: clearance, clearanceAbove; strings from chat or a
+ * query are fine; false or 0 turns it off). Pure.
+ */
+export function clearanceOf (knobs: Record<string, unknown>): Clearance {
+  const width = intIn(knobs.clearance, DEFAULT_CLEARANCE.width, MAX_CLEARANCE)
+  return { width, above: width ? intIn(knobs.clearanceAbove, DEFAULT_CLEARANCE.above, MAX_CLEARANCE) : 0 }
+}
+
+/**
+ * The air cells of the gap round a blueprint's outer walls, in its own coordinates (they may lie
+ * outside its box: x or z below 0 or past its size). Pure.
+ *
+ * The walls are the columns with a block (not a torch or a ladder) on the lowest solid layer or
+ * the one above it; the inside is what they close in at door height (the yard). Every other
+ * column within `width` of a wall column (Chebyshev, so corners too) gets air from the layer above
+ * the lowest one up to `above` blocks over the highest block within `width` of it (a tower's top
+ * by a tower, the merlons by a wall). Cells the blueprint plans (the spider lip, the gate torches)
+ * keep their block. The lowest layer is left alone: the ground the bot and the mobs stand on next
+ * to the walls stays, so the gap is air above the ground, not a moat, and the gate is reached on foot.
+ */
+export function clearanceRing (bp: Pick<Blueprint, 'cells' | 'roles'>, c: Clearance): Cell[] {
+  const W = Math.max(0, Math.floor(c.width))
+  if (!W) return []
+  const solid = bp.cells.filter(x => x.role !== 'air' && !x.passive && bp.roles[x.role]?.kind !== 'attachment')
+  if (!solid.length) return []
+  const y0 = solid.reduce((m, x) => Math.min(m, x.y), Infinity)
+  const col = (x: number, z: number) => `${x},${z}`
+  const walls = new Set<string>()
+  const top = new Map<string, number>()
+  for (const x of solid) {
+    const k = col(x.x, x.z)
+    if (x.y <= y0 + 1) walls.add(k)
+    top.set(k, Math.max(top.get(k) ?? -Infinity, x.y))
+  }
+  const inside = enclosedColumns(solid, () => true, y0 + 1)
+  const planned = new Set(bp.cells.map(x => `${x.x},${x.y},${x.z}`))
+  let x0 = Infinity; let x1 = -Infinity; let z0 = Infinity; let z1 = -Infinity
+  for (const x of solid) { x0 = Math.min(x0, x.x); x1 = Math.max(x1, x.x); z0 = Math.min(z0, x.z); z1 = Math.max(z1, x.z) }
+  const out: Cell[] = []
+  for (let x = x0 - W; x <= x1 + W; x++) {
+    for (let z = z0 - W; z <= z1 + W; z++) {
+      const k = col(x, z)
+      if (walls.has(k) || inside.has(k)) continue
+      let nearWall = false
+      let high = -Infinity
+      for (let dx = -W; dx <= W; dx++) {
+        for (let dz = -W; dz <= W; dz++) {
+          const n = col(x + dx, z + dz)
+          if (walls.has(n)) nearWall = true
+          const t = top.get(n)
+          if (t !== undefined && !inside.has(n)) high = Math.max(high, t)
+        }
+      }
+      if (!nearWall) continue
+      for (let y = y0 + 1; y <= high + c.above; y++) if (!planned.has(`${x},${y},${z}`)) out.push({ x, y, z, role: 'air' })
+    }
+  }
+  return out
+}
+
+/**
+ * The blueprint with its gap round the walls as air cells: the box grows the same on both sides
+ * (so placeCells keeps the old centre and an old build at the same origin still lines up) and as
+ * high as the gap goes. meta.clearance records the gap. The same blueprint when the gap is off. Pure.
+ */
+export function withClearance (bp: Blueprint, c: Clearance): Blueprint {
+  const ring = clearanceRing(bp, c)
+  if (!ring.length) return bp
+  let minX = 0; let maxX = bp.width - 1; let minZ = 0; let maxZ = bp.depth - 1; let maxY = bp.height - 1
+  for (const r of ring) { minX = Math.min(minX, r.x); maxX = Math.max(maxX, r.x); minZ = Math.min(minZ, r.z); maxZ = Math.max(maxZ, r.z); maxY = Math.max(maxY, r.y) }
+  const px = Math.max(-minX, maxX - (bp.width - 1))
+  const pz = Math.max(-minZ, maxZ - (bp.depth - 1))
+  const shift = (x: Cell): Cell => ({ ...x, x: x.x + px, z: x.z + pz })
+  return {
+    ...bp,
+    meta: { ...(bp.meta ?? {}), clearance: { ...c } },
+    width: bp.width + 2 * px,
+    depth: bp.depth + 2 * pz,
+    height: maxY + 1,
+    cells: [...bp.cells.map(shift), ...ring.map(shift)]
+  }
+}
+
+/** Tree trunks (logs, wood, mushroom and nether stems, mangrove roots): dug out of the gap round the walls like natural blocks, though the build leaves them standing elsewhere. Pure. */
+export function isTreeBlock (name: string): boolean {
+  return /^(?!stripped_)[a-z_]+_(log|wood)$|^(crimson|warped|mushroom)_stem$|^(crimson|warped)_hyphae$|^(muddy_)?mangrove_roots$/.test(name)
 }
 
 // ------------------------------------------------------------------ inside the walls
@@ -388,7 +512,8 @@ export const STAGE_WORDS: Record<string, string[]> = {
   floor: ['floor', 'stone floor', 'cobblestone floor'],
   towers: ['towers', 'tower', 'corner towers', 'watchtower', 'watchtowers'],
   walkway: ['walkway', 'walk', 'battlements', 'rampart', 'ramparts', 'stairs'],
-  lip: ['lip', 'spider lip', 'overhang', 'anti spider', 'spider proof', 'spider wall']
+  lip: ['lip', 'spider lip', 'overhang', 'anti spider', 'spider proof', 'spider wall'],
+  clearance: ['clearance', 'air gap', 'gap', 'gap round the walls', 'clear the walls', 'clear round the walls', 'clear around the walls', 'trees by the walls']
 }
 
 /** Every project's words, for goalMentions and chat. */

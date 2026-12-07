@@ -1,0 +1,4 @@
+- [x] clearanceRing, withClearance, clearanceOf, isTreeBlock in basePlan.ts; surveyStage counts air cells; tests
+- [x] stock fortress registered as a generated design with the clearance knobs (settings.fortress)
+- [x] clearance stage in fortress.yaml, after walls in the default order; tree trunks in the gap may be dug
+- [x] docs and spec

@@ -21,6 +21,11 @@ Base safety deals with that in four parts:
   new mines start clear of the walls,
 - **death spots**: after a death the bot keeps out of that spot for a while.
 
+Above ground the walls need room of their own: the stock fortress keeps an
+[air gap round its walls](./base-projects#the-air-gap-round-the-walls) (2 blocks out by default,
+`settings.fortress.clearance`), so a hill, a tree or a pile of blocks next to them can't put a mob
+on the wall. That is the base project `clearance`; this page is about what is under and by the base.
+
 ## The scan
 
 The scan looks at the footprint of the settled base (the base [blueprint](/guide/goals-and-building#blueprint-format) where base projects put

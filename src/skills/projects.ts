@@ -20,14 +20,16 @@ import { vec, gotoWithin, isPlaceFace } from './world.ts'
 import { inventoryCounts } from './toolkit.ts'
 import { rotate, placeCells, bounds, resolveRoles, solidCells, isReplaceableName, isNaturalBlock, FACINGS, type Blueprint, type Facing, type Pos, type WorldCell, type ResolvedRole } from './blueprint.ts'
 import {
-  blueprintStages, stageCells, surveyStage, fitAnchor, interiorOf, fitRow, fitSquare, growPlot, billOfMaterials, fmtBom, sessionWants,
+  blueprintStages, stageCells, surveyStage, isTreeBlock, fitAnchor, interiorOf, fitRow, fitSquare, growPlot, billOfMaterials, fmtBom, sessionWants,
   projectWords, projectNamed, safeToWork, EXTRA_PROJECTS, type Stage, type Interior, type Column, type Fit, type AnchorCandidate, type ProjectDef
 } from './basePlan.ts'
 import { buildStructure, ownBlocks, getPlacements, planSite } from './construction.ts'
 import { wantsForRoles, countWant } from './materials.ts'
 import { gatherFromSources, previewSources, fmtSourcePlan, lastSourceRun, fmtSourceRun } from './materialSources.ts'
 import { chestView, chestTotals } from './containers.ts'
-import { loadLibrary } from './blueprint-library.ts'
+import { loadLibrary, agentLibrary } from './blueprint-library.ts'
+// the stock fortress with its air gap round the walls registers itself as a generated design
+import './stockFortress.ts'
 import { libraryDirs } from './blueprint-library.ts'
 import { getHome, getPlaces, setPlace } from './navigation.ts'
 import { lightUp, ownTorches } from './lighting.ts'
@@ -58,7 +60,7 @@ interface Spots {
 }
 
 /** Default working order: what keeps the base safe and usable first, the big looks last. */
-export const DEFAULT_ORDER = ['walls', 'integrity', 'farm_plot', 'floor', 'lighting', 'storage', 'workshop', 'walkway', 'towers', 'lip']
+export const DEFAULT_ORDER = ['walls', 'clearance', 'integrity', 'farm_plot', 'floor', 'lighting', 'storage', 'workshop', 'walkway', 'towers', 'lip']
 
 export const settingsOf = (agent: Pick<Agent, 'settings'>): ProjectsSettings => projectsSettings((agent.settings as { projects?: unknown }).projects)
 export const loadState = (agent: Pick<Agent, 'storage'>): ProjectState => normalizeState(agent.storage.get(STATE_KEY))
@@ -68,8 +70,9 @@ const saveSpots = (agent: Pick<Agent, 'storage'>, s: Spots) => agent.storage.set
 
 const key = (p: { x: number, y: number, z: number }) => `${p.x},${p.y},${p.z}`
 
+/** A blueprint by name, generated designs included (the stock fortress with its air gap round the walls). */
 function blueprintNamed (agent: Agent, name: string): Blueprint | null {
-  return loadLibrary(libraryDirs(agent)).blueprints.get(name) ?? null
+  return agentLibrary(agent).blueprints.get(name) ?? null
 }
 
 function blockName (bot: Bot, p: Pos): string | undefined {
@@ -125,6 +128,13 @@ function baseFrom (agent: Agent, bot: Bot, bp: Blueprint, origin: Pos, facing: F
     box: bounds(turned, origin),
     interior: interiorOf(cells, floor)
   }
+}
+
+/** "Mine to dig" for the survey and the build: the bot's own blocks, and tree trunks standing in the base's air cells (the gap round the walls). */
+function gapOwn (base: Pick<Base, 'cells'>, at: (p: Pos) => string | undefined, own: (p: Pos) => boolean): (p: Pos) => boolean {
+  const air = new Set(base.cells.filter(c => c.role === 'air').map(key))
+  if (!air.size) return own
+  return p => own(p) || (air.has(key(p)) && isTreeBlock(at(p) ?? ''))
 }
 
 /** Share of the walls stage (or the whole blueprint) already standing at an origin, 0..1. */
@@ -239,7 +249,7 @@ export function surveyBase (agent: Agent, bot: Bot, s = settingsOf(agent)): Base
   }
   for (const st of base.stages) {
     const cells = stageCells(base.cells, st, base.stages)
-    const sv = surveyStage(cells, at, base.roles, { canDig: agent.canDig, own: isOwn, skipCovered: st.skipCovered, planned: p => planned.has(key(p)), exclude: st.name === 'floor' ? inPlot : undefined, support })
+    const sv = surveyStage(cells, at, base.roles, { canDig: agent.canDig, own: gapOwn(base, at, isOwn), skipCovered: st.skipCovered, planned: p => planned.has(key(p)), exclude: st.name === 'floor' ? inPlot : undefined, support })
     const skipped = new Set([...sv.covered, ...sv.blocked, ...sv.unsupported.map(u => u.cell)].map(key))
     const left = sv.todo.length + sv.unknown.length
     const u0 = sv.unsupported[0]
@@ -625,7 +635,9 @@ export async function workOn (ctx: Ctx, p: BasePlan, entry: QueueEntry, minutes:
     const only = kind === 'stage' ? (c: WorldCell) => keys.has(key(c)) || (!!c.passive && keys.has(key({ x: c.x, y: c.y - 1, z: c.z }))) : undefined
     const template = kind === 'stage' ? s.template : (sv.def as { def: ProjectDef }).def.blueprint!
     const origin = sv.origin ?? base.origin
-    const t = await withTime(ctx, minutes * 60_000, c => buildStructure(c, { template, x: origin.x, y: origin.y, z: origin.z, facing: sv.facing ?? base.facing, gather: false, path: false, autonomous: true, ...(only ? { only } : {}) }))
+    // the air gap round the walls: a tree trunk standing in it goes too (logs are left standing elsewhere)
+    const owned = kind === 'stage' ? gapOwn(base, (p: Pos) => blockName(bot, p), () => false) : undefined
+    const t = await withTime(ctx, minutes * 60_000, c => buildStructure(c, { template, x: origin.x, y: origin.y, z: origin.z, facing: sv.facing ?? base.facing, gather: false, path: false, autonomous: true, ...(only ? { only } : {}), ...(owned ? { owned } : {}) }))
     result = t.value ?? ok(`session over after ${minutes} min`)
   }
   // how far it got

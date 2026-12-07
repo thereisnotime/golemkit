@@ -384,6 +384,12 @@ towers. A generator registers itself once at module load and then behaves like a
 `blueprint_list`, `blueprint_search` and `blueprint_show` list it (marked `generated`, with its
 knobs) and `build template=<name>` builds it.
 
+A generator may also take a file design and add to it under the same name: the stock `fortress`
+is `blueprints/fortress.yaml` with an air gap round its walls (`src/skills/stockFortress.ts`,
+knobs `clearance` and `clearanceAbove` in `settings.fortress`; see
+[the air gap round the walls](./base-projects#the-air-gap-round-the-walls)). The checks above run
+on the file.
+
 ```ts
 import { registerGenerated } from './blueprint-library.ts'
 
@@ -556,7 +562,7 @@ once; there is no build step.
 
 **Generated designs** in the viewer are the ones registered with `registerGenerated`; the viewer
 process also registers the ice palace (`ice_palace`, knobs `scale` 0.35 to 1.5 and `useIce`) when
-nothing else did, and loads `src/skills/fortressDesign.ts` when it exists. Knob values reach the
+nothing else did, loads the stock fortress's gap (`src/skills/stockFortress.ts`), and loads `src/skills/fortressDesign.ts` when it exists. Knob values reach the
 generator as its knobs and as `settings.<settings>`, as they would for a bot. A generator without
 `knobs` in its info shows its default and no form.
 

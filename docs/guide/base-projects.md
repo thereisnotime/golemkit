@@ -51,11 +51,46 @@ split it into projects; the rest come after:
 | `walkway` | walkway behind the walls on all four sides, the stairs up from the yard and the torches on the merlons | walls |
 | `towers` | the four corner towers: a room at walk level with a door to each walk (the walk goes round through them), a ladder to the top, torches in the room, on top and on the yard corner | |
 | `lip` | the spider lip: bottom slabs sticking out round the top of the outer walls and towers | walls, towers |
+| `clearance` | the [air gap round the walls](#the-air-gap-round-the-walls): whatever stands within 2 blocks of the outside of the walls and towers (dirt piled up, leaves, a tree, a block left there) is dug out, from the layer above the ground up to 2 over the wall top next to it | walls |
 
 `blueprints/outpost.yaml` is a small 9x9 base with the same stages (walls, floor, corner posts),
 for a bot with no fortress yet. Any blueprint can be a base: give it `meta.stages`
 (`{ name, title, roles, glyphs, after, skipCovered }`; a glyph puts a cell in the stage that names
 it, the rest go by role); without stages it is one project, `build`.
+
+## The air gap round the walls
+
+The owner's rule: the fortress keeps some air next to its walls, so nothing can jump in or crawl
+over. A hill that rises against the wall, a tree whose leaves touch the merlons or a pile of
+blocks by the gate would let a zombie walk onto the wall or a spider climb over the lip. So the
+stock fortress is a [generated design](./blueprints#generated-designs) (`src/skills/stockFortress.ts`)
+that takes `blueprints/fortress.yaml` and adds air cells round its outside (`clearanceRing` and
+`withClearance` in `basePlan.ts`, pure):
+
+- the walls are the columns with a block on the ground layer or the one above it, the inside is
+  what they close in at door height; every other column within `clearance` blocks of a wall or
+  tower (corners too) is in the gap;
+- each gap column is air from the layer above the fortress's ground layer up to `clearanceAbove`
+  blocks over the highest block next to it (a tower's crenels by a tower, the merlons by a wall);
+  cells the fortress itself plans (the spider lip, the gate torches) keep their block;
+- the ground layer and everything under it stay: the gap is air above the ground, not a moat, so
+  the bot still walks up to the gate and in;
+- the box grows the same on every side, so the fortress keeps its centre and an older one at the
+  same origin still lines up.
+
+The `clearance` project digs out what stands there, like any air cell of a build (the build's
+clear step, outside in): natural blocks, leaves and its own blocks go, and so do tree trunks in
+the gap (logs are left standing anywhere else); somebody's build there is left alone and named in
+the project's note. A `build template=fortress` clears the gap too.
+
+Knobs, in a profile under `settings: fortress:` (or `blueprint_show fortress`, the viewer):
+
+| key | default | |
+|---|---|---|
+| `clearance` | 2 | blocks of air out from the walls; `0` or `false` turns the gap off |
+| `clearanceAbove` | 2 | how far above the wall top next to it the gap goes |
+
+Both take 0 to 4.
 
 ## Finding the base, extending it
 
