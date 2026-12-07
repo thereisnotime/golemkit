@@ -343,6 +343,28 @@ export const reflexes = (defaults: ReflexOptions = {}) => {
       // respawned: put on whatever armour there is at the next tick instead of up to 10 s later
       const onSpawn = () => { gearTriedAt = 0 }
       scope.on(bot, 'spawn', onSpawn)
+      /** gear_up when there is something better to wear; at most every 10 s unless forced (a pickup). */
+      let gearRunning = false
+      const gearCheck = (force = false): void => {
+        if (gearRunning || !needsSurvival(bot) || combatCfg().autoArmor === false || !agent.getAction('gear_up') || bot.currentWindow) return
+        if (!force && Date.now() - gearTriedAt <= 10_000) return
+        if (!hasGearUpgrade(gearPlan(bot))) return
+        gearTriedAt = Date.now()
+        gearRunning = true
+        void agent.act('gear_up', {}, { caller, priority: PRIORITY.reflex }).catch(() => {}).finally(() => { gearRunning = false })
+      }
+      // Armour, a weapon, a shield or a totem landing in the inventory: gear up now, not at the next
+      // tick and throttle (live 2026-12-07: the owner handed Pax a diamond kit, it was still putting
+      // it on piece by piece when a zombie killed it 16 s later). Its own moves while gearing up
+      // don't start another: gearRunning, and nothing left to upgrade after.
+      const WEARABLE = /_(helmet|chestplate|leggings|boots|sword|axe)$|^(shield|totem_of_undying|elytra|turtle_helmet|bow|crossbow|trident|mace)$/
+      let gearSoon = false
+      const onGearSlot = (_slot: number, _old: any, item: any) => {
+        if (!item?.name || !WEARABLE.test(item.name) || gearSoon) return
+        gearSoon = true
+        scope.timeout(() => { gearSoon = false; try { gearCheck(true) } catch {} }, 300)
+      }
+      scope.on(bot.inventory as any, 'updateSlot', onGearSlot)
 
       // ---- phantoms (combat.phantoms, skills/phantomPlan.ts): a bed resets their timer and they
       // don't stop sleep; with no bed to use, fight them before the dive instead of after the hit ----
@@ -565,11 +587,9 @@ export const reflexes = (defaults: ReflexOptions = {}) => {
           }
         }
         if (selfDefense && phantomCheck()) return
-        // wear armour (and a shield/totem) as soon as it's in the inventory: gear_up runs beside the current action
-        if (combatCfg().autoArmor !== false && agent.getAction('gear_up') && !bot.currentWindow && Date.now() - gearTriedAt > 10_000 && hasGearUpgrade(gearPlan(bot))) {
-          gearTriedAt = Date.now()
-          void agent.act('gear_up', {}, { caller, priority: PRIORITY.reflex })
-        }
+        // wear armour (and a shield/totem) as soon as it's in the inventory: gear_up runs beside the
+        // current action. A pickup starts it at once (onGearSlot); this tick is the backstop.
+        gearCheck()
         // a PvP fight eats for itself (pvpSustain), between rounds of hits
         if (PVP_ACTIONS.has(agent.currentAction?.name ?? '')) return
         if (autoEat && bot.food < eatBelow && agent.getAction('eat') && bestFood(bot)) void reflex('eat')

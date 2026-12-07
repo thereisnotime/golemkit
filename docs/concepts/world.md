@@ -260,7 +260,9 @@ flowchart TB
 - **Gear** (`combat.autoArmor`, default on): the reflexes run `gear_up` whenever the inventory
   holds better armour than what is worn (armour points, toughness, Protection; nearly broken
   pieces don't count), and put a totem (health ≤ 10 or no shield) or a shield in the offhand.
-  Before this, bots crafted iron armour and never wore it.
+  Before this, bots crafted iron armour and never wore it. A piece of armour, a weapon, a shield or a totem landing in
+  the inventory starts it at once (the inventory's slot event); the 2 s reflex tick, at most every
+  10 s, is only the backstop.
 - **Reacting**: reflexes start `defend` when hurt (also on any health drop, the backstop for a
   missed hurt event), and before the first hit when a creeper is within 7 blocks or any hostile
   within 4. Shooters out of reach get `ranged_defense` instead, see [Ranged threats](#ranged-threats).
