@@ -71,7 +71,7 @@ function groupUnits (cells: WorldCell[], clear: WorldCell[], maxBlocks: number, 
   return withClearUnits(splitUnits(planSections(cells, { maxBlocks }), cells, split), clear, split)
 }
 
-const xRange = (cells: readonly Pos[]) => ({ minX: Math.min(...cells.map(c => c.x)), maxX: Math.max(...cells.map(c => c.x)) })
+const xRange = (cells: readonly Pos[]) => ({ minX: cells.map(c => c.x).reduce((a, b) => Math.min(a, b), Infinity), maxX: cells.map(c => c.x).reduce((a, b) => Math.max(a, b), -Infinity) })
 
 /**
  * A job posted before clear units (an older spec) gets them now, on the board, by whichever bot

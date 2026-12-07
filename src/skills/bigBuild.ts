@@ -147,7 +147,7 @@ export function cellsLeft (ctx: Ctx, j: CellsJob, loadedOnly = false) {
   // creative: water or lava where the design wants air is work too (construction fills and digs it)
   if (isCreative(bot) && agent.canDig) {
     const wet = d.done.filter(c => (c.role === 'air' || c.passive) && /^(water|lava)$/.test(blockAt(ctx, c) ?? '') && !leave(c))
-    if (wet.length) { const w = new Set(wet); d.done = d.done.filter(c => !w.has(c)); d.clear.push(...wet) }
+    if (wet.length) { const w = new Set(wet); d.done = d.done.filter(c => !w.has(c)); for (const w of wet) d.clear.push(w) }
   }
   return d
 }

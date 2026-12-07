@@ -41,8 +41,8 @@ export function stripBounds (minX: number, maxX: number, o: SplitOptions = {}): 
  */
 export function splitUnits (sections: readonly Section[], cells: readonly PlanCell[], o: SplitOptions = {}): BoardUnit[] {
   if (!sections.length) return []
-  const minX = Math.min(...sections.map(s => s.x0))
-  const maxX = Math.max(...sections.map(s => s.x1))
+  const minX = sections.map(s => s.x0).reduce((a, b) => Math.min(a, b), Infinity)
+  const maxX = sections.map(s => s.x1).reduce((a, b) => Math.max(a, b), -Infinity)
   const strips = stripBounds(minX, maxX, o)
   const bands = [...new Set(sections.map(s => `${s.y0},${s.y1}`))].map(k => k.split(',').map(Number) as [number, number]).sort((a, b) => a[0] - b[0])
   // a band split into strips by the section planner (one big layer) is cut along the group's
@@ -64,7 +64,7 @@ export function splitUnits (sections: readonly Section[], cells: readonly PlanCe
     const a = u.area!
     const below = units.filter(v => v.level < u.level && v.area!.x0 <= a.x1 && v.area!.x1 >= a.x0)
     if (!below.length) continue
-    const top = Math.max(...below.map(v => v.level))
+    const top = below.map(v => v.level).reduce((a, b) => Math.max(a, b), -Infinity)
     u.deps = below.filter(v => v.level === top).map(v => v.i)
   }
   return units
@@ -86,7 +86,7 @@ export interface ClearCell extends PlanCell { was?: string }
  */
 export function clearCells<T extends PlanCell> (cells: readonly T[], topY?: number, keep: (c: T) => boolean = () => false): ClearCell[] {
   if (!cells.length) return []
-  const top = topY ?? Math.max(...cells.map(c => c.y))
+  const top = topY ?? cells.map(c => c.y).reduce((a, b) => Math.max(a, b), -Infinity)
   const set = new Set<string>()
   const lowest = new Map<string, number>()
   const out: ClearCell[] = []
@@ -137,8 +137,8 @@ export interface ClearOptions extends SplitOptions {
 export function withClearUnits (build: readonly BoardUnit[], clear: readonly PlanCell[], o: ClearOptions = {}): BoardUnit[] {
   const units = build.map(u => ({ ...u, deps: [...u.deps] }))
   if (!clear.length) return units
-  const minX = o.minX ?? Math.min(...clear.map(c => c.x))
-  const maxX = o.maxX ?? Math.max(...clear.map(c => c.x))
+  const minX = o.minX ?? clear.map(c => c.x).reduce((a, b) => Math.min(a, b), Infinity)
+  const maxX = o.maxX ?? clear.map(c => c.x).reduce((a, b) => Math.max(a, b), -Infinity)
   const strips = stripBounds(minX, maxX, o)
   const bands = clearBands(clear, o.clearLayers ?? 4)
   const count = new Map<string, number>()
@@ -198,7 +198,7 @@ export const inArea = (a: Record<string, number> | undefined, c: { x: number, y:
 export function spreadScore (u: BoardUnit, others: readonly BoardUnit[]): number {
   if (!others.length || !u.area) return 0
   const mid = (a: Record<string, number>) => (a.x0! + a.x1!) / 2
-  return Math.min(...others.map(o => (o.area ? Math.abs(mid(o.area) - mid(u.area!)) : 1000)))
+  return others.map(o => (o.area ? Math.abs(mid(o.area) - mid(u.area!)) : 1000)).reduce((a, b) => Math.min(a, b), Infinity)
 }
 
 // ------------------------------------------------------------------ the job spec

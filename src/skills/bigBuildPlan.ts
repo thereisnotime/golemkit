@@ -48,8 +48,8 @@ export function planSections (cells: readonly PlanCell[], o: SectionOptions = {}
   const maxStacks = Math.max(4, o.maxStacks ?? 30)
   const stackOf = o.stackOf ?? (() => 64)
   if (!cells.length) return []
-  const minX = Math.min(...cells.map(c => c.x))
-  const maxX = Math.max(...cells.map(c => c.x))
+  const minX = cells.map(c => c.x).reduce((a, b) => Math.min(a, b), Infinity)
+  const maxX = cells.map(c => c.x).reduce((a, b) => Math.max(a, b), -Infinity)
   const layers = new Map<number, PlanCell[]>()
   for (const c of cells) {
     let l = layers.get(c.y)

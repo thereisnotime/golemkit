@@ -186,10 +186,10 @@ export function readLitematic (root: any): Structure {
     const min = { x: pos.x + (size.x < 0 ? size.x + 1 : 0), y: pos.y + (size.y < 0 ? size.y + 1 : 0), z: pos.z + (size.z < 0 ? size.z + 1 : 0) }
     return { name, r, min, sx: Math.abs(size.x), sy: Math.abs(size.y), sz: Math.abs(size.z) }
   })
-  const lo = { x: Math.min(...boxes.map(b => b.min.x)), y: Math.min(...boxes.map(b => b.min.y)), z: Math.min(...boxes.map(b => b.min.z)) }
-  const w = Math.max(...boxes.map(b => b.min.x + b.sx)) - lo.x
-  const h = Math.max(...boxes.map(b => b.min.y + b.sy)) - lo.y
-  const d = Math.max(...boxes.map(b => b.min.z + b.sz)) - lo.z
+  const lo = { x: boxes.map(b => b.min.x).reduce((a, b) => Math.min(a, b), Infinity), y: boxes.map(b => b.min.y).reduce((a, b) => Math.min(a, b), Infinity), z: boxes.map(b => b.min.z).reduce((a, b) => Math.min(a, b), Infinity) }
+  const w = boxes.map(b => b.min.x + b.sx).reduce((a, b) => Math.max(a, b), -Infinity) - lo.x
+  const h = boxes.map(b => b.min.y + b.sy).reduce((a, b) => Math.max(a, b), -Infinity) - lo.y
+  const d = boxes.map(b => b.min.z + b.sz).reduce((a, b) => Math.max(a, b), -Infinity) - lo.z
   checkVolume(w, h, d)
   const out = emptyStructure(w, h, d, regions.length > 1 ? `litematica (${regions.length} regions)` : 'litematica')
   const cache = new Map<string, number>()
@@ -399,10 +399,10 @@ export async function readAxiom (buf: Buffer): Promise<Structure> {
   const regions: any[] = root.BlockRegion
   if (!Array.isArray(regions) || !regions.length) throw new Error('axiom blueprint without block regions')
   const xs = regions.map(r => Number(r.X)); const ys = regions.map(r => Number(r.Y)); const zs = regions.map(r => Number(r.Z))
-  const lo = { x: Math.min(...xs), y: Math.min(...ys), z: Math.min(...zs) }
-  const w = (Math.max(...xs) - lo.x + 1) * 16
-  const h = (Math.max(...ys) - lo.y + 1) * 16
-  const d = (Math.max(...zs) - lo.z + 1) * 16
+  const lo = { x: xs.reduce((a, b) => Math.min(a, b), Infinity), y: ys.reduce((a, b) => Math.min(a, b), Infinity), z: zs.reduce((a, b) => Math.min(a, b), Infinity) }
+  const w = (xs.reduce((a, b) => Math.max(a, b), -Infinity) - lo.x + 1) * 16
+  const h = (ys.reduce((a, b) => Math.max(a, b), -Infinity) - lo.y + 1) * 16
+  const d = (zs.reduce((a, b) => Math.max(a, b), -Infinity) - lo.z + 1) * 16
   checkVolume(w, h, d)
   const out = emptyStructure(w, h, d, 'axiom')
   const cache = new Map<string, number>()

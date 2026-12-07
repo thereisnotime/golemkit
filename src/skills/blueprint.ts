@@ -166,7 +166,7 @@ export function parseBlueprint (text: string | unknown, source = 'blueprint'): B
   }
   const layers = f.layers.map(rows)
   const depth = layers[0]!.length
-  const width = Math.max(...layers.flat().map(s => s.length))
+  const width = layers.flat().map(s => s.length).reduce((a, b) => Math.max(a, b), -Infinity)
   const cells: Cell[] = []
   layers.forEach((layer, y) => {
     if (layer.length !== depth) problems.push(`layer ${y} has ${layer.length} rows, layer 0 has ${depth}`)
@@ -452,7 +452,7 @@ export function orderCells<T extends { x: number, y: number, z: number, role: st
   const blocks = cells.filter(c => kind(c) === 'block')
   const key = (p: { x: number, y: number, z: number }) => `${p.x},${p.y},${p.z}`
   const solid = new Set<string>()
-  const minY = Math.min(...blocks.map(c => c.y))
+  const minY = blocks.map(c => c.y).reduce((a, b) => Math.min(a, b), Infinity)
   const out: T[] = []
   for (const y of [...new Set(blocks.map(c => c.y))].sort((a, b) => a - b)) {
     const layer = blocks.filter(c => c.y === y).sort((a, b) => a.z - b.z || (a.z % 2 ? b.x - a.x : a.x - b.x))
@@ -519,10 +519,10 @@ export function enclosedColumns (cells: readonly { x: number, y: number, z: numb
   const walls = new Set(cells.filter(c => (c.y === y || c.y === y + 1) && isWall(c)).map(c => `${c.x},${c.z}`))
   const xs = cells.map(c => c.x)
   const zs = cells.map(c => c.z)
-  const x0 = Math.min(...xs) - 1
-  const x1 = Math.max(...xs) + 1
-  const z0 = Math.min(...zs) - 1
-  const z1 = Math.max(...zs) + 1
+  const x0 = xs.reduce((a, b) => Math.min(a, b), Infinity) - 1
+  const x1 = xs.reduce((a, b) => Math.max(a, b), -Infinity) + 1
+  const z0 = zs.reduce((a, b) => Math.min(a, b), Infinity) - 1
+  const z1 = zs.reduce((a, b) => Math.max(a, b), -Infinity) + 1
   const out = new Set<string>()
   const seen = new Set<string>([`${x0},${z0}`])
   const q: [number, number][] = [[x0, z0]]
@@ -694,8 +694,8 @@ function scoreSite (column: (x: number, z: number) => Column | null, x0: number,
     }
   }
   if (soft && !opts.canDig) return null
-  const min = Math.min(...heights)
-  const max = Math.max(...heights)
+  const min = heights.reduce((a, b) => Math.min(a, b), Infinity)
+  const max = heights.reduce((a, b) => Math.max(a, b), -Infinity)
   if (max - min > (opts.canDig ? 3 : 1)) return null
   // With digging: build on the most common height, dig the bumps above it and fill dips up to
   // two deep below it (site preparation). Without: on the highest.
@@ -722,7 +722,7 @@ function scoreSite (column: (x: number, z: number) => Column | null, x0: number,
 export function fillCells (cells: { x: number, y: number, z: number, role: string, passive?: boolean }[], groundAt: (x: number, z: number) => number | null, maxDepth = 2): Pos[] {
   const solid = solidCells(cells)
   if (!solid.length) return []
-  const bottom = Math.min(...solid.map(c => c.y))
+  const bottom = solid.map(c => c.y).reduce((a, b) => Math.min(a, b), Infinity)
   const out: Pos[] = []
   const seen = new Set<string>()
   for (const c of solid) {

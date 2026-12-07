@@ -169,7 +169,7 @@ export interface Interior { y: number, cols: Column[] }
 export function interiorOf (cells: readonly WorldCell[], floorRoles: readonly string[]): Interior | null {
   const solid = solidCells([...cells])
   if (!solid.length) return null
-  const y = Math.min(...solid.map(c => c.y))
+  const y = solid.map(c => c.y).reduce((a, b) => Math.min(a, b), Infinity)
   const taken = new Set(solid.filter(c => c.y === y + 1 || c.y === y + 2).map(c => `${c.x},${c.z}`))
   const cols = solid.filter(c => c.y === y && floorRoles.includes(c.role) && !taken.has(`${c.x},${c.z}`)).map(c => ({ x: c.x, z: c.z }))
   return cols.length ? { y, cols } : null

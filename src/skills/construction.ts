@@ -785,7 +785,7 @@ export async function buildStructure (ctx: BuildCtx, params: BuildParams): Promi
       // the wave started): it digs everything in reach before it moves, instead of zigzagging
       const wave = [...exposed]
       while (wave.length) {
-        const top = Math.max(...wave.map(w => w.y))
+        const top = wave.map(w => w.y).reduce((a, b) => Math.max(a, b), -Infinity)
         let best = -1
         for (let k = 0; k < wave.length; k++) if (wave[k]!.y === top && (best < 0 || distTo(wave[k]!) < distTo(wave[best]!))) best = k
         const c = wave.splice(best, 1)[0]!
@@ -806,7 +806,7 @@ export async function buildStructure (ctx: BuildCtx, params: BuildParams): Promi
     // resuming with the door already in: take it out so the bot can get in and out, it goes back in at
     // the end; only when something still to build is closed in behind it (blueprint.enclosedColumns)
     const doorsIn = diff.done.filter(isDoor)
-    const doorY = doorsIn.length ? Math.min(...doorsIn.map(d => d.y)) : 0
+    const doorY = doorsIn.length ? doorsIn.map(d => d.y).reduce((a, b) => Math.min(a, b), Infinity) : 0
     const closedIn = doorsIn.length ? enclosedColumns(cells, c => { const w = c as WorldCell; return w.role !== 'air' && roles[w.role]?.kind !== 'attachment' }, doorY) : new Set<string>()
     if (todo.some(c => c.role !== 'air' && closedIn.has(`${c.x},${c.z}`)) && agent.canDig) {
       for (const d of doorsIn) {

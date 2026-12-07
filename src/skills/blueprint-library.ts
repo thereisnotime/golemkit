@@ -171,7 +171,7 @@ export type SizeClass = typeof SIZE_CLASSES[number]
  */
 export function sizeClass (blocks: number, size?: [number, number, number]): SizeClass {
   let i = blocks < 150 ? 0 : blocks < 600 ? 1 : blocks < 3000 ? 2 : 3
-  const side = size ? Math.max(...size) : 0
+  const side = size ? size.reduce((a, b) => Math.max(a, b), -Infinity) : 0
   if (side >= 40) i = Math.max(i, 3)
   else if (side >= 20) i = Math.max(i, 2)
   return SIZE_CLASSES[i]!
@@ -500,7 +500,7 @@ export function floatingCells (bp: Blueprint) {
   if (!solid.length) return []
   const key = (x: number, y: number, z: number) => `${x},${y},${z}`
   const byPos = new Map(solid.map(c => [key(c.x, c.y, c.z), c]))
-  const bottom = Math.min(...solid.map(c => c.y))
+  const bottom = solid.map(c => c.y).reduce((a, b) => Math.min(a, b), Infinity)
   const seen = new Set<string>()
   const queue = solid.filter(c => c.y === bottom)
   for (const c of queue) seen.add(key(c.x, c.y, c.z))
