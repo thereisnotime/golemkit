@@ -493,8 +493,8 @@ can't change their own.
 | `build.sectionBlocks` | 100–3000 | most blocks per section of a job `build` made (default 1400) |
 | `build.clearArea` | on/off | every cell in the design's box that the design leaves empty (above its ground layer) counts as air: stone, water or a bridge there is cleared, drained and kept clear by the final check and upkeep (default on) |
 | `build.evictHostiles.enabled` | on/off | [build jobs](./build-jobs#evicting-hostile-mobs): a creative builder with operator rights sends hostile mobs near its active build site (one bot per group) far away with `/spreadplayers`; never attacks, never touches pets, named, leashed or non-hostile mobs (default on) |
-| `build.evictHostiles.radius` | 4–256 | blocks around the site box (or the bot) that count as near (default 48) |
-| `build.evictHostiles.every` | 5–3600 | seconds between runs (default 20) |
+| `build.evictHostiles.radius` | 4–256 | blocks around the site box (or the bot) that count as near (default 8) |
+| `build.evictHostiles.every` | 5–3600 | seconds between runs (default 60; the server announces each teleport to every operator) |
 | `build.evictHostiles.distance` | 32–5000 | blocks from the site the mobs are sent, away from players (default 200) |
 | `build.evictHostiles.types` | list of mob names | only these (may name neutral mobs like enderman); empty = every hostile mob (default empty) |
 | `build.evictHostiles.friendly` | on/off | also animals and neutral mobs on the site (untamed wolves, cows, sheep); tamed, named and leashed ones stay; villagers, traders and golems never move (default on) |

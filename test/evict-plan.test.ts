@@ -39,10 +39,10 @@ test('evictSettings: defaults, per-key fallback on bad values', () => {
   assert.deepEqual(evictSettings(undefined), EVICT_SETTINGS)
   const s = evictSettings({ evictHostiles: { enabled: false, radius: 2, distance: 300, types: 'zombie, creeper', every: 'x' } })
   assert.equal(s.enabled, false)
-  assert.equal(s.radius, 48)
+  assert.equal(s.radius, 8)
   assert.equal(s.distance, 300)
   assert.deepEqual(s.types, ['zombie', 'creeper'])
-  assert.equal(s.every, 20)
+  assert.equal(s.every, 60)
 })
 
 test('evictDestination: distance out from the centre, away from the players', () => {

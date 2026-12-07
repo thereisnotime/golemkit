@@ -32,7 +32,7 @@ export interface EvictSettings {
   backoffMinutes: number
 }
 
-export const EVICT_SETTINGS: EvictSettings = { enabled: true, radius: 48, every: 20, distance: 200, types: [], friendly: true, perRun: 6, withoutSite: false, backoffMinutes: 60 }
+export const EVICT_SETTINGS: EvictSettings = { enabled: true, radius: 8, every: 60, distance: 200, types: [], friendly: true, perRun: 6, withoutSite: false, backoffMinutes: 60 }
 
 /** settings.build.evictHostiles with per-key fallback to the defaults. Pure. */
 export function evictSettings (build: unknown): EvictSettings {
