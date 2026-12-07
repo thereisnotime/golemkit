@@ -81,6 +81,10 @@ export {
   type RespawnSettings, type RespawnState, type RespawnAction
 } from './respawnPlan.ts'
 export {
+  ReconnectSettingsSchema, RECONNECT_DEFAULTS, RECONNECT_INITIAL, reconnectSettings, planReconnect, growWait, reconnectLine,
+  type ReconnectSettings, type ReconnectState, type ReconnectStatus, type ReconnectDecision, type ReconnectKind, type SessionOutcome
+} from './reconnectPlan.ts'
+export {
   MATERIAL_SOURCES, MATERIAL_SOURCES_DEFAULTS, MaterialSourcesSettingsSchema, materialSourcesSettings,
   type MaterialSource, type MaterialSourcesSettings
 } from './materialSources.ts'

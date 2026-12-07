@@ -19,6 +19,7 @@ import { ProtectedAreas } from './protection.ts'
 import { dangerMemory } from './danger.ts'
 import { deathSpotsSettings, DEATH_ZONE_KIND } from './baseSafety.ts'
 import { resolveRetry, actionAttempts, backoffMs, isRetryableResult, type RetryConfig } from './retry.ts'
+import { planReconnect, reconnectLine, RECONNECT_INITIAL, type ReconnectState, type ReconnectStatus } from './reconnectPlan.ts'
 import { TOGGLES, findToggle, parseToggleValue, getPath, expandPaths, deepMerge, type ToggleDef } from './toggles.ts'
 import { resolveHumanize, typingDelayMs, styleLine, between, type HumanizeOptions } from './humanize.ts'
 import type { UsageSnapshot } from '../llm/usage.ts'
@@ -72,6 +73,8 @@ export type AgentEvents = {
   /** New session, bot spawned and skills/brains set up. */
   session: (bot: GameClient) => void
   sessionEnd: (reason: string) => void
+  /** Waiting to reconnect (core/reconnectPlan.ts): why, the attempt, when. */
+  reconnectWait: (state: ReconnectStatus) => void
   chat: (msg: ChatMessage) => void
   /** Any server/system message that isn't player chat. */
   serverMessage: (text: string) => void
@@ -213,6 +216,9 @@ export class Agent extends TypedEmitter<AgentEvents> {
   /** Player-like timing (see humanize.ts); null when off. */
   humanize: HumanizeOptions | null = null
   private reconnectBaseOverride?: number
+  /** The reconnect wait in progress (status snapshot), or null while connected or connecting. */
+  reconnectState: ReconnectStatus | null = null
+  private wakeReconnect: (() => void) | null = null
   private stopping = false
 
   constructor (definition: BotDefinition, server: ServerConfig, opts: InstanceOptions = {}) {
@@ -781,28 +787,46 @@ export class Agent extends TypedEmitter<AgentEvents> {
     this.control.start()
     this.log.info(`starting: ${this.skills.length} skills, ${this.actions.size} actions, brains: ${this.brains.map(b => b.name).join(', ') || 'none'}`)
     let learnRounds = 0
-    let failures = 0
+    let plan: ReconnectState = RECONNECT_INITIAL
     while (!this.stopping) {
-      const startedAt = Date.now()
-      const { reason, detail } = await this.runSession()
+      const { reason, detail, spawnedAt } = await this.runSession()
       if (this.stopping) break
       if (reason === 'learned' && learnRounds++ < 15) {
         await delay(4500)
         continue
       }
       learnRounds = 0
-      // A session that lasted a while counts as healthy: start the backoff over.
-      failures = Date.now() - startedAt > 60_000 ? 0 : failures + 1
-      const { baseMs, maxMs } = this.retry.reconnect
-      const wait = failures <= 1 ? baseMs : backoffMs(failures - 1, [baseMs, maxMs])
-      this.log.info(`disconnected${detail ? ` (${detail})` : ''}, reconnecting in ${Math.round(wait / 1000)}s`, failures > 1 ? { attempt: failures } : undefined)
-      await delay(wait)
+      // core/reconnectPlan.ts: short sessions keep the backoff growing, flapping and an unreachable server back off harder
+      const settings = this.retry.reconnect
+      const d = planReconnect(plan, { spawnedAt, endedAt: Date.now() }, settings)
+      plan = d.state
+      if (d.action === 'stop') {
+        this.reconnectState = null
+        this.log.warn(`disconnected${detail ? ` (${detail})` : ''}, not reconnecting (retry.reconnect.enabled is off)`)
+        await this.stop()
+        break
+      }
+      this.reconnectState = { kind: d.kind, attempt: d.attempt, recent: d.recent, waitMs: d.waitMs, until: Date.now() + d.waitMs }
+      this.emit('reconnectWait', this.reconnectState)
+      this.log.info(reconnectLine(d, detail, settings), { kind: d.kind, attempt: d.attempt, recent: d.recent })
+      await this.waitToReconnect(d.waitMs)
+      this.reconnectState = null
     }
+  }
+
+  /** Sleeps before a reconnect; stop() cuts it short. */
+  private waitToReconnect (ms: number): Promise<void> {
+    return new Promise(resolve => {
+      const done = () => { clearTimeout(t); this.wakeReconnect = null; resolve() }
+      const t = setTimeout(done, ms)
+      this.wakeReconnect = done
+    })
   }
 
   async stop (): Promise<void> {
     if (this.stopping) return
     this.stopping = true
+    this.wakeReconnect?.()
     for (const brain of this.brains) {
       try { await brain.stop?.(this) } catch (e) { this.log.warn(`brain ${brain.name} stop: ${(e as Error).message}`) }
     }
@@ -961,7 +985,7 @@ export class Agent extends TypedEmitter<AgentEvents> {
     return out
   }
 
-  private runSession (): Promise<{ reason: 'learned' | 'ended', detail?: string }> {
+  private runSession (): Promise<{ reason: 'learned' | 'ended', detail?: string, spawnedAt: number | null }> {
     return new Promise(resolve => {
       const session = new AbortController()
       const cleanups: (() => void)[] = []
@@ -971,6 +995,7 @@ export class Agent extends TypedEmitter<AgentEvents> {
         subs.push([event, fn as (...a: any[]) => void])
       }
       let finished = false
+      let spawnedAt: number | null = null
       const adapter = this.adapter
 
       const finish = (reason: 'learned' | 'ended', detail?: string) => {
@@ -987,10 +1012,11 @@ export class Agent extends TypedEmitter<AgentEvents> {
         adapter.endSession()
         this.sessionController = null
         this.emit('sessionEnd', detail ?? reason)
-        resolve({ reason, detail })
+        resolve({ reason, detail, spawnedAt })
       }
 
       on('spawn', () => {
+        spawnedAt ??= Date.now()
         // zones saved before world.protection 'spawn' (or by a bot without it) away from spawn were lag
         const dropped = this.protectedAreas.prune(z => !this.awayFromSpawn(z))
         if (dropped) { this.log.info('dropped protected zones away from spawn (world.protection: spawn)', { dropped }); this.adapter.replan?.() }

@@ -7,6 +7,8 @@
 //
 // See docs/guide/status.md.
 
+import type { ReconnectStatus } from './reconnectPlan.ts'
+
 /** settings.status, resolved. */
 export interface StatusOptions {
   /** Write <dataDir>/status.json every intervalMs, for `node src/cli.ts status`. Default true. */
@@ -130,6 +132,8 @@ export interface BotStatus {
   alert: { count: number, lastAt: number | null, nextAt: number | null }
   stuckAlertMs: number
   lastDisconnect: string | null
+  /** While waiting to reconnect: why (normal, flapping, offline), the attempt, reconnects in the flap window, when it connects again (core/reconnectPlan.ts). */
+  reconnect?: ReconnectStatus
   /** The last notable thing the bot did on its own (left a fight and where it went), from noteEvent(). Optional: older files lack it. */
   lastEvent?: { what: string, at: number } | null
   /** Resident set size of the process, MB. */
@@ -330,6 +334,7 @@ export function formatStatus (s: BotStatus, now: number): string[] {
   if (s.alert.count) lines.push(`  alerts    ${s.alert.count} sent, last ${s.alert.lastAt ? fmtDuration(s.updatedAt - s.alert.lastAt) + ' ago' : '?'}`)
   for (const [skill, ls] of Object.entries(s.notes ?? {})) for (const [i, l] of ls.entries()) lines.push(`  ${(i ? '' : skill).padEnd(9)} ${l}`)
   if (!s.connected && s.lastDisconnect) lines.push(`  offline   ${s.lastDisconnect}`)
+  if (!s.connected && s.reconnect) lines.push(`  reconnect ${s.reconnect.kind}, attempt ${s.reconnect.attempt}, ${s.reconnect.recent} in the flap window; next try ${s.reconnect.until > s.updatedAt ? `in ${fmtDuration(s.reconnect.until - s.updatedAt)}` : 'now'}`)
   lines.push(`  process   pid ${s.pid}${s.rssMb !== null ? `, rss ${s.rssMb} MB` : ''}, up ${fmtDuration(s.updatedAt - s.startedAt)}`)
   return lines
 }

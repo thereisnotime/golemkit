@@ -5,6 +5,7 @@
 import { writeFileSync, mkdirSync, renameSync } from 'node:fs'
 import { join } from 'node:path'
 import type { Agent, ActionInfo } from './agent.ts'
+import type { ReconnectStatus } from './reconnectPlan.ts'
 import { defineAction, noParams, ok, type ActionResult } from './action.ts'
 import {
   resolveStatusOptions, assess, alertDue, alertText, chatLine,
@@ -36,6 +37,8 @@ export class StatusTracker {
   private alert: AlertState = { count: 0, lastAt: null }
   private nextAlertAt: number | null = null
   private lastDisconnect: string | null = null
+  /** The reconnect wait in progress (agent 'reconnectWait'), cleared by the next session. */
+  private reconnect: ReconnectStatus | null = null
   private lastEvent: { what: string, at: number } | null = null
   private readonly subs: [string, (...a: any[]) => void][] = []
   readonly file: string
@@ -84,7 +87,9 @@ export class StatusTracker {
       this.baselineAt = this.now()
       this.anchor = this.position()
       this.lastItems = null
+      this.reconnect = null
     })
+    on('reconnectWait', (r: ReconnectStatus) => { this.reconnect = r })
     on('sessionEnd', (reason: string) => { this.lastDisconnect = reason })
     const loop = () => {
       try { this.sample() } catch (e) { this.agent.log.debug(`status: ${(e as Error).message}`) }
@@ -254,6 +259,7 @@ export class StatusTracker {
       stuckAlertMs: o.stuckAlertMs,
       lastDisconnect: this.lastDisconnect,
       lastEvent: this.lastEvent,
+      ...(!connected && this.reconnect ? { reconnect: this.reconnect } : {}),
       rssMb,
       ...(Object.keys(notes).length ? { notes } : {}),
       ...(headlines.length ? { headlines } : {})

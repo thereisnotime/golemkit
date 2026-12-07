@@ -35,10 +35,11 @@ copy it from `.env.example`. Profiles, context packs, fleet and [scene](/guide/s
 | `MC_CLAUDE_OAUTH_TOKEN_FILE` | `~/.config/golemkit/secrets.env` in pax and apprentice | dotenv file to read only that variable from |
 | `MC_PREFIX` | `!` | chat command prefix |
 | `MC_CAN_DIG` | `false` | let bots break blocks |
-| `MC_RECONNECT_DELAY_MS` | `10000` | wait before reconnecting |
+| `MC_RECONNECT` | `true` | `false` = don't reconnect after a disconnect ([reconnecting](../guide/running#reconnecting)) |
+| `MC_RECONNECT_DELAY_MS` | `10000` | first wait before reconnecting (`retry.reconnect.baseMs`) |
 | `MC_RETRY_ACTIONS` | `*=0` | action [retries](/guide/profiles#retries), e.g. `*=0,goto=2` ([profiles](../guide/profiles#retries)) |
 | `MC_RETRY_LLM` | `2` | retries for transient LLM provider errors |
-| `MC_RECONNECT_MAX_MS` | `300000` | reconnect backoff cap |
+| `MC_RECONNECT_MAX_MS` | `900000` | reconnect backoff cap while the server is up (`retry.reconnect.maxMs`) |
 | `MC_LLM_PROXY` | | `caveman`, `none` or a gateway URL |
 | `MC_CAVEMAN_BIN` | auto | path to the [caveman](/guide/profiles#llm-proxy-caveman-or-a-gateway) CLI |
 | `MC_MODDED_HOSTILE` | | extra hostile modded mobs, comma-separated globs (`somemod:*_zombie`); NeoForge platform |
@@ -116,7 +117,7 @@ All optional except `variant`; see [Profiles](../guide/profiles).
 | `context` | [context pack](/guide/context-pack) directory (default `profiles/<name>/`) | [Context pack](../guide/context-pack) |
 | `humanize` | reaction/typing delays, stand still while typing, typos, fidgeting | [Profiles](../guide/profiles#humanize-player-like-timing) |
 | `reflexes` | `selfDefense` (on), `autoEat` (on), `eatBelow` (15), `rangedDefense` (on), `air` (on), `airBelow` (10), `airShoreRadius` (48); a variant's own reflex defaults sit under the profile's | [Movement, protection, combat](../concepts/world#reflexes) |
-| `retry` | action, LLM and reconnect retries | [Profiles](../guide/profiles#retries) |
+| `retry` | action, LLM and reconnect retries; `retry.reconnect`: `false` or `{ enabled, baseMs, maxMs, multiplier, jitter, healthyMs, flapWindowMs, flapLimit, offlineBaseMs, offlineMaxMs }` (defaults `true`, 10000, 900000, 2, 0.25, 300000, 1800000, 3, 30000, 1800000), all live toggles | [Profiles](../guide/profiles#retries), [Reconnecting](../guide/running#reconnecting) |
 | `journal` | journal on/off, types, retention, summaries | [Journal](../guide/journal) |
 | `settings` | free-form values for skills and brains; the common ones are listed below | [Writing a variant](../guide/writing-a-bot) |
 | `logging` | level spec, format, files | [Logging](../guide/logging) |

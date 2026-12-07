@@ -25,6 +25,7 @@ import { NeedsSettingsSchema, IdleSettingsSchema, SitesSettingsSchema, IDLE_MODE
 import { ProjectsSettingsSchema } from './projects.ts'
 import { BaseSafetySettingsSchema, DeathSpotsSettingsSchema } from './baseSafety.ts'
 import { RespawnSettingsSchema } from './respawnPlan.ts'
+import { ReconnectSettingsSchema } from './reconnectPlan.ts'
 import { MaterialSourcesSettingsSchema } from './materialSources.ts'
 
 export const LlmProfileSchema = z.object({
@@ -209,7 +210,8 @@ export const ProfileSchema = z.object({
     actions: z.record(z.string(), z.number().int().min(0).max(10)).optional(),
     actionBackoffMs: z.tuple([z.number(), z.number()]).optional(),
     llm: z.object({ attempts: z.number().int().min(0).max(10).optional(), backoffMs: z.tuple([z.number(), z.number()]).optional() }).optional(),
-    reconnect: z.object({ baseMs: z.number().optional(), maxMs: z.number().optional() }).optional()
+    /** Reconnect backoff (core/reconnectPlan.ts); false = stay stopped after a disconnect. */
+    reconnect: z.union([z.literal(false), ReconnectSettingsSchema]).optional()
   }).optional(),
   /** Player-like timing and habits; true/false or options (see core/humanize.ts). Default: on when llm.immersive. */
   humanize: z.union([z.boolean(), z.object({

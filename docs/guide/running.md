@@ -129,6 +129,43 @@ talks to the bot's local control socket: run an action as its owner, say somethi
 server command with its permissions, from a shell on the same machine. See
 [Operator control socket](./control).
 
+## Reconnecting
+
+A bot reconnects by itself after a kick, a server restart or a lost connection. How long it
+waits comes from `retry.reconnect` (`src/core/reconnectPlan.ts`), in a profile, a `golem.yaml`
+or a fleet entry's `settings.retry.reconnect`, with env and built-in defaults below it:
+
+```yaml
+retry:
+  reconnect:
+    enabled: true          # false (or reconnect: false) = stay stopped after a disconnect
+    baseMs: 10000          # first wait (MC_RECONNECT_DELAY_MS)
+    maxMs: 900000          # cap while the server is up, 15 min (MC_RECONNECT_MAX_MS)
+    multiplier: 2          # growth per short session in a row
+    jitter: 0.25           # +-25 % on every wait
+    healthyMs: 300000      # a session this long starts the backoff over (5 min)
+    flapWindowMs: 1800000  # window for counting reconnects (30 min)
+    flapLimit: 3           # more reconnects than this in the window = flapping
+    offlineBaseMs: 30000   # first wait when the server can't be reached
+    offlineMaxMs: 1800000  # cap for that (30 min)
+```
+
+- **normal**: the bot got into the world. A session that lasted `healthyMs` waits `baseMs` and
+  starts over; a shorter one doesn't reset anything, each short session in a row doubles the wait.
+- **flapping**: more than `flapLimit` reconnects in `flapWindowMs`. Every one over the limit adds
+  another doubling, and the wait doesn't come down again until a session lasts `healthyMs`. A
+  server that drops the bot once a minute gets 10 s, 20 s, 40 s, 160 s, 640 s, then 15 min
+  between tries instead of a rejoin every few seconds all night.
+- **offline**: it never got into the world (connection refused, timeout, DNS failure, kicked at
+  login). Its own streak: 30 s, 60 s, 2 min ... up to `offlineMaxMs`.
+
+Every wait is logged with the reason and the attempt, for example
+`disconnected (kicked), reconnecting in 2m40s: flapping: 4 reconnects in 30 min (attempt 4)`,
+and while the bot is offline `just status` shows the `reconnect` line (kind, attempt, next try).
+`MC_RECONNECT=false` turns reconnecting off for every bot of the process. All `retry.reconnect.*`
+keys are [live toggles](./live-config) (`!config_set retry.reconnect.maxMs 600000`), read at the
+next disconnect.
+
 ## Stopping
 
 Ctrl-C stops all bots cleanly (storage is flushed). A second Ctrl-C exits immediately.

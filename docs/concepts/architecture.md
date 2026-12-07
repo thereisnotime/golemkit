@@ -109,7 +109,7 @@ stateDiagram-v2
   Negotiating --> Configuring: channel list<br/>accepted
   Configuring --> Playing: spawn (skills setup,<br/>brains session)
   Playing --> Waiting: kicked / disconnected<br/>/ server restart
-  Waiting --> Connecting: after<br/>MC_RECONNECT_DELAY_MS
+  Waiting --> Connecting: after the<br/>reconnect backoff
   Playing --> [*]: stop()
   note right of Playing
     actions run, brains decide,

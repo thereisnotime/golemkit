@@ -139,3 +139,18 @@ container image SHALL preload jemalloc unless `LD_PRELOAD` is overridden.
 #### Scenario: jemalloc not installed
 - **WHEN** `GOLEM_MALLOC` is `auto` and no jemalloc library is found
 - **THEN** the bot starts with the system malloc and no error
+
+### Requirement: Reconnect backoff
+After a session ends (other than a handshake `learned` round), the agent SHALL decide the wait with `planReconnect` (`src/core/reconnectPlan.ts`) from `settings.retry.reconnect` (profile or `golem.yaml` `retry.reconnect`, fleet entry `settings.retry.reconnect`, env `MC_RECONNECT`, `MC_RECONNECT_DELAY_MS`, `MC_RECONNECT_MAX_MS`, defaults: `enabled` true, `baseMs` 10000, `maxMs` 900000, `multiplier` 2, `jitter` 0.25, `healthyMs` 300000, `flapWindowMs` 1800000, `flapLimit` 3, `offlineBaseMs` 30000, `offlineMaxMs` 1800000). A session that was spawned for `healthyMs` or longer SHALL start the backoff over at `baseMs`; a shorter one SHALL NOT reset it, and each short session in a row SHALL grow the wait by `multiplier` up to `maxMs`. More than `flapLimit` spawned sessions ending within `flapWindowMs` SHALL count as flapping and add one growth step per session over the limit; the wait SHALL NOT shrink again until a healthy session. A session that never spawned (connection refused, timeout, DNS failure, kicked at login) SHALL count as offline: its own streak from `offlineBaseMs` growing by `multiplier` up to `offlineMaxMs`. Every wait SHALL be spread by plus or minus `jitter`. With `enabled` false (or `retry.reconnect: false`, or `MC_RECONNECT=false`) the agent SHALL NOT reconnect: it logs why and stops. Each wait SHALL be logged with its kind (normal, flapping, offline) and attempt, emitted as the agent event `reconnectWait`, and shown as `reconnect` in the status snapshot while the bot is offline. Every `retry.reconnect.*` key SHALL be a live toggle, read at the next disconnect.
+
+#### Scenario: Dropped once a minute all night
+- **WHEN** the server drops the bot about 55 s after every join
+- **THEN** the waits grow 10 s, 20 s, 40 s, then flapping 160 s, 640 s and 15 min, and stay at 15 min until a session lasts 5 minutes
+
+#### Scenario: Server down
+- **WHEN** every connection attempt is refused
+- **THEN** the waits are 30 s, 60 s, 2 min ... up to 30 min, logged as `server unreachable (attempt N)`
+
+#### Scenario: Reconnect off for one bot
+- **WHEN** a bot's `golem.yaml` has `retry: { reconnect: { enabled: false } }` and the server kicks it
+- **THEN** it logs `not reconnecting` and stops; the other bots of the fleet keep reconnecting

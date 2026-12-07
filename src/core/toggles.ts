@@ -517,6 +517,16 @@ export const TOGGLES: ToggleDef[] = [
   { key: 'road.lanterns', description: 'lanterns on posts at road landings', schema: bool },
   { key: 'worldedit.enabled', description: 'WorldEdit actions: true = the server has it (skip detection), false = never use it; reset = detect', schema: bool },
   { key: 'worldedit.maxBlocks', description: 'largest region a WorldEdit action may change (blocks of volume)', schema: z.number().int().min(1).max(10_000_000) },
+  { key: 'retry.reconnect.enabled', description: 'reconnect after a disconnect (default on; off = the bot stays stopped after the next disconnect)', schema: bool },
+  { key: 'retry.reconnect.baseMs', description: 'reconnect: first wait after a disconnect, ms (default 10000)', schema: z.number().min(0).max(3_600_000) },
+  { key: 'retry.reconnect.maxMs', description: 'reconnect: longest wait while the server is up, ms (default 900000 = 15 min)', schema: z.number().min(0).max(86_400_000) },
+  { key: 'retry.reconnect.multiplier', description: 'reconnect: wait grows by this per short session in a row (default 2)', schema: z.number().min(1).max(10) },
+  { key: 'retry.reconnect.jitter', description: 'reconnect: random spread of a wait, fraction (default 0.25 = +-25 %)', schema: unit },
+  { key: 'retry.reconnect.healthyMs', description: 'reconnect: a session this long starts the backoff over; shorter ones keep it growing, ms (default 300000 = 5 min)', schema: z.number().min(0).max(86_400_000) },
+  { key: 'retry.reconnect.flapWindowMs', description: 'reconnect: window for counting reconnects, ms (default 1800000 = 30 min)', schema: z.number().min(0).max(86_400_000) },
+  { key: 'retry.reconnect.flapLimit', description: 'reconnect: more reconnects than this in the window counts as flapping and backs off harder (default 3)', schema: z.number().int().min(0).max(1000) },
+  { key: 'retry.reconnect.offlineBaseMs', description: 'reconnect: first wait when the server cannot be reached (refused, timeout, DNS, never spawned), ms (default 30000)', schema: z.number().min(0).max(3_600_000) },
+  { key: 'retry.reconnect.offlineMaxMs', description: 'reconnect: longest wait while the server cannot be reached, ms (default 1800000 = 30 min)', schema: z.number().min(0).max(86_400_000) },
   { key: 'retry.actions.*', description: 'extra attempts after a failed action, e.g. retry.actions.goto 2', schema: z.number().int().min(0).max(10) }
 ]
 

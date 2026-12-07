@@ -452,6 +452,12 @@ can't change their own.
 | `respawn.enabled` | on/off | respawn by itself when dead, also when it logs in dead (default on) |
 | `respawn.retrySeconds` | 1–120 | ask to respawn again this often while still dead (default 5) |
 | `respawn.maxTries` | 1–50 | reconnect after this many asks without coming back (default 6) |
+| `retry.reconnect.enabled` | on/off | reconnect after a disconnect (default on; off = the bot stays stopped after the next disconnect) ([reconnecting](./running#reconnecting)) |
+| `retry.reconnect.baseMs` / `maxMs` | ms | first wait after a disconnect and the cap while the server is up (default 10000 / 900000) |
+| `retry.reconnect.multiplier` / `jitter` | 1–10, 0–1 | growth per short session in a row, random spread of a wait (default 2 / 0.25) |
+| `retry.reconnect.healthyMs` | ms | a session this long starts the backoff over (default 300000 = 5 min) |
+| `retry.reconnect.flapWindowMs` / `flapLimit` | ms, count | more than flapLimit reconnects in the window counts as flapping and backs off harder (default 1800000 / 3) |
+| `retry.reconnect.offlineBaseMs` / `offlineMaxMs` | ms | waits while the server can't be reached (default 30000 / 1800000) |
 | `humanize.enabled` | on/off | player-like reaction and typing delays |
 | `humanize.typoRate` | 0–1 | chance of a typo per message |
 | `humanize.lowercase` | on/off | write chat in lower case |
