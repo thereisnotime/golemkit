@@ -35,6 +35,8 @@ import type { CodeReloader } from './reload/reloader.ts'
 import { reloadAction } from './reload/action.ts'
 import type { AutonomySupervisor } from './autonomy/supervisor.ts'
 import { autonomyAction } from './autonomy/action.ts'
+import { Presence } from './presence.ts'
+import { actionTarget, chatRoute, endsWithLeave, sameName } from './presencePlan.ts'
 
 export interface ChatMessage {
   from: string
@@ -97,6 +99,10 @@ export type AgentEvents = {
   helpSorted: (ask: HelpEventInfo) => void
   /** The server changed this bot's game mode (survival/creative/adventure/spectator). */
   gameModeChanged: (mode: string, previous: string) => void
+  /** Another player joined (also the list replayed on spawn); awayMs when the bot saw them leave. */
+  playerJoined: (name: string, awayMs?: number) => void
+  /** Another player left the server (actions about them are already stopped). */
+  playerLeft: (name: string) => void
 }
 
 export interface ActOptions {
@@ -115,6 +121,8 @@ interface Running {
   player?: string
   controller: AbortController
   preempted?: boolean
+  /** Set when the player the action is about left: its result says so. */
+  leftReason?: string
 }
 
 export interface ActionCatalogEntry {
@@ -200,6 +208,8 @@ export class Agent extends TypedEmitter<AgentEvents> {
   readonly control: ControlSocket
   /** The game behind this agent (Minecraft Java unless InstanceOptions.adapter says otherwise). */
   readonly adapter: GameAdapter
+  /** Who is online, when players left, lines held for offline players (core/presence.ts). */
+  readonly presence: Presence
   /** Actions left out because the adapter lacks a capability they need. */
   readonly unsupported: { name: string, missing: Capability[] }[] = []
 
@@ -247,6 +257,7 @@ export class Agent extends TypedEmitter<AgentEvents> {
     this.journal = new Journal({ dir: join(this.dataDir, 'journal'), settings: this.settings, log: this.log.child('journal'), bot: this.username })
     this.adapter = (opts.adapter ?? definition.adapter ?? minecraftJava)()
     this.adapter.attach(this)
+    this.presence = new Presence(this)
 
     this.registerSkillActions()
     this.status = new StatusTracker(this)
@@ -474,6 +485,11 @@ export class Agent extends TypedEmitter<AgentEvents> {
     const priority = opts.priority ?? defaultPriority(caller)
     const player = opts.player ?? (caller.kind === 'player' ? caller.name : undefined)
     const run: Running = { def, params: parsed.data, caller, priority, player, controller: new AbortController() }
+    const target = actionTarget(def.targetsPlayer, parsed.data, player)
+    if (target && this.presence.isOnline(target) === false) {
+      const l = this.presence.leftAt(target)
+      return fail(`${l?.name ?? target} is not on the server${l && !l.approx ? ` (left ${Math.max(1, Math.round((Date.now() - l.at) / 60_000))} min ago)` : ''}`)
+    }
 
     if (def.exclusive === false) return this.executeWithRetry(run)
 
@@ -580,6 +596,7 @@ export class Agent extends TypedEmitter<AgentEvents> {
     } finally {
       session.signal.removeEventListener('abort', onSessionEnd)
     }
+    if (run.leftReason) result = fail(run.leftReason)
     this.logs.action.debug(`end ${run.def.name}`, { ok: result.ok, ms: Date.now() - started, result: result.message })
     this.emit('actionEnd', info, result)
     return result
@@ -599,15 +616,50 @@ export class Agent extends TypedEmitter<AgentEvents> {
     this.enqueueChat({ msg })
   }
 
-  /** Whisper to a player, rate limited. */
-  whisper (player: string, msg: string): void {
+  /**
+   * Whisper to a player, rate limited. To a player who is offline it is not sent: held for their
+   * return (`hold`, default for owners: a death report, a finished job) or dropped.
+   */
+  whisper (player: string, msg: string, opts: { hold?: boolean } = {}): void {
+    if (this.offlineRoute(player, msg, opts.hold)) return
     this.enqueueChat({ to: player, msg })
   }
 
-  /** Replies the way a message came in (whisper → whisper, chat → chat). */
-  reply (to: ChatMessage | string, msg: string): void {
+  /** Replies the way a message came in (whisper → whisper, chat → chat). A whisper to someone who left is held or dropped as in whisper(). */
+  reply (to: ChatMessage | string, msg: string, opts: { hold?: boolean } = {}): void {
     if (typeof to === 'string') return this.say(msg)
+    if (to.whisper && this.offlineRoute(to.from, msg, opts.hold)) return
     this.enqueueChat({ ...(to.whisper ? { to: to.from } : {}), msg, face: to.from })
+  }
+
+  /** For a line to an offline player: holds or drops it and returns true; false when it should go out. */
+  private offlineRoute (player: string, msg: string, hold?: boolean): boolean {
+    const route = chatRoute({ online: this.presence.isOnline(player), owner: this.owners.includes(player.toLowerCase()), ...(hold !== undefined ? { hold } : {}) })
+    if (route === 'send') return false
+    if (route === 'hold') this.presence.hold(player, msg)
+    this.logs.chat.info(`${player} is offline, ${route === 'hold' ? 'held for their return' : 'not sent'}: ${msg.slice(0, 120)}`)
+    return true
+  }
+
+  /** Stops actions about a player who left (current and suspended), with "<name> left the server". Returns how many. */
+  private stopActionsAbout (name: string): number {
+    const still = this.presence.players()
+    const about = (r: Running) => endsWithLeave(actionTarget(r.def.targetsPlayer, r.params, r.player), name, still)
+    const reason = `${name} left the server`
+    const before = this.suspended.length
+    this.suspended = this.suspended.filter(r => !about(r))
+    let n = before - this.suspended.length
+    const cur = this.current
+    if (cur && about(cur)) {
+      n++
+      cur.leftReason = reason
+      cur.controller.abort(reason)
+      this.current = null
+      this.adapter.stopMotion?.()
+      this.resumeSuspended()
+    }
+    if (n) this.logs.action.info(`${reason}: stopped ${n} action${n === 1 ? '' : 's'} about them`)
+    return n
   }
 
   /**
@@ -651,6 +703,8 @@ export class Agent extends TypedEmitter<AgentEvents> {
       item.command(sent)
       return
     }
+    // the player left while the line waited in the queue
+    if (item.to && this.offlineRoute(item.to, item.msg)) return
     if (!this.humanize) return this.sendChat(item.to, item.msg)
     // Humanize: react, maybe turn to the person and stand still, "type", then send.
     const h = this.humanize
@@ -758,6 +812,8 @@ export class Agent extends TypedEmitter<AgentEvents> {
       heldItem: o.self.heldItem,
       currentAction: this.currentAction ? { name: this.currentAction.name, params: this.currentAction.params } : null,
       players: o.players,
+      // who it works for and whether they are here (left N min ago): don't address or wait for someone offline
+      ...(this.owners.length ? { owners: this.presence.ownerFacts() } : {}),
       nearby: o.nearby.map(e => ({ name: e.name, type: e.type, distance: Math.round(e.distance), position: fmtPos(e.position) })),
       inventory: o.inventory,
       // the facts about a death in the last 10 minutes, so nobody has to guess what killed it
@@ -1038,6 +1094,9 @@ export class Agent extends TypedEmitter<AgentEvents> {
           cleanups.push(() => clearInterval(fidget))
         }
 
+        // owners who left while the bot was away: noticed once the player list is in
+        const rec = setTimeout(() => { if (this.sessionController === session) this.presence.reconcile() }, 8000)
+        cleanups.push(() => clearTimeout(rec))
         this.startCodeSession(bot, false)
         try { this.definition.onSpawn?.(this, bot) } catch (e) { this.log.error(`onSpawn: ${(e as Error).stack}`) }
         this.emit('session', bot)
@@ -1062,6 +1121,26 @@ export class Agent extends TypedEmitter<AgentEvents> {
       on('deathCause', (r) => {
         this.lastDeathReport = { ...r, at: Date.now() }
         this.log.info(`death cause: ${r.summary}`)
+      })
+      on('playerJoined', (name) => {
+        if (sameName(name, this.username)) return
+        this.presence.joined(name)
+        const away = this.presence.lastAway(name)
+        this.emit('playerJoined', name, away)
+        // a few seconds to load in, then the short "while you were away" line
+        const t = setTimeout(() => {
+          if (!this.sessionController || this.presence.isOnline(name) === false) return
+          const report = this.presence.takeReport(name)
+          if (report) this.whisper(name, report)
+        }, 4000)
+        cleanups.push(() => clearTimeout(t))
+      })
+      on('playerLeft', (name) => {
+        if (sameName(name, this.username)) return
+        this.presence.left(name)
+        this.log.info(`${name} left the server`)
+        this.stopActionsAbout(name)
+        this.emit('playerLeft', name)
       })
       on('hurt', () => { this.lastHurtAt = Date.now() })
       on('kicked', (reason) => this.log.warn(`kicked: ${reason}`))

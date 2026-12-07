@@ -108,6 +108,9 @@ that waited for a fully idle body would never get a turn. The rule:
 - **The owner is offline.** The goal block in the prompt says so: the model doesn't address
   them or wait for them. A wait for an offline owner resumes after a minute (at most 3 times
   until they're back).
+  The turn and time limits count from when the owner left, not from their last word, and a
+  pause then says "ran for 120 min on my own since you left"; it isn't whispered to nobody but
+  goes into the "while you were away" line on their return ([Presence](./presence.md)).
 - **No answer.** After `update_goal wait_for_owner=true`, the goal goes on alone after
   `llm.goals.ownerWaitMin` minutes (default 15, 0 = wait forever), at most 3 times per owner reply.
 - **The same failure 3 times** (e.g. `hunt` with no animals around) puts **that action on hold

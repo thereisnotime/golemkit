@@ -231,6 +231,7 @@ function subFight (signal: AbortSignal, check: () => string | null): { signal: A
 
 const protect = defineAction({
   name: 'protect',
+  targetsPlayer: true,
   description: 'Stay with a player as a bodyguard until stopped: keep close (between them and the nearest danger), kill mobs ' +
     'that threaten them (creepers near them first, archers with a shot at them, diving phantoms, mobs coming for them or ' +
     'that hurt them), block arrows with a shield, and toss them food when they look hurt. Never attacks players, pets, ' +
@@ -414,6 +415,7 @@ const protect = defineAction({
 
 const feedPlayer = defineAction({
   name: 'feed_player',
+  targetsPlayer: true,
   capabilities: ['move', 'inventory'],
   description: 'Walk up to a player and toss them food from the inventory (the best food, 1-2 items), keeping some for itself.',
   params: z.object({

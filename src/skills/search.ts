@@ -942,6 +942,7 @@ async function gatherOnce (ctx: Ctx, item: string, source: GatherSource, want: n
 
 const bringItem = defineAction({
   name: 'bring_item',
+  targetsPlayer: true,
   description: 'Bring a player some of an item: from the inventory, from my own chests (ones I placed or listed in settings.storage.chests, never anyone else\'s), ' +
     'by crafting it (simple recipes), by gathering it (chop, mine, harvest village or own farms), or by finding its source first. ' +
     'Then walks to the player, follows them if they move, tosses it to them and says how many they really got.',

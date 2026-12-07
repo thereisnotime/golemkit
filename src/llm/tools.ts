@@ -344,10 +344,12 @@ export class BotTools implements ToolHost {
     if (scope.chatCount >= scope.maxChatMessages) return { ok: false, text: `chat limit reached (${scope.maxChatMessages} messages per turn)` }
     scope.chatCount++
     const clean = msg.replace(/\s+/g, ' ').trim().slice(0, this.opts.maxChatChars)
+    // a whisper to someone offline is held for their return (owners) or dropped (agent.whisper)
+    const offline = to ? (this.agent as { presence?: { isOnline? (n: string): boolean | null } }).presence?.isOnline?.(to) === false : false
     if (to) this.agent.whisper(to, clean)
     else this.agent.say(clean)
     this.memory.push({ kind: 'self', text: to ? `(to ${to}) ${clean}` : clean })
-    return { ok: true, text: 'sent' }
+    return { ok: true, text: offline ? `${to} is not on the server: not sent${(this.agent as { owners?: string[] }).owners?.includes(to!.toLowerCase()) ? ', kept for when they are back' : ''}` : 'sent' }
   }
 }
 

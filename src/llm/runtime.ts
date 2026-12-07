@@ -176,7 +176,8 @@ export class LlmRuntime {
     this.goals = new GoalStore(agent.storage, opts.goals)
     // Unknown while disconnected: assume online so nothing auto-resumes.
     this.goals.isOnline = name => {
-      const a = agent as { inSession?: boolean, adapter?: { players? (): string[] } }
+      const a = agent as { inSession?: boolean, adapter?: { players? (): string[] }, presence?: { isOnline? (n: string): boolean | null } }
+      if (a.presence?.isOnline) return a.presence.isOnline(name) !== false
       const ps = a.inSession ? a.adapter?.players?.() : undefined
       return !ps || ps.includes(name)
     }
@@ -264,6 +265,14 @@ export class LlmRuntime {
     const goal = this.goals.active
     if (goal) this.log.info(`active goal: ${goal.text}`, { steps: goal.steps.length, paused: goal.paused })
     this.goalTimer = this.scope.interval(() => this.goalIdleCheck(), 5000)
+    // the goal's state goes into the owner's "while you were away" line on their return
+    const presence = (this.agent as { presence?: { addReporter? (fn: (player: string) => string | null): () => void } }).presence
+    if (presence?.addReporter) {
+      this.scope.add(presence.addReporter(player => {
+        const g = this.goals.active
+        return g?.owner && g.owner.toLowerCase() === player.toLowerCase() ? this.goals.awayLine() : null
+      }))
+    }
   }
 
   async stop (): Promise<void> {
@@ -551,6 +560,9 @@ export class LlmRuntime {
     if ('stop' in d) {
       this.goals.pause(d.stop)
       this.log.info(`goal paused: ${d.stop}`, { goal: goal.text })
+      // owner offline: no turn to tell nobody; the pause goes into their "while you were away" line
+      // (the goal's own away line says it), so nothing to hold here
+      if (goal.owner && !this.goals.isOnline(goal.owner)) return false
       this.enqueue({ kind: 'goal', reason: 'stop', detail: d.stop, ...(goal.owner ? { player: goal.owner } : {}) })
     } else {
       this.log.trace(`goal waits: ${d.wait}`)
@@ -617,6 +629,8 @@ export class LlmRuntime {
 
   /** Something happened in the world. Recorded in memory; starts a turn if that event is enabled. */
   onEvent (event: 'hurt' | 'death' | 'playerJoined' | 'playerLeft' | 'stuck', detail: string, player?: string): void {
+    if (player && event === 'playerLeft' && this.goals.ownerLeft(player)) this.log.info(`goal owner ${player} left; the on-my-own limits count from now`)
+    if (player && event === 'playerJoined') this.goals.ownerBack(player)
     this.memory.push({ kind: 'event', text: detail })
     const enabled = (this.opts.triggers?.events as Record<string, boolean | undefined> | undefined)?.[event]
     if (enabled) this.enqueue({ kind: 'event', event, detail, player })

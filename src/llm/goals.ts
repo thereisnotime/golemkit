@@ -37,6 +37,8 @@ export interface Goal {
   failures: Record<string, number>
   /** Continuation turns in a row without progress (drives the idle backoff). */
   stalls: number
+  /** When the owner left the server (cleared when they're back): the "on my own" limits count from here. */
+  ownerLeftAt?: number
 }
 
 export interface FinishedGoal { text: string, status: 'done' | 'abandoned' | 'replaced', result: string, at: number }
@@ -198,7 +200,40 @@ export class GoalStore {
     delete g.paused
     delete g.pausedAt
     delete g.selfResumes
+    delete g.ownerLeftAt
     this.save(g)
+  }
+
+  /**
+   * The goal's owner left the server: from now on nobody watches, so the turn and time limits
+   * ("ran for 120 min on my own") count from this moment, not from their last word.
+   */
+  ownerLeft (name: string): boolean {
+    const g = this.active
+    if (!g?.owner || g.owner.toLowerCase() !== name.toLowerCase()) return false
+    const now = this.now()
+    g.ownerLeftAt = now
+    g.autoTurns = 0
+    g.deadlineAt = now + this.opts.timeoutMin * 60_000
+    this.save(g)
+    return true
+  }
+
+  /** The goal's owner is back on the server. */
+  ownerBack (name: string): boolean {
+    const g = this.active
+    if (!g?.owner || g.owner.toLowerCase() !== name.toLowerCase() || g.ownerLeftAt === undefined) return false
+    delete g.ownerLeftAt
+    this.save(g)
+    return true
+  }
+
+  /** One short line about the goal for its owner's return ("while you were away: ..."). */
+  awayLine (): string | null {
+    const g = this.active
+    if (!g) return null
+    const done = g.steps.filter(s => s.done).length
+    return `goal "${g.text.slice(0, 50)}"${g.steps.length ? ` ${done}/${g.steps.length} steps` : ''}${g.paused ? `, paused: ${g.paused}` : ', still on it'}`
   }
 
   /** After a continuation turn: counts it and tracks stalls. */
@@ -272,7 +307,7 @@ export class GoalStore {
     if (g.notes.length) lines.push(`Notes: ${g.notes.join(' | ')}`)
     const mins = Math.round((this.now() - g.createdAt) / 60_000)
     lines.push(`Started ${mins} min ago, ${g.autoTurns}/${this.opts.maxTurns} turns on your own since ${g.owner ?? 'the owner'} last spoke.${g.paused ? ` Paused: ${g.paused}.` : ''}`)
-    if (g.owner && !this.isOnline(g.owner)) lines.push(`${g.owner} is NOT on the server right now: don't address them, ask them anything or wait for them. Work on your own; tell them what happened when they're back.`)
+    if (g.owner && !this.isOnline(g.owner)) lines.push(`${g.owner} is NOT on the server right now${g.ownerLeftAt ? ` (left ${Math.max(1, Math.round((this.now() - g.ownerLeftAt) / 60_000))} min ago)` : ''}: don't address them, ask them anything or wait for them. Work on your own; tell them what happened when they're back.`)
     return lines.join('\n')
   }
 
@@ -318,8 +353,9 @@ export function continuationDecision (goal: Goal | null, opts: ResolvedGoalOptio
   if (s.budgetBlocked) return { go: false, wait: s.budgetBlocked }
   const tight = (used: number, limit: number) => limit > 0 && used >= limit * (1 - opts.budgetReserve)
   if (tight(s.hour.turns, s.limits.turnsPerHour) || tight(s.hour.tokens, s.limits.tokensPerHour)) return { go: false, wait: 'saving the rest of the hourly budget for chat' }
-  if (goal.autoTurns >= opts.maxTurns) return { go: false, stop: `worked ${goal.autoTurns} turns on my own without hearing from you` }
-  if (s.now >= goal.deadlineAt) return { go: false, stop: `ran for ${opts.timeoutMin} min on my own without hearing from you` }
+  const since = goal.ownerLeftAt !== undefined ? 'since you left' : 'without hearing from you'
+  if (goal.autoTurns >= opts.maxTurns) return { go: false, stop: `worked ${goal.autoTurns} turns on my own ${since}` }
+  if (s.now >= goal.deadlineAt) return { go: false, stop: `ran for ${opts.timeoutMin} min on my own ${since}` }
   const worst = Object.entries(goal.failures).sort((a, b) => b[1] - a[1])[0]
   if (worst && worst[1] >= opts.maxSameFailures) return { go: false, stop: `the same thing failed ${worst[1]} times: ${worst[0]}` }
   return { go: true }

@@ -38,6 +38,12 @@
       "Owner",
       "FarAway"
     ],
+    "owners": [
+      {
+        "name": "Owner",
+        "online": true
+      }
+    ],
     "nearby": [
       {
         "name": "item",
@@ -132,6 +138,12 @@
       "Owner",
       "FarAway"
     ],
+    "owners": [
+      {
+        "name": "Owner",
+        "online": true
+      }
+    ],
     "nearby": [
       {
         "name": "item",
@@ -222,6 +234,12 @@
     "heldItem": null,
     "currentAction": null,
     "players": [],
+    "owners": [
+      {
+        "name": "owner",
+        "online": false
+      }
+    ],
     "nearby": [
       {
         "name": "creeper",
@@ -292,6 +310,12 @@
     "heldItem": null,
     "currentAction": null,
     "players": [],
+    "owners": [
+      {
+        "name": "owner",
+        "online": false
+      }
+    ],
     "nearby": [
       {
         "name": "creeper",

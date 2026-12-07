@@ -67,6 +67,7 @@ async function walkToPlayer (ctx: ActionContext, who: string | undefined, label:
 
 const come = defineAction({
   name: 'come',
+  targetsPlayer: true,
   description: 'Walk to a player (default: whoever asked).',
   params: z.object({ player: z.string().optional().describe('player name; defaults to the requesting player') }),
   // a reflex that takes the body (air, a fight) suspends it; it walks on afterwards
@@ -80,6 +81,7 @@ const come = defineAction({
 
 const follow = defineAction({
   name: 'follow',
+  targetsPlayer: true,
   description: 'Follow a player, staying close, until stopped.',
   params: z.object({
     player: z.string().optional().describe('player name; defaults to the requesting player'),
@@ -160,6 +162,7 @@ const gotoAction = defineAction({
 
 const gotoPlayer = defineAction({
   name: 'goto_player',
+  targetsPlayer: true,
   description: 'Walk to where a player currently is (one-off, does not keep following).',
   params: z.object({ player: z.string() }),
   longRunning: true,
@@ -171,6 +174,7 @@ const gotoPlayer = defineAction({
 
 const lookAt = defineAction({
   name: 'look_at',
+  targetsPlayer: true,
   capabilities: ['look'],
   description: 'Turn to look at a player.',
   params: z.object({ player: z.string().optional() }),

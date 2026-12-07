@@ -302,13 +302,17 @@ export class HookEngine {
     return firing
   }
 
-  /** `owners` = owners who are online (all owners if the online list is unknown); `player` = the event's player. */
+  /**
+   * `owners` = owners who are online (all owners if the online list is unknown or none is online:
+   * the agent holds a whisper to an offline owner for their return, so a death report isn't lost);
+   * `player` = the event's player.
+   */
   private recipients (to: string, ev: HookEvent): string[] {
     if (to === 'player') return ev.player ? [ev.player] : []
     if (to === 'owner' || to === 'owners') {
       const online = this.host.state().players
       const list = online ? online.filter(p => this.host.owners.includes(p.toLowerCase())) : this.host.owners
-      return list
+      return list.length ? list : this.host.owners
     }
     return [to]
   }

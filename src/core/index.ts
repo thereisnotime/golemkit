@@ -24,6 +24,8 @@ export {
   type StatusOptions, type DeciderSnapshot, type BotStatus, type StatusState, type DoingView, type Assessment, type AssessInput, type AlertState
 } from './status.ts'
 export { StatusTracker, statusAction, PROGRESS_DISTANCE, type DeciderSource, type StatusAgent } from './statusTracker.ts'
+export { Presence, type AwayReporter } from './presence.ts'
+export { sameName, resolveOnline, onlineIn, actionTarget, endsWithLeave, chatRoute, holdLine, awayReport, fmtAway, ownerFacts, type ChatRoute, type HeldLine, type OwnerFact } from './presencePlan.ts'
 export { distance } from './format.ts'
 export { Fleet, Blackboard, type FleetMessage, type FleetEvents } from './fleet.ts'
 export { goals, Movements, goto, gotoTimed, setPathFailHandler, type PathFailHandler, type PathFailOutcome, travel, reachMovements, type ReachMoves, surfaceY, roofed, TravelUndergroundError, TravelUnderwaterError, swimUp, holdGoal, playerEntity, isHostile, FLYING, nearestHostile, itemName, fmtPos, needsSurvival, gameModeNote } from '../adapters/minecraft-java/helpers.ts'

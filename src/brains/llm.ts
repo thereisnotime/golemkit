@@ -229,12 +229,19 @@ export const llmBrain = (opts: LlmBrainOptions = {}) => {
       }
       // the facts (server death message, who hurt it, what it was doing) so the model reports instead of guessing
       scope.add(onDeathReport(game, (r) => rt.onEvent('death', `you died and respawned. Cause, from the server and the damage log: ${r.summary}. Report this cause as it is; don't guess another one`)))
+      const presence = (agent as { presence?: { lastAway? (n: string): number | undefined } }).presence
       const onJoin = (player: string) => {
+        rt.goals.ownerBack(player)
         // The player list is replayed on spawn; only count real joins.
         if (Date.now() - spawnedAt < 10_000) return
-        rt.onEvent('playerJoined', `${player} joined the game`, player)
+        const away = presence?.lastAway?.(player)
+        const owner = agent.isOwner(player) && agent.owners.length > 0
+        rt.onEvent('playerJoined', `${player}${owner ? ' (your owner)' : ''} joined the game${away ? ` after ${Math.round(away / 60_000)} min away` : ''}`, player)
       }
-      const onLeave = (player: string) => { rt.onEvent('playerLeft', `${player} left the game`, player) }
+      const onLeave = (player: string) => {
+        const owner = agent.isOwner(player) && agent.owners.length > 0
+        rt.onEvent('playerLeft', `${player}${owner ? ' (your owner)' : ''} left the server: anything you did with or for them (follow, guard, bring) stopped; don't address them or wait for them until they're back`, player)
+      }
       scope.on(game, 'hurt', onHurt)
       scope.on(game, 'playerJoined', onJoin)
       scope.on(game, 'playerLeft', onLeave)

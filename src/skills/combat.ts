@@ -149,6 +149,7 @@ const attack = defineAction({
 
 const guard = defineAction({
   name: 'guard',
+  targetsPlayer: true,
   description: 'Stay near a player and kill hostile mobs that come close to them, until stopped.',
   params: z.object({
     player: z.string().optional().describe('player to protect; defaults to the requesting player'),

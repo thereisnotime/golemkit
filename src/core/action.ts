@@ -82,6 +82,12 @@ export interface ActionDef<S extends z.ZodObject = z.ZodObject> {
    * Default: the skill's `capabilities`, else none.
    */
   capabilities?: Capability[]
+  /**
+   * The action is about a player (come, follow, guard, give to): `params.player`, else the player
+   * it runs for. It fails at once when that player is offline, and stops with "<name> left the
+   * server" when they leave (core/presencePlan.ts). Default: false.
+   */
+  targetsPlayer?: boolean
   run (ctx: ActionContext, params: z.infer<S>): Promise<ActionResult | string | void> | ActionResult | string | void
 }
 

@@ -134,6 +134,7 @@ export default withMermaid(defineConfig({
         collapsed: true,
         items: [
           { text: 'Status and stuck alerts', link: '/guide/status' },
+          { text: 'Who is online', link: '/guide/presence' },
           { text: 'Event journal', link: '/guide/journal' },
           { text: 'Logging', link: '/guide/logging' }
         ]
