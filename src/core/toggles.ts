@@ -503,6 +503,7 @@ export const TOGGLES: ToggleDef[] = [
   { key: 'building', description: 'which blueprint to build: library (best saved match) | creative (design a new one) | ask (owner chooses when online)', schema: z.enum(['library', 'creative', 'ask']) },
   { key: 'build.creativeMethod', description: 'creative builds: hand (block by block like a player) | commands (/fill and /setblock when op; shown to other ops) | auto (= hand)', schema: z.enum(['auto', 'hand', 'commands']) },
   { key: 'build.handDelayMs', description: 'pause after each block in a creative hand build (ms, jittered)', schema: z.number().int().min(0).max(5000) },
+  { key: 'build.clearArea', description: "build jobs and group builds: every cell in the design's box that the design leaves empty (above its ground layer) counts as air, so stone, water or a bridge there is cleared and kept clear (default on)", schema: z.boolean() },
   { key: 'build.upkeep', description: 'build jobs: after a big build finishes, re-check it every build.upkeepMinutes and repair missing or wrong blocks (never removing player-made ones); creative only, when within 160 blocks (default off)', schema: z.boolean() },
   { key: 'build.upkeepMinutes', description: 'build jobs: minutes between upkeep checks of the last finished build (default 30)', schema: z.number().min(1).max(1440) },
   { key: 'build.watch', description: 'build jobs: watch the job area and remember blocks players put there, so the bot never removes them even when they look natural (dirt, snow, ice) (default off)', schema: z.boolean() },

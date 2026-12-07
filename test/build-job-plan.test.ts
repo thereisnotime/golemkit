@@ -250,3 +250,12 @@ test('upkeep is due at once when the design changed since the last pass', () => 
   assert.notEqual(designPrint({ width: 1, cells: [1] }), designPrint({ width: 1, cells: [2] }))
   assert.equal(designPrint({ width: 1, cells: [1], description: 'x' }), designPrint({ width: 1, cells: [1], description: 'y' }))
 })
+
+test('withAreaAir: unlisted cells of the box above the lowest solid layer become air', async () => {
+  const { withAreaAir } = await import('../src/skills/buildJobStore.ts')
+  const bp = { name: 't', cells: [{ x: 0, y: 0, z: 0, role: 'stone' }, { x: 2, y: 0, z: 0, role: 'stone' }, { x: 2, y: 2, z: 0, role: 'stone' }] } as any
+  const out = withAreaAir(bp)
+  const air = out.cells.filter((c: any) => c.role === 'air').map((c: any) => `${c.x},${c.y}`).sort()
+  assert.deepEqual(air, ['0,1', '0,2', '1,1', '1,2', '2,1'])
+  assert.ok(!air.includes('1,0'), 'the ground layer stays')
+})

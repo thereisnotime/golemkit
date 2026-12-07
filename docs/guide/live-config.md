@@ -491,6 +491,7 @@ can't change their own.
 | `build.watch` | on/off | [build jobs](./build-jobs#player-made-blocks): remember blocks players put in a job's area and never remove them, even when they look natural (default off) |
 | `build.jobMinBlocks` | 100–1000000 | a blueprint this big, built in creative with `build`, runs as a build job in sections (default 1500) |
 | `build.sectionBlocks` | 100–3000 | most blocks per section of a job `build` made (default 1400) |
+| `build.clearArea` | on/off | every cell in the design's box that the design leaves empty (above its ground layer) counts as air: stone, water or a bridge there is cleared, drained and kept clear by the final check and upkeep (default on) |
 | `build.evictHostiles.enabled` | on/off | [build jobs](./build-jobs#evicting-hostile-mobs): a creative builder with operator rights sends hostile mobs near its active build site (one bot per group) far away with `/spreadplayers`; never attacks, never touches pets, named, leashed or non-hostile mobs (default on) |
 | `build.evictHostiles.radius` | 4–256 | blocks around the site box (or the bot) that count as near (default 48) |
 | `build.evictHostiles.every` | 5–3600 | seconds between runs (default 20) |

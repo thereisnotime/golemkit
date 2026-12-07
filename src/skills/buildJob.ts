@@ -224,12 +224,21 @@ const buildJobRun = defineAction({
 const buildUpkeep = defineAction({
   name: 'build_upkeep',
   description: 'Checks the last finished big build against its blueprint now and repairs missing or wrong blocks (creative only), never removing blocks players put there; reports the counts. Runs by itself every build.upkeepMinutes when build.upkeep is on.',
-  params: z.object({ job: z.string().optional().describe('job id or name; default the last finished one') }),
+  params: z.object({
+    job: z.string().optional().describe('job id or name; default the last finished one'),
+    forget_marks: z.boolean().optional().describe("owners: forget the blocks noted as player-made, so this check rebuilds those cells to the blueprint too")
+  }),
   async run (ctx, p) {
     const { agent } = ctx
     const reg = loadJobs(agent)
-    const job = p.job ? findJob(reg, p.job) : upkeepJob(reg)
+    let job = p.job ? findJob(reg, p.job) : upkeepJob(reg)
     if (!job) return fail('no finished build job to look after')
+    if (p.forget_marks) {
+      if (ctx.caller.kind === 'player' && !agent.isOwner(ctx.caller.name)) return fail('only an owner can do that')
+      const n = job.playerMade?.length ?? 0
+      job = updateJob(agent, job.id, j => ({ ...j, playerMade: [] })) ?? job
+      agent.log.info('build upkeep: forgot player-made marks', { id: job.id, marks: n })
+    }
     if (job.status !== 'done') return fail(`the ${job.name} is ${job.status}, not finished`)
     const bp = resolveDesign(agent, job.generator ?? job.name, job.designs?.[0] ?? {})
     if (!bp) return fail(`can't find the ${job.name} blueprint any more`)

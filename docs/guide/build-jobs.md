@@ -81,6 +81,13 @@ and builds the change. And when the last pass left blocks it couldn't repair, ea
 one go at them straight away, since new code may be what fixes them. A pass cut short by a
 reload or another action carries on from its last section as soon as the bot is free.
 
+## The whole box is the build's
+
+With `build.clearArea` on (the default) every cell inside the design's box that the design leaves
+empty, above its lowest solid layer, counts as air. A stone bridge, a leftover wall or water there
+is dug out or soaked up with sponges like any other air cell, by the clear pass, the final check
+and every upkeep round. The ground layer and what is under it are left as they are.
+
 ## Evicting hostile mobs
 
 A mob standing in a build cell makes the server refuse the placement, and hostile mobs attack the

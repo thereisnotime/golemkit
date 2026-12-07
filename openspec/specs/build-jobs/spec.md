@@ -93,6 +93,16 @@ job's site SHALL not be marked, and its cell falls back to the natural-block rul
 - **WHEN** the owner swings within reach and a dirt block appears in a palace cell
 - **THEN** the cell is not marked and the bot digs the dirt like natural ground
 
+### Requirement: The design's whole box is cleared
+With `build.clearArea` on (the default), every cell inside the design's bounding box that the
+design does not list, above its lowest solid layer, SHALL count as an air cell for clearing, the
+final check and upkeep, so natural blocks, water and an owner-ordered job's leftovers there are
+removed. With it off only the cells the design lists are checked.
+
+#### Scenario: Stone bridge over the nave
+- **WHEN** a stone bridge spans the cathedral's box where the design leaves the air empty
+- **THEN** the builders dig it out and the final check reports it as cleared
+
 ### Requirement: Hostile mobs sent away from the site
 With `build.evictHostiles.enabled` on (the default), a creative builder with an active build site
 (its own running or paused job, or its group's job) SHALL, every `build.evictHostiles.every`

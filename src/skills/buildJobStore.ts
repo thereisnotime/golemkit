@@ -82,11 +82,46 @@ export function designKnobs (name: string): Record<string, Knob> | null {
 
 /** The blueprint of a design with knob values: a job design, a generated design, or a library blueprint by name. */
 export function resolveDesign (agent: Pick<Agent, 'settings' | 'storage' | 'dataDir'>, name: string, knobs: KnobValues = {}): Blueprint | null {
+  const bp = rawDesign(agent, name, knobs)
+  // build.clearArea (default on): the whole box of the design is the design's, so whatever stands
+  // in a cell it leaves empty (stone, water, a bridge) is cleared, checked and repaired like air
+  const on = (agent.settings.build as { clearArea?: unknown } | undefined)?.clearArea !== false
+  return bp && on ? withAreaAir(bp) : bp
+}
+
+function rawDesign (agent: Pick<Agent, 'settings' | 'storage' | 'dataDir'>, name: string, knobs: KnobValues): Blueprint | null {
   const d = designs.get(name)
   if (d) return d.make(agent, knobs)
   const g = generatedDesigns().find(x => x.name === name)
   if (g) return runGenerated(name, agent, knobValues(g.info, agent, knobs)) ?? null
   return blueprintNamed(agent, name) ?? null
+}
+
+/**
+ * Every cell of the blueprint's box the design doesn't list, above its lowest solid layer, as an
+ * explicit air cell (the ground layer and what is under it stay). Pure.
+ */
+export function withAreaAir (bp: Blueprint): Blueprint {
+  const cells = bp.cells
+  if (!cells.length) return bp
+  let x0 = Infinity; let x1 = -Infinity; let z0 = Infinity; let z1 = -Infinity; let y1 = -Infinity; let base = Infinity
+  for (const c of cells) {
+    if (c.x < x0) x0 = c.x
+    if (c.x > x1) x1 = c.x
+    if (c.z < z0) z0 = c.z
+    if (c.z > z1) z1 = c.z
+    if (c.y > y1) y1 = c.y
+    if (c.role !== 'air' && c.y < base) base = c.y
+  }
+  if (base === Infinity) return bp
+  const have = new Set(cells.map(c => `${c.x},${c.y},${c.z}`))
+  const extra: Blueprint['cells'] = []
+  for (let y = base + 1; y <= y1; y++) {
+    for (let x = x0; x <= x1; x++) {
+      for (let z = z0; z <= z1; z++) if (!have.has(`${x},${y},${z}`)) extra.push({ x, y, z, role: 'air' })
+    }
+  }
+  return extra.length ? { ...bp, cells: [...cells, ...extra] } : bp
 }
 
 type Runner = (ctx: Pick<ActionContext, 'bot' | 'agent' | 'signal' | 'log' | 'player'>, job: BuildJob) => Promise<ActionResult>
