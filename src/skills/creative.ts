@@ -130,6 +130,8 @@ export function planFlight (start: Pt, dest: Pt, free: (p: Pt) => boolean): Pt[]
 /** A wide way-out search: radius and cells (a cathedral's nave whose door is 50 blocks round). */
 const WIDE_RADIUS = 72
 const WIDE_MAX = 40_000
+/** Open sky for the wide search: this many free blocks overhead (a tall glass hall is 24+ blocks open inside). */
+const WIDE_HEIGHT = 64
 /** A wide search that found nothing isn't repeated for the same end within this (it costs ~0.5 s). */
 const WIDE_FAILED_MS = 60_000
 const wideFailed = new Map<string, number>()
@@ -143,7 +145,7 @@ function wideViaSky (start: Pt, dest: Pt, free: (p: Pt) => boolean, now = Date.n
   const k = (p: Pt) => `${Math.floor(p.x)},${Math.floor(p.y)},${Math.floor(p.z)}`
   for (const [key, at] of wideFailed) if (now - at > WIDE_FAILED_MS) wideFailed.delete(key)
   if (wideFailed.has(k(start)) || wideFailed.has(k(dest))) return null
-  const path = viaSky(start, dest, free, WIDE_RADIUS, 24, WIDE_MAX)
+  const path = viaSky(start, dest, free, WIDE_RADIUS, WIDE_HEIGHT, WIDE_MAX)
   if (!path) { wideFailed.set(k(dest), now); if (wideFailed.size > 500) wideFailed.clear() }
   return path
 }
@@ -163,8 +165,9 @@ function viaSky (start: Pt, dest: Pt, free: (p: Pt) => boolean, radius = 10, hei
   const mid = (c: Pt): Pt => ({ x: c.x + 0.5, y: c.y, z: c.z + 0.5 })
   const fc = (c: Pt) => free(mid(c))
   const sky = (c: Pt) => { for (let y = c.y; y <= c.y + height; y++) if (!fc({ ...c, y })) return false; return true }
-  const a = escapePlan(start, fc, () => false, sky, radius, maxCells)
-  const b = a && escapePlan(dest, fc, () => false, sky, radius, maxCells)
+  // fc checks the whole body already: one cell per step, or a 2-high door would look 3 high
+  const a = escapePlan(start, fc, () => false, sky, radius, maxCells, 1)
+  const b = a && escapePlan(dest, fc, () => false, sky, radius, maxCells, 1)
   if (!a || !b) return null
   const cellOf = (p: Pt) => ({ x: Math.floor(p.x), y: Math.floor(p.y), z: Math.floor(p.z) })
   const A = a.path.at(-1) ?? cellOf(start)
@@ -284,11 +287,12 @@ class MinHeap<T> {
   }
 }
 
-export function escapePlan (start: Pt, free: (p: Pt) => boolean, breakable: (p: Pt) => boolean, sky: (p: Pt) => boolean, radius = 12, maxCells = ESCAPE_MAX): { path: Pt[], breaks: Pt[] } | null {
+export function escapePlan (start: Pt, free: (p: Pt) => boolean, breakable: (p: Pt) => boolean, sky: (p: Pt) => boolean, radius = 12, maxCells = ESCAPE_MAX, cells: 1 | 2 = 2): { path: Pt[], breaks: Pt[] } | null {
   const k = (p: Pt) => `${p.x},${p.y},${p.z}`
   const s = { x: Math.floor(start.x), y: Math.floor(start.y), z: Math.floor(start.z) }
   if (sky(s)) return { path: [], breaks: [] }
-  const cost = (p: Pt) => { let c = 0; for (const q of [p, { ...p, y: p.y + 1 }]) { if (free(q)) continue; if (!breakable(q)) return Infinity; c++ } return c }
+  // cells: 2 when free() looks at one block (feet and head checked here), 1 when free() already checks the whole body
+  const cost = (p: Pt) => { let c = 0; for (const q of cells === 2 ? [p, { ...p, y: p.y + 1 }] : [p]) { if (free(q)) continue; if (!breakable(q)) return Infinity; c++ } return c }
   const dist = new Map<string, number>([[k(s), 0]])
   const prev = new Map<string, Pt>()
   // a binary heap: sorting the whole list on every step froze the bot for seconds over a few
