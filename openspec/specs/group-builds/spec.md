@@ -78,7 +78,7 @@ A group's build order SHALL accept any generated design by name, not only the gr
 
 #### Scenario: Misspelt colosseum
 - **WHEN** the owner says "jax rax build colloseum here" to the cathedral group
-- **THEN** the bots post a colosseum job at the owner's feet, from its layer 0 with its own knob defaults
+- **THEN** the bots post a colosseum job with its own ground layer (the one its knobs give) on the block the owner stands on, and its own knob defaults
 
 #### Scenario: Another design that shares a word with the group's own
 - **WHEN** the owner says "jax rax gex build cologne here" or "build the cologne cathedral here" to the cathedral group (words "cathedral", "brasilia")

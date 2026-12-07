@@ -484,7 +484,7 @@ export function voxelBlueprint (d: VoxelDesign, o: BlueprintOptions): Blueprint 
       }
     }
   }
-  return { name: o.name, description: o.description, meta: o.meta, facing: 'south', site: 'here', roles, width: d.width, depth: d.depth, height: d.height, cells }
+  return { name: o.name, description: o.description, meta: { ...o.meta, groundLayer: d.groundLayer }, facing: 'south', site: 'here', roles, width: d.width, depth: d.depth, height: d.height, cells }
 }
 
 // ------------------------------------------------------------------ previews

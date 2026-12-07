@@ -99,14 +99,15 @@ const ownerOnly = (ctx: Pick<ActionContext, 'agent' | 'player'>) => (ctx.player 
 
 const groupPost = defineAction({
   name: 'group_post',
-  description: 'Puts a big build on the group work board so every bot of my group builds it together (owners): a generated design or blueprint at x y z (the origin: layer 0 of the design), facing, knobs ("scale=0.8 pool=false"). The same job already on the board is joined, not posted twice; another job on the board is replaced (what is built stays).',
+  description: 'Puts a big build on the group work board so every bot of my group builds it together (owners): a generated design or blueprint at x y z (the origin: layer 0 of the design; with ground, x y z is the ground block and its own ground layer goes there), facing, knobs ("scale=0.8 pool=false"). The same job already on the board is joined, not posted twice; another job on the board is replaced (what is built stays).',
   params: z.object({
     design: z.string(),
     x: z.number(),
     y: z.number(),
     z: z.number(),
     facing: z.enum(FACINGS).default('south'),
-    knobs: z.string().optional().describe('knob=value pairs for a generated design')
+    knobs: z.string().optional().describe('knob=value pairs for a generated design'),
+    ground: z.boolean().default(false).describe('x y z is the ground block: the design\'s ground layer (meta.groundLayer, 0 if none) replaces it')
   }),
   exclusive: false,
   async run (ctx, p) {
@@ -125,7 +126,8 @@ const groupPost = defineAction({
     }
     const bp = resolveDesign(agent, p.design, knobs)
     if (!bp) return fail(`no design or blueprint "${p.design}"`)
-    const origin = { x: Math.floor(p.x), y: Math.floor(p.y), z: Math.floor(p.z) }
+    const layer = p.ground && typeof bp.meta?.groundLayer === 'number' ? bp.meta.groundLayer : 0
+    const origin = originFor(p, layer)
     const turned = rotate(bp, p.facing)
     const cells = placeCells(turned, origin)
     const maxBlocks = 1400
@@ -460,7 +462,8 @@ export const groupBuildBrain = (o: GroupBuildBrainOptions) => defineBrain({
       }
       // another design than the group's own ("build the colosseum here"): its layer 0 on the ground, its own knob defaults
       const own = !order.design || order.design === o.design
-      const origin = originFor(ground, own ? (o.groundLayer ?? 0) : 0)
+      // the group's own design: its configured ground layer; another one: the layer the design reports (group_post ground)
+      const origin = own ? originFor(ground, o.groundLayer ?? 0) : { x: Math.floor(ground.x), y: Math.floor(ground.y), z: Math.floor(ground.z), ground: true }
       const knobs = [own ? (o.knobs ?? '') : '', ...Object.entries(order.knobs).map(([k, v]) => `${k}=${v}`)].join(' ').trim()
       const r = await agent.act('group_post', { design: own ? o.design : order.design, ...origin, facing: order.facing ?? o.facing ?? 'south', ...(knobs ? { knobs } : {}) }, as(owner)).catch(e => ({ ok: false, message: (e as Error).message }))
       agent.reply(msg, r.message.slice(0, 220))

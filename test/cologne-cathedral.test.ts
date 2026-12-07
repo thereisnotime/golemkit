@@ -214,3 +214,13 @@ test('generated design: registered as cologne_cathedral with its knobs, made fro
   assert.equal(bp.width, half.width)
   assert.equal(solidCells(bp.cells).length, half.cells.filter(v => v > AIR).length)
 })
+
+test('cologne: the blueprint reports its ground layer, so a group order from another group lands on the ground', async () => {
+  const { cologneGenerator } = await import('../src/skills/cologneCathedral.ts')
+  const { colosseumGenerator } = await import('../src/skills/colosseum.ts')
+  assert.equal(cologneGenerator({ settings: {} } as never, {}).meta?.groundLayer, 1)
+  // the colosseum's depends on its knobs (footing, hypogeum): read from the design, not a fixed number
+  const plain = colosseumGenerator({ settings: {} } as never, { hypogeum: false }).meta?.groundLayer as number
+  const deep = colosseumGenerator({ settings: {} } as never, { hypogeum: true }).meta?.groundLayer as number
+  assert.equal(deep - plain, 5)
+})
