@@ -141,3 +141,25 @@ test('recoveryReport: counts what came back, tools first, capped at what was los
   const all = recoveryReport([{ name: 'stone_sword', count: 1 }], { stone_sword: 0 }, { stone_sword: 1 })
   assert.equal(all.text, 'got back 1 of 1 item: stone sword')
 })
+
+test('recoverDecision: a diamond kit by a zombie at night is worth going back for naked (live 2026-12-07)', async () => {
+  const { lostWorth, tripCheck } = await import('../src/skills/recoverPlan.ts')
+  const kit = ['diamond_helmet', 'diamond_chestplate', 'diamond_leggings', 'diamond_boots', 'diamond_sword', 'diamond_axe'].map(name => ({ name, count: 1 }))
+  assert.ok(lostWorth(kit) >= 60)
+  assert.ok(lostWorth([{ name: 'cobblestone', count: 64 }, { name: 'stone_sword', count: 1 }]) < 20)
+  const zombieThere = { kind: 'slain' as const, killer: 'Zombie', recentDamage: ['zombie'], hostiles: { zombie: 1 }, night: true, openSky: true }
+  // Pax: 53 blocks off, naked, one zombie by the kit at night
+  const near = world({ here: { x: 47, y: 64, z: 0 }, night: true })
+  assert.equal(recoverDecision(site({ ...zombieThere, lost: kit }), near).do, 'go', 'the kit is worth a zombie')
+  assert.equal(recoverDecision(site({ ...zombieThere }), near).do, 'wait', 'cobblestone is not')
+  // 16 s away with 46 s left: a 10 s margin for a valuable drop, not 30
+  const late = world({ here: { x: 47, y: 64, z: 0 }, now: T0 + 254_000 })
+  assert.equal(recoverDecision(site({ lost: kit }), late).do, 'go')
+  assert.equal(recoverDecision(site(), late).do, 'skip')
+  // more than a mob or two still holds it back, kit or not
+  assert.equal(recoverDecision(site({ ...zombieThere, hostiles: { zombie: 2, skeleton: 2 }, lost: kit }), near).do, 'wait')
+  // and the check on the way agrees with the one that set off
+  const t = { now: T0, deadline: T0 + 100_000, remaining: 10, health: 20, hostilesHere: { zombie: 2 }, gear: NAKED, night: true }
+  assert.equal(tripCheck({ ...t, valuable: true }).go, true)
+  assert.equal(tripCheck(t).go, false)
+})

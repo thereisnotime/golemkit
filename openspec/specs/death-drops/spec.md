@@ -36,3 +36,11 @@ The `recover_drops` behaviour (survival, priority behavior) SHALL score 72 (abov
 #### Scenario: Fall death near home
 - **WHEN** Pax falls to its death 80 blocks from its bed by day carrying 31 items and respawns at the bed
 - **THEN** it walks back right after the respawn, picks the items up, puts its armour on, says what came back and walks home
+
+### Requirement: A valuable drop is worth more risk
+When the lost items are worth `valuableAt` or more (`lostWorth`: netherite gear, elytra and totems 15 a piece, diamond gear 10, diamonds 2, iron gear 1), `recoverDecision` and `tripCheck` SHALL treat up to `valuableFreeThreat` threat points as free whatever the gear, SHALL allow night trips three times `nightMaxDistance`, and SHALL use `valuableMarginSeconds` as the margin on arrival.
+
+#### Scenario: Diamond kit by a zombie at night
+- **WHEN** the bot respawns naked at night 53 blocks from its lost diamond kit, with a zombie by it
+- **THEN** it goes back for it at once instead of waiting until the kit despawns
+

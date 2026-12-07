@@ -28,6 +28,9 @@ const options = z.object({
   gearPerThreat: z.number().min(0).max(50).default(RECOVER_DEFAULTS.gearPerThreat).describe('gear score needed per threat point above that'),
   avoidPlayerKillers: z.boolean().default(true).describe("don't go back where a player killed it"),
   maxWaterDepth: z.number().min(0).max(64).default(RECOVER_DEFAULTS.maxWaterDepth).describe('more water than this above the spot: give up'),
+  valuableAt: z.number().min(0).max(1000).default(RECOVER_DEFAULTS.valuableAt).describe('lost items worth this much make the drop valuable (diamond gear 10 a piece, netherite, elytra, totem 15)'),
+  valuableFreeThreat: z.number().min(0).max(10).default(RECOVER_DEFAULTS.valuableFreeThreat).describe('for a valuable drop: threat points fine with any gear, night trips 3x nightMaxDistance'),
+  valuableMarginSeconds: z.number().min(5).max(120).default(RECOVER_DEFAULTS.valuableMarginSeconds).describe('for a valuable drop: seconds to have left on arrival'),
   radius: z.number().min(2).max(24).default(10).describe('pick up drops this close to the spot'),
   goHome: z.boolean().default(true).describe('go home afterwards'),
   announce: z.boolean().default(true).describe('tell the owner what came back (or why not)')
@@ -50,7 +53,8 @@ export const recoverDrops = defineBehavior({
   create (o: Options, { agent }) {
     const plan: RecoverOptions = {
       maxDistance: o.maxDistance, marginSeconds: o.marginSeconds, giveUpHealth: o.giveUpHealth, nightMaxDistance: o.nightMaxDistance,
-      nightGear: o.nightGear, freeThreat: o.freeThreat, gearPerThreat: o.gearPerThreat, avoidPlayerKillers: o.avoidPlayerKillers, maxWaterDepth: o.maxWaterDepth
+      nightGear: o.nightGear, freeThreat: o.freeThreat, gearPerThreat: o.gearPerThreat, avoidPlayerKillers: o.avoidPlayerKillers, maxWaterDepth: o.maxWaterDepth,
+      valuableAt: o.valuableAt, valuableFreeThreat: o.valuableFreeThreat, valuableMarginSeconds: o.valuableMarginSeconds
     }
     const log = agent.log.child('behaviors')
     let cached: { at: number, id: number, dec: RecoverDecision } | null = null

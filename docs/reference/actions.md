@@ -897,7 +897,7 @@ Big builds shared by the bots of a group through a common work board: post, work
 
 ### `group_post`
 
-Puts a big build on the group work board so every bot of my group builds it together (owners): a generated design or blueprint at x y z (the origin: layer 0 of the design), facing, knobs ("scale=0.8 pool=false"). The same job already on the board is joined, not posted twice; another job on the board is replaced (what is built stays).
+Puts a big build on the group work board so every bot of my group builds it together (owners): a generated design or blueprint at x y z (the origin: layer 0 of the design; with ground, x y z is the ground block and its own ground layer goes there), facing, knobs ("scale=0.8 pool=false"). The same job already on the board is joined, not posted twice; another job on the board is replaced (what is built stays).
 
 *non-exclusive*
 
@@ -909,6 +909,7 @@ Puts a big build on the group work board so every bot of my group builds it toge
 | `z` | number | yes |  |  |
 | `facing` | `north` \| `south` \| `east` \| `west` |  | `"south"` |  |
 | `knobs` | string |  |  | knob=value pairs for a generated design |
+| `ground` | boolean |  | `false` | x y z is the ground block: the design's ground layer (meta.groundLayer, 0 if none) replaces it |
 
 ### `group_control`
 

@@ -77,6 +77,12 @@ export interface RecoverOptions {
   maxWaterDepth?: number
   /** Give up on the way at or below this health. Default 8. */
   giveUpHealth?: number
+  /** Lost items worth at least this much (lostWorth) make the drop valuable. Default 20 (two diamond pieces). */
+  valuableAt?: number
+  /** Threat points walked into for free when the drop is valuable, whatever the gear. Default 3 (a zombie and a skeleton at night). */
+  valuableFreeThreat?: number
+  /** Time margin, seconds, for a valuable drop (instead of marginSeconds). Default 10. */
+  valuableMarginSeconds?: number
 }
 
 export const RECOVER_DEFAULTS: Required<RecoverOptions> = {
@@ -91,7 +97,10 @@ export const RECOVER_DEFAULTS: Required<RecoverOptions> = {
   gearPerThreat: 12,
   avoidPlayerKillers: true,
   maxWaterDepth: 8,
-  giveUpHealth: 8
+  giveUpHealth: 8,
+  valuableAt: 20,
+  valuableFreeThreat: 3,
+  valuableMarginSeconds: 10
 }
 
 export type RecoverDecision =
@@ -159,6 +168,25 @@ export function expectedMobs (site: DeathSite, live?: Record<string, number> | n
   return out
 }
 
+/**
+ * What the lost items are worth for the risk of going back: netherite 15 and diamond 10 a piece
+ * (gear and tools), an elytra or a totem 15, diamonds and netherite ingots 2 each; everything else
+ * next to nothing. Pure.
+ */
+export function lostWorth (items: readonly LostItem[]): number {
+  let w = 0
+  for (const i of items) {
+    const n = mobKey(i.name)
+    const each = /^netherite_(sword|axe|pickaxe|shovel|hoe|helmet|chestplate|leggings|boots)$/.test(n) || n === 'elytra' || n === 'totem_of_undying' ? 15
+      : /^diamond_(sword|axe|pickaxe|shovel|hoe|helmet|chestplate|leggings|boots)$/.test(n) || n === 'trident' || n === 'mace' ? 10
+        : n === 'diamond' || n === 'netherite_ingot' || n === 'netherite_scrap' ? 2
+          : /^(iron|golden|chainmail)_(sword|axe|pickaxe|helmet|chestplate|leggings|boots)$/.test(n) || n === 'shield' || n === 'bow' || n === 'crossbow' ? 1
+            : 0.02
+    w += each * i.count
+  }
+  return Math.round(w * 10) / 10
+}
+
 function total (items: LostItem[]): number {
   return items.reduce((n, i) => n + i.count, 0)
 }
@@ -186,7 +214,11 @@ export function recoverDecision (site: DeathSite, w: RecoverWorld, opts: Recover
   if (distance > o.maxDistance) return { do: 'skip', why: `I died ${distance} blocks away (more than ${o.maxDistance})` }
   const leftMs = Math.max(0, o.despawnMs - (w.now - site.diedAt))
   const etaMs = Math.round(distance * o.pathFactor / o.speed * 1000)
-  const marginMs = o.marginSeconds * 1000
+  // a valuable drop (a diamond kit) is worth more risk: a shorter margin, a mob or two walked into
+  // whatever the gear. Live 2026-12-07: Pax respawned naked, waited 3 minutes on one zombie by its
+  // whole diamond kit, then refused a 16 s walk with 46 s left over a 30 s margin.
+  const valuable = lostWorth(site.lost) >= o.valuableAt
+  const marginMs = (valuable ? Math.min(o.marginSeconds, o.valuableMarginSeconds) : o.marginSeconds) * 1000
   if (leftMs <= 0) return { do: 'skip', why: `my things despawned (died ${s(w.now - site.diedAt)} ago)`, gone: true }
   if (etaMs + marginMs > leftMs) return { do: 'skip', why: `it's ${distance} blocks, about ${s(etaMs)} away, and my things despawn in ${s(leftMs)}` }
   // time to spare for waiting: what's left once the trip and the margin are paid
@@ -201,12 +233,13 @@ export function recoverDecision (site: DeathSite, w: RecoverWorld, opts: Recover
   const burning = !w.night && site.openSky === true
   const points = threatPoints(mobs, { burning }) + (w.night && site.openSky !== false ? 1 : 0)
   if (!Number.isFinite(points)) return { do: 'skip', why: `${describeMobs(mobs)} by my things, not going near that` }
-  const need = gearForThreat(points, o)
+  const need = gearForThreat(points, valuable ? { ...o, freeThreat: Math.max(o.freeThreat, o.valuableFreeThreat) } : o)
   if (score < need) {
     const what = describeMobs(mobs) || 'mobs in the dark'
     return waitOr(`${what} by my things and my gear scores ${score} (${need} needed)`)
   }
-  if (w.night && score < o.nightGear && distance > o.nightMaxDistance) {
+  // a valuable drop: night trips three times as far (Pax died 53 blocks from its respawn, the cap was 48)
+  if (w.night && score < o.nightGear && distance > o.nightMaxDistance * (valuable ? 3 : 1)) {
     return waitOr(`night, ${distance} blocks out and my gear scores ${score} (${o.nightGear} for night trips)`)
   }
   return { do: 'go', why: `${distance} blocks, about ${s(etaMs)} away, ${s(leftMs)} before my things despawn`, etaMs, leftMs, distance }
@@ -224,6 +257,8 @@ export interface TripState {
   gear?: GearView
   night?: boolean
   openSky?: boolean
+  /** The drop is valuable (lostWorth over valuableAt): the same risk as when it set off. */
+  valuable?: boolean
 }
 
 /** On the way: keep going, or why to give up (despawn near, hurt badly, a danger zone it can't handle). */
@@ -234,7 +269,7 @@ export function tripCheck (t: TripState, opts: RecoverOptions = {}): { go: true 
   if (t.now + eta + 5000 > t.deadline) return { go: false, why: `my things despawn before I get there (${t.remaining} blocks left, ${s(t.deadline - t.now)} to go)` }
   if (t.hostilesHere && t.gear) {
     const points = threatPoints(t.hostilesHere, { burning: !t.night && t.openSky === true })
-    const need = gearForThreat(points, o)
+    const need = gearForThreat(points, t.valuable ? { ...o, freeThreat: Math.max(o.freeThreat, o.valuableFreeThreat) } : o)
     const score = gearScore(t.gear)
     if (score < need) return { go: false, why: `too dangerous there: ${describeMobs(t.hostilesHere)} (gear ${score}, ${need} needed)` }
   }

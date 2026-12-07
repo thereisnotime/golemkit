@@ -12,7 +12,7 @@ import { equipGear } from './gear.ts'
 import { equipBestWeapon } from './combat.ts'
 import { gearNow } from './ranged.ts'
 import {
-  recoverDecision, tripCheck, recoveryReport, RECOVER_DEFAULTS,
+  recoverDecision, tripCheck, recoveryReport, lostWorth, RECOVER_DEFAULTS,
   type DeathSite, type LostItem, type RecoverWorld, type RecoverOptions, type RecoverDecision, type Pos3
 } from './recoverPlan.ts'
 
@@ -204,6 +204,7 @@ export async function recoverTrip (agent: Agent, bot: Bot, d: OwnDeath, signal: 
       deadline,
       remaining,
       health: bot.health,
+      valuable: lostWorth(d.lost) >= (o.valuableAt ?? RECOVER_DEFAULTS.valuableAt),
       ...(near ? { hostilesHere: hostileCounts(bot, at, 12), gear: gearNow(bot, agent), night: isNight(bot), ...(d.openSky !== undefined ? { openSky: d.openSky } : {}) } : {})
     }, o)
     if (!c.go) { why = c.why; ctl.abort() }

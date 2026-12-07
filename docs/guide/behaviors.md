@@ -1103,6 +1103,12 @@ Right after the respawn (once the report is in), the pure `recoverDecision`
 | the mobs at the spot need more gear than it has | wait, or skip when there is no time left to wait |
 | night, gear under `nightGear` and farther than `nightMaxDistance` | wait, or skip |
 
+A valuable drop (the lost items worth `valuableAt`, 20 by default: two pieces of diamond gear)
+is worth more risk: up to `valuableFreeThreat` threat points (3: a zombie and a skeleton at
+night) are walked into whatever the gear, night trips go three times `nightMaxDistance`, and the
+margin on arrival is `valuableMarginSeconds` (10). Pax respawned naked 53 blocks from its whole
+diamond kit with one zombie by it, waited three minutes and then gave it up.
+
 The mobs to expect are what the bot sees at the spot now when it is within 48 blocks, else the
 report's hostiles plus the killer (a creeper that blew it up is gone). They count as threat
 points: zombie 1, skeleton and creeper 1.5, witch and enderman 2, vindicator 2.5, piglin brute
@@ -1582,6 +1588,9 @@ After a death, goes back for the dropped things before they despawn (5 minutes):
 | `gearPerThreat` | number (0..50) | `12` | gear score needed per threat point above that |
 | `avoidPlayerKillers` | boolean | `true` | don't go back where a player killed it |
 | `maxWaterDepth` | number (0..64) | `8` | more water than this above the spot: give up |
+| `valuableAt` | number (0..1000) | `20` | lost items worth this much make the drop valuable (diamond gear 10 a piece, netherite, elytra, totem 15) |
+| `valuableFreeThreat` | number (0..10) | `3` | for a valuable drop: threat points fine with any gear, night trips 3x nightMaxDistance |
+| `valuableMarginSeconds` | number (5..120) | `10` | for a valuable drop: seconds to have left on arrival |
 | `radius` | number (2..24) | `10` | pick up drops this close to the spot |
 | `goHome` | boolean | `true` | go home afterwards |
 | `announce` | boolean | `true` | tell the owner what came back (or why not) |
