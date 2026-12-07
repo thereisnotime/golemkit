@@ -5,7 +5,7 @@ import { loadDotEnvOnce } from './definition.ts'
 loadDotEnvOnce()
 export { Agent, type AgentEvents, type HelpEventInfo, type ChatMessage, type ActionInfo, type ActOptions, type ActionCatalogEntry } from './agent.ts'
 export {
-  defineAction, noParams, ok, fail, sleep, checkAborted, ActionAbortedError, PRIORITY,
+  defineAction, noParams, ok, fail, sleep, breather, checkAborted, ActionAbortedError, PRIORITY,
   type ActionDef, type ActionContext, type ActionResult, type Caller
 } from './action.ts'
 export { defineSkill, type SkillDef } from './skill.ts'

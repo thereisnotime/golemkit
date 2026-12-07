@@ -113,6 +113,22 @@ export function checkAborted (signal: AbortSignal): void {
   if (signal.aborted) throw new ActionAbortedError(String(signal.reason ?? 'aborted'))
 }
 
+/**
+ * A breather for long loops: the returned function lets timers and sockets run (setImmediate) once
+ * `everyMs` of work has passed since the last time, and is a no-op otherwise. A loop whose steps
+ * only await promises that are already settled never gives the event loop a turn: the connection
+ * stops answering keep-alives and the server drops the bot (disconnect.timeout, ECONNRESET).
+ */
+export function breather (everyMs = 40): (signal?: AbortSignal) => Promise<void> {
+  let last = Date.now()
+  return async (signal) => {
+    if (Date.now() - last < everyMs) return
+    await new Promise<void>(resolve => setImmediate(resolve))
+    last = Date.now()
+    if (signal) checkAborted(signal)
+  }
+}
+
 /** Sleeps, rejecting early if the signal aborts. */
 export function sleep (ms: number, signal?: AbortSignal): Promise<void> {
   return new Promise((resolve, reject) => {

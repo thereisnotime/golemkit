@@ -7,7 +7,7 @@
 // blocks that are already right.
 import type { Bot } from 'mineflayer'
 import type { ActionContext, ActionResult, Agent } from '../core/index.ts'
-import { defineSkill, defineAction, z, ok, fail, checkAborted, sleep, fmtPos, goals, travel, materialSourcesSettings } from '../core/index.ts'
+import { defineSkill, defineAction, z, ok, fail, checkAborted, sleep, breather, fmtPos, goals, travel, materialSourcesSettings } from '../core/index.ts'
 import { vec, digBlock, DigRefusedError, gotoWithin, isReplaceable, findItem } from './world.ts'
 import { equipFor, inventoryCounts, ensureTool } from './toolkit.ts'
 import {
@@ -839,7 +839,9 @@ export async function buildStructure (ctx: BuildCtx, params: BuildParams): Promi
       return [[0, -1, 0], [0, 1, 0], [1, 0, 0], [-1, 0, 0], [0, 0, 1], [0, 0, -1]].some(([dx, dy, dz]) => solidAt({ x: c.x + dx!, y: c.y + dy!, z: c.z + dz! }))
     }
     const distOf = (c: WorldCell) => bot.entity.position.distanceTo(vec(bot, c.x + 0.5, c.y, c.z + 0.5))
+    const breathe = breather()
     for (let i = 0; i < todo.length; i++) {
+      await breathe(signal) // cells that fail fast never touch the socket: let keep-alives through
       const j = pickNearby(todo, i, groupOf, readyOf, c => cellInReach(bot, c), distOf)
       if (j !== i) todo.splice(i, 0, ...todo.splice(j, 1))
       const c = todo[i]!
@@ -1028,7 +1030,9 @@ async function qualityFix (ctx: BuildCtx, cells: WorldCell[], roles: Record<stri
   // what stands now seeds the order, so a missing floor block comes after a neighbour to click
   const solidAt = (p: Pos) => !isReplaceable(blockName(bot, p))
   const ordered = orderCells(solidCells(cells), roles, solidAt, solidAt)
+  const breathe = breather()
   for (const c of ordered) {
+    await breathe(signal)
     checkAborted(signal)
     if (unreachable?.has(`${c.x},${c.y},${c.z}`)) continue
     const r = roles[c.role]!
