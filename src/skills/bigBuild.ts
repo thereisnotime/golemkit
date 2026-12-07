@@ -102,7 +102,7 @@ export const blockAt = (ctx: Ctx, p: Pos) => ctx.bot.blockAt(vec(ctx.bot, p.x, p
 const key = (p: Pos) => `${p.x},${p.y},${p.z}`
 
 /** Fills the inventory for what a section still needs (creative): clears other slots, takes the rest. */
-async function restock (ctx: Ctx, todo: WorldCell[], roles: ReturnType<typeof resolveRoles>, keep?: RegExp): Promise<string> {
+async function restock (ctx: Ctx, todo: WorldCell[], roles: ReturnType<typeof resolveRoles>, keep?: RegExp): Promise<{ error: string, unknown: string[] }> {
   const { bot, signal } = ctx
   const need: Record<string, number> = {}
   for (const c of solidCells(todo)) { const item = roles[c.role]?.item; if (item) need[item] = (need[item] ?? 0) + 1 }
@@ -111,10 +111,11 @@ async function restock (ctx: Ctx, todo: WorldCell[], roles: ReturnType<typeof re
   if (plan.clear.length) await clearCreativeSlots(bot, signal, plan.clear)
   if (Object.keys(plan.take).length) {
     const r = await takeFromCreative(bot, signal, plan.take)
-    if (r.error) return r.error
-    if (r.unknown.length) return `unknown items: ${r.unknown.join(', ')}`
+    if (r.error) return { error: r.error, unknown: [] }
+    // an item the creative menu doesn't have (a design's water cells: "water" is no item): only its own cells wait
+    return { error: '', unknown: r.unknown }
   }
-  return ''
+  return { error: '', unknown: [] }
 }
 
 /** Cells to build with everything the section builder needs (a big build's section, a group unit). */
@@ -163,22 +164,28 @@ export async function buildCells (ctx: Ctx, j: CellsJob): Promise<string | null>
   const { signal, log } = ctx
   const keys = new Set(j.cells.map(key))
   let before = Infinity
+  const cannot = new Set<string>()
+  const note = () => (cannot.size ? ` (${[...cannot].join(', ')}: not in the creative menu, left)` : '')
   for (let a = 0; a < j.attempts; a++) {
     checkAborted(signal)
     const diff = cellsLeft(ctx, j)
     const left = todoCount(diff)
     if (!left && !diff.clear.length) return null
-    if (left >= before) return `${j.label} stopped at ${left} blocks to go`
+    if (left >= before) return `${j.label} stopped at ${left} blocks to go${note()}`
     before = left
-    const stockErr = await restock(ctx, [...diff.place, ...diff.dig], j.roles, j.keep)
-    if (stockErr) return `creative inventory: ${stockErr}`
-    const r = await buildStructure(ctx, { template: j.bp.name, blueprint: j.bp, x: j.origin.x, y: j.origin.y, z: j.origin.z, facing: j.facing, gather: false, path: false, only: c => keys.has(key(c)), foreign: j.leave ?? (p => j.marks.has(key(p))), owned: j.owns, skipBlocked: true })
+    const stock = await restock(ctx, [...diff.place, ...diff.dig], j.roles, j.keep)
+    if (stock.error) return `creative inventory: ${stock.error}`
+    const fresh = stock.unknown.filter(i => !cannot.has(i))
+    for (const i of fresh) cannot.add(i)
+    if (fresh.length) log.info('big build: not in the creative menu, building the rest', { part: j.label, items: fresh.join(', ') })
+    const placeable = (c: WorldCell) => keys.has(key(c)) && !(cannot.size && cannot.has(j.roles[c.role]?.item ?? ''))
+    const r = await buildStructure(ctx, { template: j.bp.name, blueprint: j.bp, x: j.origin.x, y: j.origin.y, z: j.origin.z, facing: j.facing, gather: false, path: false, only: placeable, foreign: j.leave ?? (p => j.marks.has(key(p))), owned: j.owns, skipBlocked: true })
     log.info('big build: section', { name: j.bp.name, part: j.label, ok: r.ok, result: r.message.slice(0, 200) })
     if (r.ok) return null
     if (/protected area|too close to spawn|won't build|may not dig/.test(r.message)) return r.message
   }
   const left = solidCells([...cellsLeft(ctx, j).place]).length
-  return left ? `${j.label}: ${left} blocks still missing after ${j.attempts} tries` : null
+  return left ? `${j.label}: ${left} blocks still missing after ${j.attempts} tries${note()}` : null
 }
 
 /** Gets near a build first when it is far: a flight, the pathfinder if that fails. */
