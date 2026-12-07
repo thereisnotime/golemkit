@@ -11,7 +11,7 @@ import { getHome, sameDimension, homeAway } from '../../../skills/navigation.ts'
 import { daylightMs } from '../../../skills/trip.ts'
 import { clockStopped } from '../../../skills/daylight.ts'
 import { shelteredHere } from '../../../skills/survival.ts'
-import { recentDeaths } from '../../../skills/search.ts'
+import { ownDeathSpots } from '../../../skills/recover.ts'
 
 /** Its own deaths this recent are places a leg goes round (a monument's guardians, a mob spawner). */
 const DANGER_MS = 6 * 3600_000
@@ -69,9 +69,8 @@ export const headHome = defineBehavior({
         shelterFails,
         blockedLegs: blocked,
         busy: homeAway(agent) ? 'no home on purpose (starting over)' : activeTrip(bot) ? 'on a trip' : Date.now() < pauseUntil ? 'backing off after legs that got nowhere' : null,
-        dangers: recentDeaths(agent)
-          .filter(d => d.player.toLowerCase() === bot.username.toLowerCase() && d.pos && Date.now() - d.at < DANGER_MS && (!d.dim || d.dim === bot.game?.dimension))
-          .map(d => ({ x: d.pos!.x, z: d.pos!.z }))
+        // its own deaths (recover keeps them; search.deaths is other players'), this dimension only
+        dangers: ownDeathSpots(agent, DANGER_MS).filter(d => !d.dimension || d.dimension === bot.game?.dimension)
       }
       const s = homewardStep(facts, settings())
       if (s.do === 'leg' || s.do === 'arrive' || s.do === 'shelter') going = true

@@ -118,6 +118,13 @@ function setup (agent: Agent, bot: Bot): () => void {
   return () => { scope.dispose() }
 }
 
+/** Own deaths (the last 5 this session) within `maxAgeMs` that have a position: places to keep away from. */
+export function ownDeathSpots (agent: Agent, maxAgeMs: number, now = Date.now()): { x: number, z: number, dimension?: string }[] {
+  return (states.get(agent)?.deaths ?? [])
+    .filter(d => d.pos && now - d.diedAt <= maxAgeMs)
+    .map(d => ({ x: d.pos!.x, z: d.pos!.z, ...(d.dimension ? { dimension: d.dimension } : {}) }))
+}
+
 /** The last own death within the despawn time, with the cause from the death report once it is there. */
 export function lastOwnDeath (agent: Agent, now = Date.now(), maxAgeMs = RECOVER_DEFAULTS.despawnMs): OwnDeath | null {
   const d = states.get(agent)?.deaths[0]
