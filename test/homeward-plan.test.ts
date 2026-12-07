@@ -4,7 +4,7 @@
 // without a step. Most tests draw many situations from a seeded random source.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { homewardStep, afterLeg, pointToward, headingTo, HOMEWARD_DEFAULTS, type HomewardFacts } from '../src/skills/homewardPlan.ts'
+import { homewardStep, afterLeg, pointToward, headingTo, segmentDistance, HOMEWARD_DEFAULTS, type HomewardFacts } from '../src/skills/homewardPlan.ts'
 import { tripStart, turnBackReason, homeBeyondDay, dayWalkBlocks, TRIP_DEFAULTS, DAYLIGHT_MS, type TripSample } from '../src/core/trip.ts'
 import { safetyPlan, type SafetySituation } from '../src/skills/safetyPlan.ts'
 
@@ -147,4 +147,33 @@ test('stay_safe never walks to a home it cannot reach within the horizon: at nig
     assert.match(d.refused.find(x => x.option === 'go_home')?.why ?? '', /not there within/)
     if (night && !threats.length) assert.equal(d.option, 'shelter', d.why)
   }
+})
+
+test('legs go round where it died lately: the guardians of an ocean monument on the way', () => {
+  // live 2026-12-07: Pax respawned at 575 43 and walked west into a monument at ~290 100 five times in 25 minutes
+  const deaths = [{ x: 324, z: 119 }, { x: 295, z: 102 }, { x: 286, z: 89 }, { x: 296, z: 119 }]
+  const straight = homewardStep(facts())
+  assert.equal(straight.do, 'leg')
+  if (straight.do !== 'leg') return
+  assert.ok(deaths.some(d => segmentDistance(d, facts().pos, straight.target) < S.dangerRadius), 'the straight leg goes right through it')
+  const round = homewardStep(facts({ dangers: deaths }))
+  assert.equal(round.do, 'leg')
+  if (round.do !== 'leg') return
+  assert.notEqual(round.detour, 0)
+  assert.ok(deaths.every(d => segmentDistance(d, facts().pos, round.target) >= S.dangerRadius), 'clear of every death spot')
+  assert.ok(dist(round.target, facts().home!) < dist(facts().pos, facts().home!), 'still gets closer to home')
+  assert.match(round.why, /died lately/)
+  // seeded: random death spots on the straight line, the leg never passes within the radius
+  const r = rng(7)
+  for (let i = 0; i < 200; i++) {
+    const pos = { x: between(r, -5000, 5000), z: between(r, -5000, 5000) }
+    const home = pointToward(pos, between(r, -180, 180), between(r, 1500, 5000))
+    const on = pointToward(pos, headingTo(pos, home), between(r, 100, 240))
+    const s = homewardStep({ pos, home, daylightMs: 600_000, dangers: [on] })
+    if (s.do === 'leg') assert.ok(segmentDistance(on, pos, s.target) >= S.dangerRadius)
+    else assert.equal(s.do, 'wait')
+  }
+  // ringed in on every side: it waits instead of walking into one
+  const ring = Array.from({ length: 12 }, (_, k) => pointToward(facts().pos, k * 30, 120))
+  assert.equal(homewardStep(facts({ dangers: ring })).do, 'wait')
 })

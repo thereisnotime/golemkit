@@ -947,7 +947,10 @@ wall in or pillar up), and on again in the morning, the way `start_over` walks i
 Within `arriveWithin` (48 blocks), or close enough to walk all of it before dusk, `go_home` does
 the last stretch. At dusk, with too little daylight for a 32-block leg, it starts none. A leg that
 moves under 16 blocks counts as blocked; the next ones go 40 and 80 degrees either side of the
-straight line, and after 5 in a row it stands back for 10 minutes. It scores 50 by day (above
+straight line, and after 5 in a row it stands back for 10 minutes. A leg doesn't pass within 80
+blocks of a place it died in the last 6 hours (Pax walked into an ocean monument's guardians
+five times in 25 minutes): it takes the first detour that keeps clear, up to 120 degrees off,
+and waits when none does. It scores 50 by day (above
 chores, tools, wood and keep_spawn_bed, below start_over, hunger and recover_drops) and 64 at night;
 it leaves trips and a start-over alone. The decisions are the pure planner `homewardStep`
 (`src/skills/homewardPlan.ts`).

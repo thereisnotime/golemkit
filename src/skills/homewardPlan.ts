@@ -30,6 +30,8 @@ export interface HomewardSettings {
   maxBlocked: number
   /** Detour angles tried after blocked legs, in order (degrees off the straight line home). */
   detours: number[]
+  /** A leg doesn't pass within this of a place it died lately (guardians by an ocean monument), blocks. */
+  dangerRadius: number
 }
 
 export const HOMEWARD_DEFAULTS: HomewardSettings = {
@@ -41,7 +43,8 @@ export const HOMEWARD_DEFAULTS: HomewardSettings = {
   duskS: 60,
   shelterTries: 3,
   maxBlocked: 5,
-  detours: [0, 40, -40, 80, -80]
+  detours: [0, 40, -40, 80, -80],
+  dangerRadius: 80
 }
 
 export interface HomewardFacts {
@@ -60,6 +63,8 @@ export interface HomewardFacts {
   blockedLegs?: number
   /** No home on purpose (start_over walking to a new base), or a trip under way: not its business. */
   busy?: string | null
+  /** Where it died lately (the behaviour passes the last few hours'): legs go round them. */
+  dangers?: XZ[]
 }
 
 export type HomewardStep =
@@ -110,9 +115,17 @@ export function homewardStep (f: HomewardFacts, s: HomewardSettings = HOMEWARD_D
   if (dist <= Math.max(s.arriveWithin, reach)) return { do: 'arrive', why: `home is ${Math.round(dist)} blocks off, there before dusk` }
   if (reach < s.minLeg) return { do: 'wait', why: `${Math.round((f.daylightMs ?? 0) / 1000)} s of daylight left: too little for a leg, under cover once it is dark` }
   const straight = headingTo(f.pos, f.home)
-  const detour = s.detours.length ? s.detours[(f.blockedLegs ?? 0) % s.detours.length]! : 0
-  const heading = straight + detour
   const blocks = Math.round(Math.min(reach, dist - s.arriveWithin / 2))
+  // the detour for the blocked legs so far, then the next ones, then wider ones: the first whose leg
+  // keeps clear of where it died lately (Pax walked into an ocean monument's guardians 5 times in 25 minutes)
+  const first = s.detours.length ? (f.blockedLegs ?? 0) % s.detours.length : 0
+  const tries = [...s.detours.slice(first), ...s.detours.slice(0, first), 100, -100, 120, -120]
+  if (!tries.length) tries.push(0)
+  const clear = (deg: number) => !(f.dangers ?? []).some(d => segmentDistance(d, f.pos, pointToward(f.pos, straight + deg, blocks)) < s.dangerRadius)
+  const detour = tries.find(clear)
+  if (detour === undefined) return { do: 'wait', why: `every way home from here passes where I died lately` }
+  const heading = straight + detour
+  const avoided = detour !== tries[0]
   // the time a leg may take: twice the walk at speed (paths wind, detours), at least a minute
   const minutes = Math.min(30, Math.max(1, Math.ceil(blocks / s.speed * 2 / 60)))
   return {
@@ -122,8 +135,17 @@ export function homewardStep (f: HomewardFacts, s: HomewardSettings = HOMEWARD_D
     minutes,
     heading,
     detour,
-    why: `${Math.round(dist)} blocks from home: a ${blocks}-block leg${detour ? ` (${detour > 0 ? '+' : ''}${detour} degrees round what blocked the last one)` : ''}`
+    why: `${Math.round(dist)} blocks from home: a ${blocks}-block leg${detour ? ` (${detour > 0 ? '+' : ''}${detour} degrees round ${avoided ? 'where I died lately' : 'what blocked the last one'})` : ''}`
   }
+}
+
+/** Distance from `p` to the segment a-b, blocks. Pure. */
+export function segmentDistance (p: XZ, a: XZ, b: XZ): number {
+  const dx = b.x - a.x
+  const dz = b.z - a.z
+  const len2 = dx * dx + dz * dz
+  const t = len2 ? Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.z - a.z) * dz) / len2)) : 0
+  return Math.hypot(p.x - (a.x + t * dx), p.z - (a.z + t * dz))
 }
 
 /** After a leg: blocked legs in a row (a leg that moved under `blockedMoved` blocks counts). Pure. */
