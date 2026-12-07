@@ -1739,7 +1739,7 @@ Keeps a stock of wood: by day, while it has fewer than `keep` logs (4 planks cou
 
 *work · priority npc (20) · needs `pickup_items`*
 
-Picks up dropped items lying nearby every so often (all items, or only the listed ones). Arm it while working so loot and drops don't despawn. Drops it ran out of air going for (pickup.maxAirBreaks times, items on the bottom of a lake) are left alone for pickup.unreachableMinutes.
+Picks up dropped items lying nearby every so often (all items, or only the listed ones). Arm it while working so loot and drops don't despawn. Drops it ran out of air going for (pickup.maxAirBreaks times, items on the bottom of a lake) are left alone for pickup.unreachableMinutes. Items an owner tosses to it come first (whatever the items filter says), and it thanks for them; when it can't get them it says why.
 
 | option | type | default | description |
 |---|---|---|---|
@@ -1802,7 +1802,7 @@ Keeps tools usable and moving up the tiers when the bot is idle: re-crafts a wor
 
 *survival · priority npc (20) · uses `obtain`, `craft`, `smelt`, `withdraw`, `chop_tree`, `collect`, `dig_mine`, `gather_seeds`, `hunt`, `shear`, `fish`, `tend_farm`, `start_farm`, `find_food`, `find_target` when present*
 
-Gets what the bot needs, most important first (settings requirements.goals): a weapon, food to carry, a bed (until the respawn point is at home), a pickaxe, blocks for a shelter, then stone and iron tools, a shield and iron armour. For each it works out the cheapest way from what is around (its chests, crafting, a reachable tree, stone, ore, animals, sheep, fishing, a farm) and does one step at a time. A goal it can't meet right now is passed over with the reason (no sheep in sight at night) instead of waiting on it.
+Gets what the bot needs, most important first (settings requirements.goals): a weapon, food to carry, a bed (until the respawn point is at home), a pickaxe, blocks for a shelter (and a shovel on snowy ground), then stone and iron tools, a shield and iron armour. For each it works out the cheapest way from what is around (its chests, crafting, a reachable tree, stone, ore, animals, sheep, fishing, a farm) and does one step at a time. A goal it can't meet right now is passed over with the reason (no sheep in sight at night) instead of waiting on it.
 
 | option | type | default | description |
 |---|---|---|---|

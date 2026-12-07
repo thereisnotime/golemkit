@@ -2,6 +2,9 @@ import type { Bot } from 'mineflayer'
 import type { Entity } from 'prismarine-entity'
 import { defineSkill, defineAction, z, ok, fail, goals, sleep, checkAborted, itemName, fmtPos, headInWater, oxygen, TravelUnderwaterError } from '../core/index.ts'
 import { gotoWithin } from './world.ts'
+import { watchGifts, takeDrops, shelterKindHere, giftsNear } from './gifts.ts'
+import { shelteredHere } from './survival.ts'
+import { itemsText, countsOf } from './giftPlan.ts'
 import { pickupSettings, newPickupMemory, recordAirBreak, dropUnreachable, prunePickupMemory, isAirBreak, PICKUP_DEFAULTS, type PickupMemory, type PickupSettings } from './pickupPlan.ts'
 
 /** Name of the item a dropped-item entity carries, or null if unknown. */
@@ -100,13 +103,24 @@ const pickupItems = defineAction({
     item: z.string().optional().describe('only pick up this item, e.g. oak_log; default everything')
   }),
   aliases: ['pickup'],
-  async run ({ bot, signal }, { radius, item }) {
+  async run ({ bot, agent, signal, log }, { radius, item }) {
     const any = bot.nearestEntity(e => e.name === 'item' && e.position.distanceTo(bot.entity.position) <= radius)
-    if (!any) return fail('no dropped items nearby')
-    if (!reachableDropsNear(bot, radius, item).length) return fail('the dropped items nearby are under water out of reach (ran out of air going for them)')
+    if (!any) return fail(`no dropped items within ${radius} blocks`)
+    const drops = reachableDropsNear(bot, radius, item)
+    if (!drops.length) return fail('the dropped items nearby are under water out of reach (ran out of air going for them)')
     if (bot.inventory.emptySlotCount() === 0) return fail('inventory is full')
+    // sealed in a pit or walled in at night: open the lid or a wall for drops it can reach that way, never walk out (giftPlan.ts)
+    const shelter = shelteredHere(bot, false, agent) ? shelterKindHere(bot) : 'none'
+    if (shelter !== 'none') {
+      const r = await takeDrops({ bot, agent, signal, log }, { radius, explain: false })
+      if (r.got) return ok(`picked up ${r.got} item${r.got === 1 ? '' : 's'} from inside my shelter`)
+      return fail(r.said ?? `couldn't get the dropped items from inside my shelter (${r.step.kind})`)
+    }
+    const what = itemsText(countsOf(drops.map(e => ({ item: droppedItemName(e), count: (() => { try { return e.getDroppedItem()?.count ?? 1 } catch { return 1 } })() }))))
     const got = await pickupNearby(bot, signal, { radius, item, maxMs: 60_000 })
-    return got ? ok(`picked up ${got} item${got === 1 ? '' : 's'}`) : fail('could not reach the dropped items')
+    if (got) return ok(`picked up ${got} item${got === 1 ? '' : 's'}`)
+    const near = bot.nearestEntity(e => e.name === 'item' && e.position.distanceTo(bot.entity.position) <= radius)
+    return fail(near ? `couldn't find a way to the ${what} at ${fmtPos(near.position)} (${Math.round(near.position.distanceTo(bot.entity.position))} blocks away)` : `the ${what} were gone before I got there`)
   }
 })
 
@@ -115,9 +129,10 @@ export const pickup = () => defineSkill({
   capabilities: ['move', 'inventory'],
   description: 'Picking up dropped items.',
   actions: [pickupItems],
-  setup (agent, client) {
+  setup (agent, client, scope) {
     const bot = client as Bot
     const log = agent.log.child('pickup')
+    watchGifts(agent, bot, scope, log)
     bindings.set(bot, { settings: () => pickupSettings((agent.settings as { pickup?: unknown } | undefined)?.pickup), log: m => log.info(m) })
     // the memory lives with the agent across reconnects; entity ids start over, so only the positions carry over
     let m = agentMemories.get(agent)
@@ -126,7 +141,11 @@ export const pickup = () => defineSkill({
     for (const r of m.records) r.ids = []
     memories.set(bot, m)
   },
-  observe: (_agent, bot) => ({
-    droppedItemsNearby: reachableDropsNear(bot as Bot, 12).length
-  })
+  observe: (agent, bot) => {
+    const gifts = giftsNear(bot as Bot, agent, 16)
+    return {
+      droppedItemsNearby: reachableDropsNear(bot as Bot, 12).length,
+      ...(gifts.length ? { giftsWaiting: `${itemsText(countsOf(gifts))} tossed by ${[...new Set(gifts.map(g => g.gift))].join(', ')}, still on the ground` } : {})
+    }
+  }
 })

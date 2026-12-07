@@ -4,6 +4,8 @@ import type { Block } from 'prismarine-block'
 import { z } from '../../../core/index.ts'
 import { defineBehavior } from '../../../brains/behaviors/types.ts'
 import { droppedItemName, unreachableDrop } from '../../../skills/pickup.ts'
+import { giftsNear, giftBookOf } from '../../../skills/gifts.ts'
+import { itemsText, countsOf, shouldSay } from '../../../skills/giftPlan.ts'
 import { CROPS, isMature } from '../../../skills/farming.ts'
 import { isPlaceFace, vec } from '../../../skills/world.ts'
 import { resolveCenter, isDay, countWhere, dist, flatDist } from './util.ts'
@@ -15,12 +17,16 @@ import { heldCounts } from '../../../skills/gear.ts'
 
 // ------------------------------------------------------------------ collect_drops
 
+/** collect_drops' score with an owner's toss lying around: above chores and tool upgrades (28-38), below stay_safe's night trips (48+). */
+export const GIFT_SCORE = 45
+
 export const collectDrops = defineBehavior({
   name: 'collect_drops',
   capabilities: ['move', 'inventory'],
   category: 'work',
   description: 'Picks up dropped items lying nearby every so often (all items, or only the listed ones). Arm it while working so loot and drops don\'t despawn. ' +
-    'Drops it ran out of air going for (pickup.maxAirBreaks times, items on the bottom of a lake) are left alone for pickup.unreachableMinutes.',
+    'Drops it ran out of air going for (pickup.maxAirBreaks times, items on the bottom of a lake) are left alone for pickup.unreachableMinutes. ' +
+    'Items an owner tosses to it come first (whatever the items filter says), and it thanks for them; when it can\'t get them it says why.',
   options: z.object({
     radius: z.number().min(2).max(32).default(12).describe('pick up drops this close'),
     items: z.array(z.string()).default([]).describe('only these items, e.g. oak_log,wheat; empty = everything'),
@@ -28,18 +34,32 @@ export const collectDrops = defineBehavior({
   }),
   requires: ['pickup_items'],
   priority: 'npc',
-  create (o) {
+  create (o, { agent }) {
     const wanted = (bot: Bot) => Object.values(bot.entities ?? {}).filter(e =>
       e.name === 'item' && e.position && bot.entity && e.position.distanceTo(bot.entity.position) <= o.radius &&
       (!o.items.length || o.items.includes(droppedItemName(e) ?? '')) &&
       !unreachableDrop(bot, e)) // given up on: ran out of air going for it (pickup.maxAirBreaks)
+    // an owner's toss (giftPlan.ts): picked up whatever the items filter says, ahead of chores
+    const gifts = (bot: Bot) => giftsNear(bot, agent, o.radius)
     return {
       cooldownMs: o.everySeconds * 1000,
       failureCooldownMs: 20_000,
       maxFailureCooldownMs: 120_000,
       // creative: every item is in the creative inventory, so drops aren't worth breaking off work for
-      score: ({ bot }) => bot.game?.gameMode !== 'creative' && bot.inventory?.emptySlotCount?.() !== 0 && wanted(bot).length ? 22 : 0,
+      score: ({ bot }) => {
+        if (bot.game?.gameMode === 'creative' || bot.inventory?.emptySlotCount?.() === 0) return 0
+        if (gifts(bot).length) return GIFT_SCORE
+        return wanted(bot).length ? 22 : 0
+      },
       async run (ctx) {
+        const given = gifts(ctx.bot)
+        if (given.length) {
+          const r = await ctx.act('pickup_items', { radius: o.radius })
+          const left = gifts(ctx.bot)
+          // the owner's gift still lies there: say why, in plain words (once a minute for the same words)
+          if (left.length && !r.ok && shouldSay(giftBookOf(agent), r.message, Date.now())) agent.say(`can't take your ${itemsText(countsOf(left))} yet: ${r.message}`)
+          return r
+        }
         if (!o.items.length) return ctx.act('pickup_items', { radius: o.radius })
         const names = [...new Set(wanted(ctx.bot).map(e => droppedItemName(e)).filter((n): n is string => !!n))]
         let last = null

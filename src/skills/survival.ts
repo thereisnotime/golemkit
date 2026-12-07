@@ -19,6 +19,7 @@ import { localMove, installLocalMove, situationHere, fillerBlock, pillarUp, isFi
 import { helpDesk } from '../brains/npc/help.ts'
 import { sealRead, sealSpotOffsets, type SealCell, type SealKit, type SealRead } from './sealPlan.ts'
 import { findStandable } from './navigation.ts'
+import { takeDrops } from './gifts.ts'
 
 export { fillerBlock, isFiller, pillarUp, isClimbingOut } from './localMove.ts'
 
@@ -407,7 +408,11 @@ const bunker = defineAction({
       const night = isNight(bot)
       const threat = bot.nearestEntity(e => (e.type === 'hostile' || e.name === 'phantom') && e.position.distanceTo(bot.entity.position) < 24)
       if (untilDay && !frozen ? !night : !threat) break
-      await sleep(3000, signal)
+      // an owner's toss on the lid: open it when safe, take it, close it again (giftPlan.ts)
+      if (sealed) {
+        try { await takeDrops(ctx, { radius: 8, onlyGifts: true, shelter: 'pit' }) } catch (e) { checkAborted(signal); log.debug('taking a gift failed', { error: (e as Error).message }) }
+      }
+      await sleep(1500, signal)
     }
     // Climb out with the local planner (it breaks the seal, into water above it too when there is
     // air for it), then check we're really back at the surface.

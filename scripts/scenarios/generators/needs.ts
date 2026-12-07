@@ -114,4 +114,30 @@ const bedNeeded: Generator = {
   }
 }
 
-export const NEEDS: Generator[] = [toolsFromScratch, woodBehindDrop, foodAnimals, bedNeeded]
+const foodOnLid: Generator = {
+  kind: 'food_on_lid',
+  category: 'needs',
+  description: 'sealed in a 3 deep pit at night, hungry (food 4 to 9) with no food, 2 to 6 bread or cooked meat lying on the lid (as if tossed to it); open the lid, take it, close it and eat until food is 4 higher',
+  make (rng, c, seed) {
+    const area = around(c, 16, G - 8, G + 8)
+    const food = rng.int(4, 9)
+    const item = rng.pick(['bread', 'cooked_beef', 'cooked_porkchop', 'baked_potato'])
+    const n = rng.int(2, 6)
+    const feet: P3 = { x: c.x, y: G - 2, z: c.z }
+    const build = [
+      ...resetGround(area, 8, 8),
+      ...fill({ x1: c.x, y1: G - 2, z1: c.z, x2: c.x, y2: G - 1, z2: c.z }, 'air'),
+      ...fill({ x1: c.x, y1: G, z1: c.z, x2: c.x, y2: G, z2: c.z }, 'dirt')
+    ]
+    const toss = `summon item ${c.x + 0.5} ${G + 1} ${c.z + 0.5} {Item:{id:"minecraft:${item}",count:${n}},PickupDelay:20,Tags:["${tag(seed)}"]}`
+    return {
+      title: `food ${food}, ${n} ${item} on the lid`,
+      timeLimitS: 180,
+      pass: 'reach',
+      setup: { origin: c, area, build, bot: { pos: feet, inventory: ['dirt 8'], food, home: ground(c) }, time: 18_000, afterSpawn: [toss], tag: tag(seed) },
+      goal: { type: 'food', atLeast: Math.min(20, food + 4) }
+    }
+  }
+}
+
+export const NEEDS: Generator[] = [toolsFromScratch, woodBehindDrop, foodAnimals, bedNeeded, foodOnLid]

@@ -19,6 +19,7 @@ import { pillarRefusalHere, wearOf } from './hazard.ts'
 import { burning } from './clutch.ts'
 import { placeAt, digBlock } from './world.ts'
 import { protectedHere } from './localMove.ts'
+import { takeDrops } from './gifts.ts'
 import { runInline, sprintAway } from './escape.ts'
 import { hasRanged, weaponFlags } from './weapons.ts'
 
@@ -260,7 +261,8 @@ export const ESCAPES = new Set<SafetyOption>(['flee', 'shelter', 'go_home'])
  * maxMinutes. With the clock stopped there is no morning: it waits for the mobs to leave, at most
  * safety.frozenHoldMinutes.
  */
-async function waitItOut (bot: Bot, agent: Agent, signal: AbortSignal, untilDay: boolean, maxMinutes: number): Promise<void> {
+async function waitItOut (ctx: ActionContext, untilDay: boolean, maxMinutes: number): Promise<void> {
+  const { bot, agent, signal } = ctx
   const t0 = Date.now()
   const until = t0 + maxMinutes * 60_000
   while (Date.now() < until) {
@@ -268,7 +270,9 @@ async function waitItOut (bot: Bot, agent: Agent, signal: AbortSignal, untilDay:
     const frozen = timeFrozen(agent)
     if (frozen && Date.now() - t0 >= safetyOf(agent).frozenHoldMinutes * 60_000) return
     if (untilDay && !frozen ? toDawnS(bot.time.timeOfDay) === 0 : !threatsAround(bot, 24).length) return
-    await sleep(3000, signal)
+    // an owner's toss just outside the wall: open it when safe, take it, close it again (giftPlan.ts)
+    try { await takeDrops(ctx, { radius: 8, onlyGifts: true, shelter: 'walls' }) } catch (e) { checkAborted(signal); ctx.log.debug('taking a gift failed', { error: (e as Error).message }) }
+    await sleep(1500, signal)
   }
 }
 
@@ -308,6 +312,7 @@ async function holdPillar (ctx: ActionContext, maxMs: number): Promise<void> {
   const s = retreatOf(agent)
   const flags = { ...weaponFlags(agent), strafe: false, maxChase: 0.5 }
   const start = Date.now()
+  let giftCheckedAt = 0
   while (Date.now() - start < maxMs) {
     checkAborted(signal)
     const near = threatsAround(bot, 6).map(t => bot.entities[t.id]).find(e => !!e && eyeReach(bot, e) <= 3)
@@ -315,7 +320,11 @@ async function holdPillar (ctx: ActionContext, maxMs: number): Promise<void> {
     if ((step === 'healed' || step === 'give_up') && !threatsAround(bot, 24).some(t => !t.ranged)) return
     if (near) await fightTarget(bot, near, signal, { maxMs: 1500, flags, tactical: false })
     else if (step === 'eat') await eatNow(bot, signal)
-    else await sleep(250, signal)
+    else {
+      // a gift below the pillar: say why it waits (giftPlan.ts), at most once a minute
+      if (Date.now() - giftCheckedAt > 3000) { giftCheckedAt = Date.now(); await takeDrops(ctx, { radius: 12, onlyGifts: true, shelter: 'pillar' }).catch(() => { checkAborted(signal) }) }
+      await sleep(250, signal)
+    }
   }
 }
 
@@ -380,7 +389,7 @@ export const shelterAction = defineAction({
     }
     const e = await enclose(ctx)
     if (!e.ok) return fail(pre + e.note)
-    await waitItOut(bot, agent, ctx.signal, p.untilDay, p.maxMinutes)
+    await waitItOut(ctx, p.untilDay, p.maxMinutes)
     return ok(`${pre}${e.note} at ${fmtPos(bot.entity.position)}, waited it out`)
   }
 })
