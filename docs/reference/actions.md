@@ -103,7 +103,7 @@ Search the blueprint libraries by text, tags, category, style, material, size an
 | `max_size` | integer (1..9007199254740991) |  |  | largest footprint side |
 | `max_height` | integer (1..9007199254740991) |  |  |  |
 | `max_blocks` | integer (1..9007199254740991) |  |  |  |
-| `size` | `small` \| `medium` \| `large` \| `huge` |  |  | small < 150 blocks, medium < 600, large < 3000, huge; 20+ tall or wide is at least large |
+| `size` | `small` \| `medium` \| `large` \| `huge` |  |  | small &lt; 150 blocks, medium &lt; 600, large &lt; 3000, huge; 20+ tall or wide is at least large |
 | `category` | `house` \| `farm` \| `defence` \| `castle` \| `decoration` \| `infrastructure` |  |  | only this category |
 | `style` | string |  |  | only this style: medieval, nordic, asian, desert, ice, nether, rustic, jungle... |
 | `feasibility` | `survival` \| `mostly` \| `creative` |  |  | survival: only what gather_materials can make and place as it is; mostly: also those needing a few special (decoration) blocks; creative: anything |
@@ -136,7 +136,7 @@ Decide which blueprint to build for a request, following the building policy (co
 | `max_size` | integer (1..9007199254740991) |  |  | largest footprint side |
 | `max_height` | integer (1..9007199254740991) |  |  |  |
 | `max_blocks` | integer (1..9007199254740991) |  |  |  |
-| `size` | `small` \| `medium` \| `large` \| `huge` |  |  | small < 150 blocks, medium < 600, large < 3000, huge; 20+ tall or wide is at least large |
+| `size` | `small` \| `medium` \| `large` \| `huge` |  |  | small &lt; 150 blocks, medium &lt; 600, large &lt; 3000, huge; 20+ tall or wide is at least large |
 | `category` | `house` \| `farm` \| `defence` \| `castle` \| `decoration` \| `infrastructure` |  |  | only this category |
 | `style` | string |  |  | only this style: medieval, nordic, asian, desert, ice, nether, rustic, jungle... |
 | `feasibility` | `survival` \| `mostly` \| `creative` |  |  | survival: only what gather_materials can make and place as it is; mostly: also those needing a few special (decoration) blocks; creative: anything |
@@ -191,7 +191,7 @@ Save a build in the world as a learned blueprint (owners only), so it can be bui
 
 ### `blueprint_design`
 
-Check and save a blueprint you designed, as YAML (or JSON) in the blueprint format (see blueprint_show small_house for an example): name, description, facing (entrance side), roles {name: {default: block, accept?: regex, kind?: block|door|attachment|furnish, optional?}}, palette {char: role | "role[facing=north]" | {block: oak_stairs, state: {...}}}, layers bottom to top, each a list of rows north to south, columns west to east; " " = don't care, "." = air, ^ v < > = stairs of the roof role. It is validated (format, size, real block names, every block placeable in order, nothing floating); problems come back so you can fix and call again. Data only, nothing runs.
+Check and save a blueprint you designed, as YAML (or JSON) in the blueprint format (see blueprint_show small_house for an example): name, description, facing (entrance side), roles {name: {default: block, accept?: regex, kind?: block|door|attachment|furnish, optional?}}, palette {char: role | "role[facing=north]" | {block: oak_stairs, state: {...}}}, layers bottom to top, each a list of rows north to south, columns west to east; " " = don't care, "." = air, ^ v &lt; &gt; = stairs of the roof role. It is validated (format, size, real block names, every block placeable in order, nothing floating); problems come back so you can fix and call again. Data only, nothing runs.
 
 *non-exclusive*
 
@@ -256,7 +256,7 @@ Walk up to a player and toss them food from the inventory (the best food, 1-2 it
 
 ## build_jobs
 
-Status and control of big build jobs (any big build: the ice palace, big blueprints), upkeep of finished ones and remembering blocks players add.
+Status and control of big build jobs (any big build: the ice palace, big blueprints), upkeep of finished ones, remembering blocks players add and sending hostile mobs away from the site.
 
 ### `build_status`
 
@@ -270,14 +270,14 @@ Progress of a big build job (the ice palace, a big blueprint): phase, sections d
 
 ### `build_job`
 
-Controls the big build job (owners): pause (a real pause that lasts across restarts), resume, stop (keeps what is built), skip <section>, redo <section>, sections (the list with what is done), swap <old_block> <new_block> (in the sections not built yet), change <knob=value ...> (re-makes a generated design such as the ice palace with new knobs, e.g. scale=0.8, for the sections not built yet; what is built stays). args holds the section number, the two blocks or the knobs; add job=<id or name> for another job than the active one.
+Controls the big build job (owners): pause (a real pause that lasts across restarts), resume, stop (keeps what is built), skip &lt;section&gt;, redo &lt;section&gt;, sections (the list with what is done), swap &lt;old_block&gt; &lt;new_block&gt; (in the sections not built yet), change &lt;knob=value ...&gt; (re-makes a generated design such as the ice palace with new knobs, e.g. scale=0.8, for the sections not built yet; what is built stays). args holds the section number, the two blocks or the knobs; add job=&lt;id or name&gt; for another job than the active one.
 
 *non-exclusive*
 
 | param | type | required | default | description |
 |---|---|---|---|---|
 | `op` | `pause` \| `resume` \| `stop` \| `skip` \| `redo` \| `sections` \| `swap` \| `change` | yes |  |  |
-| `args` | string |  |  | skip/redo: section number; swap: "<old> <new>"; change: "scale=0.8 useIce=false"; job=<id> picks another job |
+| `args` | string |  |  | skip/redo: section number; swap: "&lt;old&gt; &lt;new&gt;"; change: "scale=0.8 useIce=false"; job=&lt;id&gt; picks another job |
 
 ### `build_job_run`
 
@@ -296,6 +296,7 @@ Checks the last finished big build against its blueprint now and repairs missing
 | param | type | required | default | description |
 |---|---|---|---|---|
 | `job` | string |  |  | job id or name; default the last finished one |
+| `forget_marks` | boolean |  |  | owners: forget the blocks noted as player-made, so this check rebuilds those cells to the blueprint too |
 
 ## building
 
@@ -900,13 +901,13 @@ Puts a big build on the group work board so every bot of my group builds it toge
 
 ### `group_control`
 
-Stops, pauses or resumes my group's build job (owners). What is built stays.
+Stops, pauses or resumes my group's build job, or redoes its units on the current rules: redo runs every unit again (clears the site again too), redo_skipped only the ones given up on (owners). What is built stays.
 
 *non-exclusive*
 
 | param | type | required | default | description |
 |---|---|---|---|---|
-| `op` | `stop` \| `pause` \| `resume` | yes |  |  |
+| `op` | `stop` \| `pause` \| `resume` \| `redo` \| `redo_skipped` | yes |  |  |
 
 ### `group_build`
 
@@ -1087,7 +1088,7 @@ Get the materials for a job in one go: chops as many trees as needed (crafting a
 
 | param | type | required | default | description |
 |---|---|---|---|---|
-| `items` | object |  |  | item -> count, e.g. {"oak_planks": 64, "stick": 8, "door": 1} |
+| `items` | object |  |  | item -&gt; count, e.g. {"oak_planks": 64, "stick": 8, "door": 1} |
 | `template` | string |  |  | blueprint name (see build_plan) to gather everything it needs |
 | `material` | string |  |  | with template: the main block to use, e.g. spruce_planks or cobblestone |
 | `theme` | string |  |  | wood to build with: oak, spruce, birch, dark_oak...; default whatever wood the bot has most of |
@@ -1135,6 +1136,8 @@ Walking around: come, follow, goto.
 
 Walk to a player (default: whoever asked).
 
+*long-running*
+
 | param | type | required | default | description |
 |---|---|---|---|---|
 | `player` | string |  |  | player name; defaults to the requesting player |
@@ -1165,6 +1168,8 @@ Walk to block coordinates, any distance (long trips go in legs and can take minu
 ### `goto_player`
 
 Walk to where a player currently is (one-off, does not keep following).
+
+*long-running*
 
 | param | type | required | default | description |
 |---|---|---|---|---|
@@ -1313,7 +1318,7 @@ Tool progression: stone, iron and diamond tools.
 
 ### `upgrade_tools`
 
-Upgrade tools as far as possible right now: wooden pickaxe -> stone tools (mines the cobblestone) -> furnace from 8 cobblestone -> smelt iron (coal, or charcoal made from logs) -> iron tools -> diamond tools if it has diamonds. Covers pickaxe, sword, axe and shovel, armour optionally. Stops at the best tier it can reach and says what is missing (e.g. no iron ore seen). Safe mining: without a weapon, food (and a shield or armour if mining.gear asks) it only takes ore near the surface and says "not ready to mine: ..." instead of going into caves. In creative it just takes the tools.
+Upgrade tools as far as possible right now: wooden pickaxe -&gt; stone tools (mines the cobblestone) -&gt; furnace from 8 cobblestone -&gt; smelt iron (coal, or charcoal made from logs) -&gt; iron tools -&gt; diamond tools if it has diamonds. Covers pickaxe, sword, axe and shovel, armour optionally. Stops at the best tier it can reach and says what is missing (e.g. no iron ore seen). Safe mining: without a weapon, food (and a shield or armour if mining.gear asks) it only takes ore near the surface and says "not ready to mine: ..." instead of going into caves. In creative it just takes the tools.
 
 *long-running*
 

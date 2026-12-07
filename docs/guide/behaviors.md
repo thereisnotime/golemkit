@@ -1502,7 +1502,7 @@ Looks after food on its own when hungry (or hurt and too hungry to heal): eats w
 | option | type | default | description |
 |---|---|---|---|
 | `below` | number (1..20) | `14` | look for food when the food bar is below this (reflexes eat at 15 when food is carried) |
-| `healBelow` | number (0..20) | `14` | also look for food when health is below this and food is too low to heal (<18) |
+| `healBelow` | number (0..20) | `14` | also look for food when health is below this and food is too low to heal (&lt;18) |
 | `until` | number (1..20) | `18` | keep eating until the food bar reaches this |
 | `chests` | boolean | `true` | take food from its own chests |
 | `harvest` | boolean | `true` | harvest ripe crops on its own farms, village farms and the food places below |

@@ -26,6 +26,9 @@ for (const value of Object.values(skillExports)) {
   }
 }
 
+/** Prose for a Vue-rendered page: < and > outside `code` become entities (a "skip <section>" is not a tag). */
+const prose = (t: string | undefined): string => (t ?? '').split(/(`[^`]*`)/).map((part, i) => i % 2 ? part : part.replace(/</g, '&lt;').replace(/>/g, '&gt;')).join('')
+
 interface JsonProp { type?: string | string[], description?: string, default?: unknown, minimum?: number, maximum?: number, enum?: unknown[] }
 
 function paramRows (action: ActionDef): string[] {
@@ -36,7 +39,7 @@ function paramRows (action: ActionDef): string[] {
     const type = p.enum ? p.enum.map(v => `\`${String(v)}\``).join(' \\| ') : (Array.isArray(p.type) ? p.type.join(' \\| ') : p.type ?? 'any')
     const range = p.minimum !== undefined || p.maximum !== undefined ? ` (${p.minimum ?? ''}..${p.maximum ?? ''})` : ''
     const def = p.default !== undefined ? `\`${JSON.stringify(p.default)}\`` : ''
-    return `| \`${name}\` | ${type}${range} | ${required.has(name) && p.default === undefined ? 'yes' : ''} | ${def} | ${p.description ?? ''} |`
+    return `| \`${name}\` | ${type}${range} | ${required.has(name) && p.default === undefined ? 'yes' : ''} | ${def} | ${prose(p.description)} |`
   })
 }
 
@@ -68,9 +71,9 @@ const lines: string[] = [
 ]
 for (const s of sorted) {
   lines.push(`## ${s.name}`, '')
-  if (s.description) lines.push(s.description, '')
+  if (s.description) lines.push(prose(s.description), '')
   for (const a of s.actions ?? []) {
-    lines.push(`### \`${a.name}\``, '', a.description, '')
+    lines.push(`### \`${a.name}\``, '', prose(a.description), '')
     lines.push(flags(a).trimEnd())
     const rows = paramRows(a)
     if (rows.length) {
@@ -84,7 +87,7 @@ for (const s of sorted) {
 // The behaviours brain registers its actions itself (they exist on bots with behaviorsBrain()).
 lines.push('## behaviors (brain)', '', 'Registered by `behaviorsBrain()`, see [Behaviours](../guide/behaviors.md).', '')
 for (const a of behaviorActions) {
-  lines.push(`### \`${a.name}\``, '', a.description, '', flags(a).trimEnd())
+  lines.push(`### \`${a.name}\``, '', prose(a.description), '', flags(a).trimEnd())
   const rows = paramRows(a)
   lines.push('', ...(rows.length ? ['| param | type | required | default | description |', '|---|---|---|---|---|', ...rows] : ['No parameters.']), '')
 }
@@ -100,13 +103,13 @@ if (existsSync(GUIDE)) {
   for (const d of reg.list()) {
     const level = d.priority ?? 'npc'
     const needs = [...(d.requires ?? []).map(r => `\`${r}\``), d.needs?.dig ? 'digging' : '', d.needs?.place ? 'block placing' : ''].filter(Boolean)
-    lib.push(`### \`${d.name}\``, '', `*${d.category} · priority ${level} (${LEVELS[level]})${needs.length ? ` · needs ${needs.join(', ')}` : ''}${d.uses?.length ? ` · uses ${d.uses.map(u => `\`${u}\``).join(', ')} when present` : ''}*`, '', d.description, '')
+    lib.push(`### \`${d.name}\``, '', `*${d.category} · priority ${level} (${LEVELS[level]})${needs.length ? ` · needs ${needs.join(', ')}` : ''}${d.uses?.length ? ` · uses ${d.uses.map(u => `\`${u}\``).join(', ')} when present` : ''}*`, '', prose(d.description), '')
     const schema = z.toJSONSchema(reg.schema(d.name), { io: 'input' }) as { properties?: Record<string, JsonProp & { items?: { enum?: unknown[] } }> }
     const rows = Object.entries(schema.properties ?? {}).filter(([k]) => k !== 'priority').map(([k, p]) => {
       const type = p.enum ? p.enum.map(v => `\`${String(v)}\``).join(' \\| ') : p.type === 'array' ? `list${p.items?.enum ? ` of ${p.items.enum.join(', ')}` : ''}` : (Array.isArray(p.type) ? p.type.join(' \\| ') : p.type ?? 'any')
       const range = p.minimum !== undefined || p.maximum !== undefined ? ` (${p.minimum ?? ''}..${p.maximum ?? ''})` : ''
       const def = p.default !== undefined ? `\`${JSON.stringify(p.default)}\`` : ''
-      return `| \`${k}\` | ${type}${range} | ${def} | ${p.description ?? ''} |`
+      return `| \`${k}\` | ${type}${range} | ${def} | ${prose(p.description)} |`
     })
     lib.push(...(rows.length ? ['| option | type | default | description |', '|---|---|---|---|', ...rows] : ['No options.']), '')
   }
