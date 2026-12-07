@@ -10,7 +10,7 @@ scopeNote: "Generated from the skills: most are Minecraft; the journal and confi
 Every action is a chat command (`!name args`), an LLM tool and a typed call (`agent.act(name, params)`).
 Positional chat arguments follow the parameter order below; `key=value` works too.
 
-33 skills, 159 actions.
+33 skills, 160 actions.
 
 ## base_projects
 
@@ -297,6 +297,17 @@ Checks the last finished big build against its blueprint now and repairs missing
 |---|---|---|---|---|
 | `job` | string |  |  | job id or name; default the last finished one |
 | `forget_marks` | boolean |  |  | owners: forget the blocks noted as player-made, so this check rebuilds those cells to the blueprint too |
+
+### `scan_blocks`
+
+Finds every block of one kind (default water) in a box and says where they are, grouped into clusters with their size and corners ("1187 water in 3 places: ..."). Read-only. Without a box: the group's or my current (or last) build site. Only loaded chunks are read, so stand near the place.
+
+*non-exclusive*
+
+| param | type | required | default | description |
+|---|---|---|---|---|
+| `block` | string |  | `"water"` | block name, e.g. water, lava, cobblestone, ice |
+| `box` | string |  |  | "x1 y1 z1 x2 y2 z2"; default the build site |
 
 ## building
 

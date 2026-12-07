@@ -2837,6 +2837,7 @@
       "build_job",
       "build_job_run (internal)",
       "build_upkeep",
+      "scan_blocks",
       "build_road",
       "connect_buildings",
       "remove_road",
@@ -5182,6 +5183,27 @@
         "longRunning": false
       },
       {
+        "name": "scan_blocks",
+        "description": "Finds every block of one kind (default water) in a box and says where they are, grouped into clusters with their size and corners (\"1187 water in 3 places: ...\"). Read-only. Without a box: the group's or my current (or last) build site. Only loaded chunks are read, so stand near the place.",
+        "inputSchema": {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "type": "object",
+          "properties": {
+            "block": {
+              "default": "water",
+              "description": "block name, e.g. water, lava, cobblestone, ice",
+              "type": "string"
+            },
+            "box": {
+              "description": "\"x1 y1 z1 x2 y2 z2\"; default the build site",
+              "type": "string"
+            }
+          }
+        },
+        "exclusive": false,
+        "longRunning": false
+      },
+      {
         "name": "build_road",
         "description": "Plan and build a road with proper stairs between two places, like a person would: straight flights, stairs only on straight stretches (every stair facing up), flat landings at turns, switchbacks on steep slopes, a base filled down to the ground, head-room cut, wall railings where the drop beside it is 2 or more, never through buildings, trees or protected areas, joining existing roads at T-junctions. From the bot (or from_x/from_z, or `from` = a saved place or player) to x y z (or `to`). A point next to a door starts or ends straight out of that door. dry_run=true only plans and lists the materials. redo (a road id from road_list) builds a removed road again. Survival gathers stone bricks first; creative builds by hand or with commands.",
         "inputSchema": {
@@ -7152,7 +7174,7 @@
         "longRunning": false
       }
     ],
-    "help": "commands: !pos !hp !stop !say !config_list !config_get !config_set !config_reset !come !follow !goto !goto_player !look_at !jump !attack !guard !shelter !hunt !gear_up !pvp !attack_player !spare_player !hunt_player !pvp_list !eat !sleep !wake !pillar !climb_out !bunker !get_down !inventory !drop !equip !collect !recall_events !last_death !history !goto_death !protect !feed_player !wander !set_home !go_home !remember_place !forget_place !places !goto_place !flee !prepare_trip !craft !smelt !deposit !withdraw !list_container !check_chests !where_stored !place_chest !harvest !plant !till !find_food !start_farm !tend_farm !gather_seeds !forage !breed !repair_farm !plot_farm !fish !food_sources !find_target !bring_item !fetch_drops !chop_tree !place_block !break_block !build !build_plan !build_status !build_job !build_upkeep !build_road !connect_buildings !remove_road !road_list !blueprint_list !blueprint_search !blueprint_show !blueprint_pick !blueprint_import !blueprint_capture !blueprint_design !blueprint_delete !blueprint_rename !gather_materials !upgrade_tools !dig_mine !obtain !pickup_items !we_status !we_select !we_set !we_replace !we_walls !we_outline !we_hollow !we_copy !we_cut !we_paste !we_rotate !we_flip !we_undo !we_redo !we_schem_list !we_schem_load !we_schem_save !we_raw !we_build !place_bed !set_spawn !shear !light_up !recover_items !projects !project !plan_base !work_on_base !check_base !secure_base !start_over !mods !mod_items !creative_get !status !reload !autonomy (!help <command> for details)"
+    "help": "commands: !pos !hp !stop !say !config_list !config_get !config_set !config_reset !come !follow !goto !goto_player !look_at !jump !attack !guard !shelter !hunt !gear_up !pvp !attack_player !spare_player !hunt_player !pvp_list !eat !sleep !wake !pillar !climb_out !bunker !get_down !inventory !drop !equip !collect !recall_events !last_death !history !goto_death !protect !feed_player !wander !set_home !go_home !remember_place !forget_place !places !goto_place !flee !prepare_trip !craft !smelt !deposit !withdraw !list_container !check_chests !where_stored !place_chest !harvest !plant !till !find_food !start_farm !tend_farm !gather_seeds !forage !breed !repair_farm !plot_farm !fish !food_sources !find_target !bring_item !fetch_drops !chop_tree !place_block !break_block !build !build_plan !build_status !build_job !build_upkeep !scan_blocks !build_road !connect_buildings !remove_road !road_list !blueprint_list !blueprint_search !blueprint_show !blueprint_pick !blueprint_import !blueprint_capture !blueprint_design !blueprint_delete !blueprint_rename !gather_materials !upgrade_tools !dig_mine !obtain !pickup_items !we_status !we_select !we_set !we_replace !we_walls !we_outline !we_hollow !we_copy !we_cut !we_paste !we_rotate !we_flip !we_undo !we_redo !we_schem_list !we_schem_load !we_schem_save !we_raw !we_build !place_bed !set_spawn !shear !light_up !recover_items !projects !project !plan_base !work_on_base !check_base !secure_base !start_over !mods !mod_items !creative_get !status !reload !autonomy (!help <command> for details)"
   },
   "variant:villager": {
     "actions": [
@@ -7241,6 +7263,7 @@
       "build_job",
       "build_job_run (internal)",
       "build_upkeep",
+      "scan_blocks",
       "build_road",
       "connect_buildings",
       "remove_road",
@@ -9323,6 +9346,27 @@
         "longRunning": false
       },
       {
+        "name": "scan_blocks",
+        "description": "Finds every block of one kind (default water) in a box and says where they are, grouped into clusters with their size and corners (\"1187 water in 3 places: ...\"). Read-only. Without a box: the group's or my current (or last) build site. Only loaded chunks are read, so stand near the place.",
+        "inputSchema": {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "type": "object",
+          "properties": {
+            "block": {
+              "default": "water",
+              "description": "block name, e.g. water, lava, cobblestone, ice",
+              "type": "string"
+            },
+            "box": {
+              "description": "\"x1 y1 z1 x2 y2 z2\"; default the build site",
+              "type": "string"
+            }
+          }
+        },
+        "exclusive": false,
+        "longRunning": false
+      },
+      {
         "name": "build_road",
         "description": "Plan and build a road with proper stairs between two places, like a person would: straight flights, stairs only on straight stretches (every stair facing up), flat landings at turns, switchbacks on steep slopes, a base filled down to the ground, head-room cut, wall railings where the drop beside it is 2 or more, never through buildings, trees or protected areas, joining existing roads at T-junctions. From the bot (or from_x/from_z, or `from` = a saved place or player) to x y z (or `to`). A point next to a door starts or ends straight out of that door. dry_run=true only plans and lists the materials. redo (a road id from road_list) builds a removed road again. Survival gathers stone bricks first; creative builds by hand or with commands.",
         "inputSchema": {
@@ -11219,7 +11263,7 @@
         "longRunning": false
       }
     ],
-    "help": "commands: !pos !hp !stop !say !come !follow !goto !goto_player !look_at !jump !attack !guard !shelter !hunt !gear_up !pvp !attack_player !spare_player !hunt_player !pvp_list !eat !sleep !wake !pillar !climb_out !bunker !get_down !inventory !drop !equip !wander !set_home !go_home !remember_place !forget_place !places !goto_place !flee !prepare_trip !craft !smelt !deposit !withdraw !list_container !check_chests !where_stored !place_chest !harvest !plant !till !find_food !start_farm !tend_farm !gather_seeds !forage !breed !repair_farm !plot_farm !fish !food_sources !find_target !bring_item !fetch_drops !chop_tree !place_block !break_block !build !build_plan !build_status !build_job !build_upkeep !build_road !connect_buildings !remove_road !road_list !blueprint_list !blueprint_search !blueprint_show !blueprint_pick !blueprint_import !blueprint_capture !blueprint_design !blueprint_delete !blueprint_rename !gather_materials !upgrade_tools !dig_mine !obtain !pickup_items !we_status !we_select !we_set !we_replace !we_walls !we_outline !we_hollow !we_copy !we_cut !we_paste !we_rotate !we_flip !we_undo !we_redo !we_schem_list !we_schem_load !we_schem_save !we_raw !we_build !place_bed !set_spawn !shear !light_up !recover_items !projects !project !plan_base !work_on_base !check_base !secure_base !start_over !status !reload !autonomy (!help <command> for details)"
+    "help": "commands: !pos !hp !stop !say !come !follow !goto !goto_player !look_at !jump !attack !guard !shelter !hunt !gear_up !pvp !attack_player !spare_player !hunt_player !pvp_list !eat !sleep !wake !pillar !climb_out !bunker !get_down !inventory !drop !equip !wander !set_home !go_home !remember_place !forget_place !places !goto_place !flee !prepare_trip !craft !smelt !deposit !withdraw !list_container !check_chests !where_stored !place_chest !harvest !plant !till !find_food !start_farm !tend_farm !gather_seeds !forage !breed !repair_farm !plot_farm !fish !food_sources !find_target !bring_item !fetch_drops !chop_tree !place_block !break_block !build !build_plan !build_status !build_job !build_upkeep !scan_blocks !build_road !connect_buildings !remove_road !road_list !blueprint_list !blueprint_search !blueprint_show !blueprint_pick !blueprint_import !blueprint_capture !blueprint_design !blueprint_delete !blueprint_rename !gather_materials !upgrade_tools !dig_mine !obtain !pickup_items !we_status !we_select !we_set !we_replace !we_walls !we_outline !we_hollow !we_copy !we_cut !we_paste !we_rotate !we_flip !we_undo !we_redo !we_schem_list !we_schem_load !we_schem_save !we_raw !we_build !place_bed !set_spawn !shear !light_up !recover_items !projects !project !plan_base !work_on_base !check_base !secure_base !start_over !status !reload !autonomy (!help <command> for details)"
   },
   "profile:apprentice": {
     "actions": [
@@ -13089,6 +13133,7 @@
       "build_job",
       "build_job_run (internal)",
       "build_upkeep",
+      "scan_blocks",
       "build_road",
       "connect_buildings",
       "remove_road",
@@ -15434,6 +15479,27 @@
         "longRunning": false
       },
       {
+        "name": "scan_blocks",
+        "description": "Finds every block of one kind (default water) in a box and says where they are, grouped into clusters with their size and corners (\"1187 water in 3 places: ...\"). Read-only. Without a box: the group's or my current (or last) build site. Only loaded chunks are read, so stand near the place.",
+        "inputSchema": {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "type": "object",
+          "properties": {
+            "block": {
+              "default": "water",
+              "description": "block name, e.g. water, lava, cobblestone, ice",
+              "type": "string"
+            },
+            "box": {
+              "description": "\"x1 y1 z1 x2 y2 z2\"; default the build site",
+              "type": "string"
+            }
+          }
+        },
+        "exclusive": false,
+        "longRunning": false
+      },
+      {
         "name": "build_road",
         "description": "Plan and build a road with proper stairs between two places, like a person would: straight flights, stairs only on straight stretches (every stair facing up), flat landings at turns, switchbacks on steep slopes, a base filled down to the ground, head-room cut, wall railings where the drop beside it is 2 or more, never through buildings, trees or protected areas, joining existing roads at T-junctions. From the bot (or from_x/from_z, or `from` = a saved place or player) to x y z (or `to`). A point next to a door starts or ends straight out of that door. dry_run=true only plans and lists the materials. redo (a road id from road_list) builds a removed road again. Survival gathers stone bricks first; creative builds by hand or with commands.",
         "inputSchema": {
@@ -17404,6 +17470,6 @@
         "longRunning": false
       }
     ],
-    "help": "commands: !pos !hp !stop !say !config_list !config_get !config_set !config_reset !come !follow !goto !goto_player !look_at !jump !attack !guard !shelter !hunt !gear_up !pvp !attack_player !spare_player !hunt_player !pvp_list !eat !sleep !wake !pillar !climb_out !bunker !get_down !inventory !drop !equip !collect !recall_events !last_death !history !goto_death !protect !feed_player !wander !set_home !go_home !remember_place !forget_place !places !goto_place !flee !prepare_trip !craft !smelt !deposit !withdraw !list_container !check_chests !where_stored !place_chest !harvest !plant !till !find_food !start_farm !tend_farm !gather_seeds !forage !breed !repair_farm !plot_farm !fish !food_sources !find_target !bring_item !fetch_drops !chop_tree !place_block !break_block !build !build_plan !build_status !build_job !build_upkeep !build_road !connect_buildings !remove_road !road_list !blueprint_list !blueprint_search !blueprint_show !blueprint_pick !blueprint_import !blueprint_capture !blueprint_design !blueprint_delete !blueprint_rename !gather_materials !upgrade_tools !dig_mine !obtain !pickup_items !we_status !we_select !we_set !we_replace !we_walls !we_outline !we_hollow !we_copy !we_cut !we_paste !we_rotate !we_flip !we_undo !we_redo !we_schem_list !we_schem_load !we_schem_save !we_raw !we_build !place_bed !set_spawn !shear !light_up !recover_items !projects !project !plan_base !work_on_base !check_base !secure_base !start_over !mods !mod_items !creative_get !status !reload !autonomy (!help <command> for details)"
+    "help": "commands: !pos !hp !stop !say !config_list !config_get !config_set !config_reset !come !follow !goto !goto_player !look_at !jump !attack !guard !shelter !hunt !gear_up !pvp !attack_player !spare_player !hunt_player !pvp_list !eat !sleep !wake !pillar !climb_out !bunker !get_down !inventory !drop !equip !collect !recall_events !last_death !history !goto_death !protect !feed_player !wander !set_home !go_home !remember_place !forget_place !places !goto_place !flee !prepare_trip !craft !smelt !deposit !withdraw !list_container !check_chests !where_stored !place_chest !harvest !plant !till !find_food !start_farm !tend_farm !gather_seeds !forage !breed !repair_farm !plot_farm !fish !food_sources !find_target !bring_item !fetch_drops !chop_tree !place_block !break_block !build !build_plan !build_status !build_job !build_upkeep !scan_blocks !build_road !connect_buildings !remove_road !road_list !blueprint_list !blueprint_search !blueprint_show !blueprint_pick !blueprint_import !blueprint_capture !blueprint_design !blueprint_delete !blueprint_rename !gather_materials !upgrade_tools !dig_mine !obtain !pickup_items !we_status !we_select !we_set !we_replace !we_walls !we_outline !we_hollow !we_copy !we_cut !we_paste !we_rotate !we_flip !we_undo !we_redo !we_schem_list !we_schem_load !we_schem_save !we_raw !we_build !place_bed !set_spawn !shear !light_up !recover_items !projects !project !plan_base !work_on_base !check_base !secure_base !start_over !mods !mod_items !creative_get !status !reload !autonomy (!help <command> for details)"
   }
 }
