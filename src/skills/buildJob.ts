@@ -25,6 +25,7 @@ import { loadJobs, updateJob, jobById, resolveDesign, designKnobs, registerJobRu
 import { groupBoard } from '../core/group/boardStore.ts'
 import { updateBoardMarks } from '../core/group/boardPlan.ts'
 import { groupStatusLine } from './groupBuild.ts'
+import { setupEviction } from './evict.ts'
 
 type Ctx = Pick<ActionContext, 'bot' | 'agent' | 'signal' | 'log' | 'player' | 'caller'>
 type Box = { min: XYZ, max: XYZ }
@@ -445,9 +446,9 @@ function setupJobs (agent: Agent, bot: Bot, scope: Scope): void {
 export const buildJobs = () => defineSkill({
   name: 'build_jobs',
   capabilities: ['move', 'place'],
-  description: 'Status and control of big build jobs (any big build: the ice palace, big blueprints), upkeep of finished ones and remembering blocks players add.',
+  description: 'Status and control of big build jobs (any big build: the ice palace, big blueprints), upkeep of finished ones, remembering blocks players add and sending hostile mobs away from the site.',
   actions: [buildStatus, buildJob, buildJobRun, buildUpkeep],
-  setup (agent, bot, scope) { setupJobs(agent, bot as Bot, scope) },
+  setup (agent, bot, scope) { setupJobs(agent, bot as Bot, scope); setupEviction(agent, bot as Bot, scope) },
   headline: agent => buildHeadline(agent),
   observe (agent) {
     const j = loadJobs(agent).active

@@ -81,6 +81,29 @@ and builds the change. And when the last pass left blocks it couldn't repair, ea
 one go at them straight away, since new code may be what fixes them. A pass cut short by a
 reload or another action carries on from its last section as soon as the bot is free.
 
+## Evicting hostile mobs
+
+A mob standing in a build cell makes the server refuse the placement, and hostile mobs attack the
+builders. With `build.evictHostiles.enabled` on (the default) a creative builder with an active
+build site (its own running or paused job, or its group's job) sends the hostile mobs near the
+site far away with a server command, so it needs operator rights. Every `every` seconds (20) it
+looks for hostile mobs in its own entity list within `radius` blocks (48) of the site box, takes
+the nearest `perRun` (6) and sends each with `/spreadplayers <x> <z> 0 16 false <uuid>` to a spot
+`distance` blocks (200) from the site centre, in the direction that keeps them furthest from
+players (the server puts them on safe ground there). One log line per run says how many and which
+types (`evict hostiles`).
+
+It never attacks anything and only teleports. Players, villagers, golems, animals, pets (an owner
+or the tamed flag), named (name tag) and leashed mobs are never touched, nor neutral mobs
+(endermen, piglins) unless `types` lists them, nor bosses and structure mobs (dragon, wither,
+elder guardian, shulker, warden). `types` (comma separated) limits it to those mob names. With
+`withoutSite` on it also runs around the bot when there is no build site. It only runs in the
+Overworld (`/spreadplayers` picks the top block, the Nether's roof). In a group only one bot does
+it for the shared site: the first by name of the members seen on the board in the last two
+minutes. When the server refuses the command (not an operator) it logs that once and waits
+`backoffMinutes` (60) before trying again. The rules are in `src/skills/evictPlan.ts`
+(`planEviction`, unit tests in `test/evict-plan.test.ts`), the timer in `src/skills/evict.ts`.
+
 ## Migration
 
 The first read after the update turns the palace's old `palace.build` (and the site from
@@ -89,7 +112,8 @@ resumes at the same section. `palace.build` is left in storage but no longer wri
 
 ## Toggles
 
-`build.upkeep`, `build.upkeepMinutes`, `build.watch`, `build.jobMinBlocks`, `build.sectionBlocks`
+`build.upkeep`, `build.upkeepMinutes`, `build.watch`, `build.jobMinBlocks`, `build.sectionBlocks`,
+`build.evictHostiles.*`
 (see [live config](./live-config)).
 
 ## Several bots on one build

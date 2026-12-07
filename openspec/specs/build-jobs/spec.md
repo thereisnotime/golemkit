@@ -92,3 +92,31 @@ job's site SHALL not be marked, and its cell falls back to the natural-block rul
 #### Scenario: The owner puts dirt in the palace
 - **WHEN** the owner swings within reach and a dirt block appears in a palace cell
 - **THEN** the cell is not marked and the bot digs the dirt like natural ground
+
+### Requirement: Hostile mobs sent away from the site
+With `build.evictHostiles.enabled` on (the default), a creative builder with an active build site
+(its own running or paused job, or its group's job) SHALL, every `build.evictHostiles.every`
+seconds, send the hostile mobs within `build.evictHostiles.radius` of the site box
+`build.evictHostiles.distance` blocks away with `/spreadplayers` by UUID, in the direction that
+keeps them furthest from players, at most `build.evictHostiles.perRun` per run, and log one line
+per run with the count and the types. It SHALL never attack and never touch players, villagers,
+golems, animals, pets (owner or tamed flag), named or leashed mobs, neutral mobs (unless listed in
+`build.evictHostiles.types`) or bosses. In a group only one bot SHALL do it: the first by name of
+the members seen in the last two minutes. A refused command (no operator rights) SHALL be logged
+once and the bot SHALL not try again for `build.evictHostiles.backoffMinutes`.
+
+#### Scenario: Zombie in a build cell
+- **WHEN** a zombie stands in the ice palace site and no player is about
+- **THEN** the builder sends `/spreadplayers <x> <z> 0 16 false <uuid>` for a spot 200 blocks from the site and logs "evict hostiles" with "zombie"
+
+#### Scenario: A named skeleton and a tamed wolf
+- **WHEN** a skeleton with a name tag and a tamed wolf are next to the cathedral
+- **THEN** neither is sent away
+
+#### Scenario: Two cathedral bots
+- **WHEN** Jax and Rax both work on the group's cathedral and both were seen on the board lately
+- **THEN** only Jax sends mobs away
+
+#### Scenario: Not an operator
+- **WHEN** the first command's reply says the bot has no permission
+- **THEN** the bot logs it once and sends no eviction command for the next 60 minutes
