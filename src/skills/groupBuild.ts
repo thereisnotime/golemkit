@@ -118,7 +118,8 @@ const groupPost = defineAction({
     const g = generatedDesigns().find(x => x.name === p.design)
     let knobs: Record<string, string | number | boolean> = {}
     if (g) {
-      const parsed = parseKnobText(p.knobs ?? '', g.info.knobs ?? {})
+      // no knobs given: the design's defaults ("build colosseum here" sends none)
+      const parsed = p.knobs?.trim() ? parseKnobText(p.knobs, g.info.knobs ?? {}) : { values: {}, problems: [] }
       if (parsed.problems.length) return fail(parsed.problems.join('; '))
       knobs = knobValues(g.info, agent, parsed.values)
     }
