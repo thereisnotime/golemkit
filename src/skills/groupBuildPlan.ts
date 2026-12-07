@@ -240,10 +240,13 @@ const FACINGS = ['north', 'south', 'east', 'west']
 export function parseGroupOrder (body: string, words: readonly string[], designs: Readonly<Record<string, string>> = {}): GroupOrder | null {
   const t = body.toLowerCase().replace(/[’`´]/g, "'")
   const named = words.some(w => new RegExp(`\\b${w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`).test(t))
-  // another design by name ("build the colosseum here"), spelling slips allowed: only for build orders
-  const other = named ? null : designNamed(t, designs)
+  // another design by name ("build the colosseum here"), spelling slips allowed: only for build
+  // orders. The group's own words don't count for it, so "build the cologne cathedral here" is
+  // Cologne's even for a group whose words are "cathedral" and "brasilia".
+  const rest = named ? words.reduce((acc, w) => acc.replace(new RegExp(`\\b${w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'g'), ' '), t) : t
+  const other = designNamed(rest, designs)
   if (!named && !other) return null
-  if (other && !/\b(build|make|start|begin|do|put|raise|construct)\b/.test(t)) return null
+  if (other && !named && !/\b(build|make|start|begin|do|put|raise|construct)\b/.test(t)) return null
   if (/\b(stop|cancel|halt|abort|enough)\b/.test(t)) return { op: 'stop' }
   if (/\b(pause|hold on|wait)\b/.test(t)) return { op: 'pause' }
   if (/\b(resume|unpause|carry on|continue)\b/.test(t) && !/\bbuild\b/.test(t)) return { op: 'resume' }

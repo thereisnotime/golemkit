@@ -209,3 +209,21 @@ test('group order: another design by name, spelling slips allowed', async () => 
   // only build orders for other designs: "stop the colosseum" is not this group's
   assert.equal(parseGroupOrder('stop the colosseum', ['cathedral', 'brasilia'], d), null)
 })
+
+test('group order: "cologne" is Cologne Cathedral; "cathedral" alone stays the group\'s own', async () => {
+  const { designNamed, designWords } = await import('../src/skills/groupBuildPlan.ts')
+  const d = designWords(['colosseum', 'brasilia_cathedral', 'cologne_cathedral', 'fortress'])
+  assert.equal(d.cologne, 'cologne_cathedral')
+  assert.equal(d.brasilia, 'brasilia_cathedral')
+  assert.equal(d.cathedral, undefined, 'a part two designs share names neither')
+  const w = ['cathedral', 'brasilia']
+  assert.deepEqual(parseGroupOrder('jax rax build cologne here', w, d), { op: 'build', here: true, knobs: {}, design: 'cologne_cathedral' })
+  assert.deepEqual(parseGroupOrder('jax rax gex build cologne here', w, d), { op: 'build', here: true, knobs: {}, design: 'cologne_cathedral' })
+  assert.deepEqual(parseGroupOrder('build the cologne cathedral here scale=0.8', w, d), { op: 'build', here: true, knobs: { scale: '0.8' }, design: 'cologne_cathedral' })
+  assert.equal(designNamed('build the colgne here', d), 'cologne_cathedral', 'a slip allowed')
+  // the group's own words still mean the group's own design, with no design field
+  assert.deepEqual(parseGroupOrder('build the cathedral here', w, d), { op: 'build', here: true, knobs: {} })
+  assert.deepEqual(parseGroupOrder('build the brasilia cathedral here', w, d), { op: 'build', here: true, knobs: {} })
+  assert.deepEqual(parseGroupOrder('stop the cathedral', w, d), { op: 'stop' })
+  assert.equal(designNamed('build a cathedral', d), null, 'cathedral alone is ambiguous')
+})

@@ -489,6 +489,50 @@ the crown's roof is a slope round the spire. In a palace too small for any of th
 and under) the tower rooms are reached by flights against the wall and the roof round the third
 tier slopes, with a railing.
 
+### Cologne Cathedral
+
+`cologne_cathedral` is a generated design every bot has (`src/skills/cologneCathedral.ts`, design
+in `src/skills/cologneCathedralPlan.ts`), our own Kölner Dom (no schematic copied). At scale 1 a
+metre is a block: 144 long, the transept 86 across, the nave and its four aisles 45 across, the
+nave vault 43 high under a steep dark tile roof with its ridge at 61, and the twin west towers
+157 high. The towers have square stages with corner buttresses and open belfry windows, an
+open-work octagon with pinnacles, and open-work spires with crockets and a tuff finial; the west
+front has three portals (one in the middle, one in each tower), a great window and a rose in the
+gable. The transept has three aisles and a portal, a great window and a rose at each end; the
+choir ends in an apse with an ambulatory and seven radiating chapels; flying buttresses with
+pinnacles run along the nave and the choir and round the apse; a slim crossing spire carries a
+gold star. Dark weathered sandstone is deepslate bricks (some cracked, blackstone string
+courses), the tracery and mullions are tuff, every window is stained glass. Inside: a floor with
+hidden lights, pointed arcades between the nave and the aisles, a row of piers between the inner
+and the outer aisles, a pointed vault, the crossing piers and the golden shrine of the Three Kings
+in the choir. The west front faces south as drawn, so `facing` turns the towers that way.
+
+Layer 0 is footing (natural ground already there counts) and layer 1 is the floor and the plaza
+round it, so the design's ground layer is 1: a group whose own design it is gives
+`groundLayer: 1`; ordered by name from another group it stands on its layer 0, one block up.
+
+| scale | size (w x d x h) | blocks (plus footing) |
+|---|---|---|
+| 0.5 | 53 x 83 x 83 | about 26k (4.4k) |
+| 0.6 (default) | 61 x 97 x 98 | about 37k (5.9k) |
+| 1 (real size) | 95 x 156 x 161 | about 137k (15k) |
+
+At scale 1 the finials are 157 above the floor, under the build limit with the ground at y 62.
+Roofs, vaults and flyers are height fields whose columns overlap, so every block goes in
+bottom-up; tops nobody walks to (roofs, buttresses, the tower platforms) are capped with stairs
+or slabs, so nothing spawns there and no ledge counts as a place to be. Knobs (also
+`settings.cologneCathedral`):
+
+| knob | default | |
+|---|---|---|
+| `scale` | 0.6 (0.5 to 1) | every size and height; 1 is the real cathedral |
+| `spires` | true | the open-work tower spires and the crossing spire (else the towers end at the octagon, as they stood for centuries) |
+| `buttresses` | true | the flying buttresses and their pinnacles |
+| `interior` | true | the lit floor, the piers between the aisles, the crossing piers and the shrine (else the inside is left as the ground is) |
+
+`build template=cologne_cathedral` runs as a [build job](./build-jobs) like the others, and a
+group builds it by name: `jax rax gex build cologne here`.
+
 ## Viewing the library
 
 `just blueprint-viewer` (or `node src/cli.ts blueprints serve`) starts a small read-only web

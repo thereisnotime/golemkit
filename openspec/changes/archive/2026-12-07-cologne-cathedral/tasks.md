@@ -1,0 +1,4 @@
+- [x] cologneCathedralPlan: design, knobs, caps, lights, validation, blueprint, previews; tests
+- [x] cologne_cathedral generated design registered for bots and the viewer
+- [x] group orders: "cologne" names Cologne Cathedral, the group's own words don't block it; tests
+- [x] docs (blueprints guide, groups guide) and specs
