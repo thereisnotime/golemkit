@@ -16,7 +16,7 @@ import {
   type Blueprint, type Column, type Facing, type Pos, type ResolvedRole, type WorldCell, type BlockState
 } from './blueprint.ts'
 import { checkCell, fixFor, familyOf, summarize, skipReason, finishDespiteUnreachable, underForeignRoof, distToBlock, UNREACHABLE, EYE, type QualityRow } from './blockstate.ts'
-import { placeBlockState, toggleBlock, reachToDig, digReached, newStandMemory, NotPlaceableYet, PLACE_REACH, type StandMemory } from './placement.ts'
+import { placeBlockState, toggleBlock, reachToDig, digReached, newStandMemory, NotPlaceableYet, PLACE_REACH, soakAround, type StandMemory } from './placement.ts'
 import { wantsForRoles, type RoleWants } from './materials.ts'
 import { gatherFromSources } from './materialSources.ts'
 import { takeItemsFromOwnChests } from './containers.ts'
@@ -656,7 +656,16 @@ export async function buildStructure (ctx: BuildCtx, params: BuildParams): Promi
       // a sponge soaks up the water round it (up to 65 blocks); lava it doesn't take: a block, dug out again
       const item = at(c) === 'water' ? 'sponge' : 'cobblestone'
       if (!findItem(bot, item)) await takeFromCreative(bot, signal, { [item]: 64 })
-      await placeBlockState(bot, item, vec(bot, c.x, c.y, c.z), undefined, signal, { accepts: n => DRAINED.test(n), canDig: true, log, stands })
+      try {
+        await placeBlockState(bot, item, vec(bot, c.x, c.y, c.z), undefined, signal, { accepts: n => DRAINED.test(n), canDig: true, log, stands })
+      } catch (e) {
+        if (!(e instanceof NotPlaceableYet) || item !== 'sponge') throw e
+        // water all round it (a flooded floor, the top of a deep pool): nothing to click there, so from in
+        // reach of it a sponge goes into the water that has a floor or wall beside it, and takes this too
+        await reachToDig(bot, vec(bot, c.x, c.y, c.z), signal, log, stands).catch(err => { checkAborted(signal); log.debug('soak: no way in reach', { at: fmtPos(c), error: (err as Error).message.slice(0, 120) }) })
+        await soakAround(bot, signal, p => !foreign(p) && !agent.protectedAreas.isProtected(p), log)
+        return at(c) === 'water' ? 'later' : 'done'
+      }
       own.add(c)
       const b = bot.blockAt(vec(bot, c.x, c.y, c.z))
       if (b && DRAINED.test(b.name)) { await digBlock(bot, b, signal, 100); dug++ }

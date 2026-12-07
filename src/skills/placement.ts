@@ -157,7 +157,7 @@ function wetNear (bot: Bot): boolean {
  * once it is wet, up to SOAK_ROUNDS times. A sponge takes the water round it (up to 65 blocks
  * within 7), so a flooded pocket drains as the builder works. Returns how many it placed.
  */
-async function soakAround (bot: Bot, signal: AbortSignal, may: (p: Pt) => boolean, log?: Logger): Promise<number> {
+export async function soakAround (bot: Bot, signal: AbortSignal, may: (p: Pt) => boolean, log?: Logger): Promise<number> {
   let placed = 0
   const tried = new Set<string>()
   for (let round = 0; round < SOAK_ROUNDS; round++) {
