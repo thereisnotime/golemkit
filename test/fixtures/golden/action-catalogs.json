@@ -5169,6 +5169,10 @@
             "job": {
               "description": "job id or name; default the last finished one",
               "type": "string"
+            },
+            "forget_marks": {
+              "description": "owners: forget the blocks noted as player-made, so this check rebuilds those cells to the blueprint too",
+              "type": "boolean"
             }
           }
         },
@@ -9305,6 +9309,10 @@
             "job": {
               "description": "job id or name; default the last finished one",
               "type": "string"
+            },
+            "forget_marks": {
+              "description": "owners: forget the blocks noted as player-made, so this check rebuilds those cells to the blueprint too",
+              "type": "boolean"
             }
           }
         },
@@ -15410,6 +15418,10 @@
             "job": {
               "description": "job id or name; default the last finished one",
               "type": "string"
+            },
+            "forget_marks": {
+              "description": "owners: forget the blocks noted as player-made, so this check rebuilds those cells to the blueprint too",
+              "type": "boolean"
             }
           }
         },
