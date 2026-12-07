@@ -4,7 +4,8 @@ import { defineSkill, defineAction, z, noParams, ok, fail, goals, goto, fmtPos, 
 import { findItem, placeAt, digBlock, DigRefusedError, gotoWithin } from './world.ts'
 import { sheltered, describeSurroundings, unstickSettings, boxedAsk, boxedReminder, pickaxeFirst, type Cell } from './unstickPlan.ts'
 import { clockStopped } from './daylight.ts'
-import { safetySettings } from './safetyPlan.ts'
+import { safetySettings, shelterStillWorth } from './safetyPlan.ts'
+import { readSituation, safetyOf } from './safety.ts'
 import type { ClockAgent } from '../core/index.ts'
 import { air } from './air.ts'
 import { floodsIfDug } from './airPlan.ts'
@@ -18,7 +19,7 @@ import { unstickGoals, wayOut, type LocalGoal, type DigOut } from './localPlan.t
 import { localMove, installLocalMove, situationHere, fillerBlock, pillarUp, isFiller, protectedHere, boxedHere, feetCell, digOutHere, gridHere, optionsHere, settingsOf } from './localMove.ts'
 import { craftableTiers, ensureTool, inventoryCounts, bestToolIn } from './toolkit.ts'
 import { helpDesk } from '../brains/npc/help.ts'
-import { sealRead, sealSpotOffsets, type SealCell, type SealKit, type SealRead } from './sealPlan.ts'
+import { sealRead, sealSpotOffsets, pitBreach, PIT_WALLS, type SealCell, type SealKit, type SealRead } from './sealPlan.ts'
 import { findStandable } from './navigation.ts'
 import { takeDrops } from './gifts.ts'
 
@@ -431,6 +432,7 @@ const bunker = defineAction({
     // safety.frozenHoldMinutes (production Pax held a bunker 18 hours at a frozen night).
     const t0 = Date.now()
     const until = t0 + maxMinutes * 60_000
+    let lastAsked = t0
     while (Date.now() < until) {
       checkAborted(signal)
       const frozen = clockStopped(bot, agent)
@@ -438,6 +440,34 @@ const bunker = defineAction({
       const night = isNight(bot)
       const threat = bot.nearestEntity(e => (e.type === 'hostile' || e.name === 'phantom') && e.position.distanceTo(bot.entity.position) < 24)
       if (untilDay && !frozen ? !night : !threat) break
+      // still worth it? (gear handed over in the hole, food eaten): out when the open costs less
+      if (sealed && Date.now() - lastAsked >= 10_000) {
+        lastAsked = Date.now()
+        const worth = shelterStillWorth(readSituation(bot, agent), safetyOf(agent))
+        if (!worth.stay) { log.info(`bunker: not worth staying in any more (${worth.why}): out`, { at: fmtPos(start) }); break }
+      }
+      // still shut? Someone digging in (or a creeper) opens it: patch it while nothing is in reach,
+      // else give the shelter up so the defend reflex (which stands aside for a shelter) fights
+      if (sealed) {
+        const at = bot.entity.position.floored()
+        const cell = (w: typeof PIT_WALLS[number]) => at.offset(w.dx, w.dy, w.dz)
+        let breach = pitBreach(PIT_WALLS.map(w => bot.blockAt(cell(w))?.boundingBox === 'block'))
+        if (breach) {
+          const inReach = () => bot.nearestEntity(e => (e.type === 'hostile' || e.name === 'phantom') && e.position.distanceTo(bot.entity.position) < 4)
+          if (!inReach()) {
+            for (const i of breach.open) {
+              const f = fillerBlock(bot)
+              if (!f || inReach()) break
+              try { await placeAt(bot, f, cell(PIT_WALLS[i]!), signal) } catch (e) { checkAborted(signal); log.debug('patching the pit failed', { error: (e as Error).message }) }
+            }
+            breach = pitBreach(PIT_WALLS.map(w => bot.blockAt(cell(w))?.boundingBox === 'block'))
+            if (!breach) { log.info('bunker: the pit was opened, patched it', { at: fmtPos(at) }); continue }
+          }
+          const mob = inReach()
+          log.info(`bunker: the pit is broken open (${breach.why})${mob ? `, ${mob.name} in reach` : ''}: giving the shelter up`, { at: fmtPos(at) })
+          return fail(`${moved}my shelter was broken open (${breach.why})${mob ? ` and a ${mob.name} got to me` : ''}`)
+        }
+      }
       // an owner's toss on the lid: open it when safe, take it, close it again (giftPlan.ts)
       if (sealed) {
         try { await takeDrops(ctx, { radius: 8, onlyGifts: true, shelter: 'pit' }) } catch (e) { checkAborted(signal); log.debug('taking a gift failed', { error: (e as Error).message }) }

@@ -162,3 +162,26 @@ export function sealSpotOffsets (max = 8): [number, number][] {
   for (let dx = -max; dx <= max; dx++) for (let dz = -max; dz <= max; dz++) if ((dx || dz) && dx * dx + dz * dz <= max * max) out.push([dx, dz])
   return out.sort((a, b) => (a[0] ** 2 + a[1] ** 2) - (b[0] ** 2 + b[1] ** 2))
 }
+
+// ------------------------------------------------------------------ a sealed pit, broken into
+
+/**
+ * The cells that keep a sealed pit shut, as offsets from the feet: the four sides at the feet and
+ * at the head, and the lid two above the head (the bunker's cover). Pure.
+ */
+export const PIT_WALLS: readonly { dx: number, dy: number, dz: number, what: string }[] = [
+  ...[0, 1].flatMap(dy => [[1, 0], [-1, 0], [0, 1], [0, -1]].map(([dx, dz]) => ({ dx: dx!, dy, dz: dz!, what: dy ? 'a wall at my head' : 'a wall at my feet' }))),
+  { dx: 0, dy: 2, dz: 0, what: 'the lid' }
+]
+
+/**
+ * What is open in a sealed pit (solid per PIT_WALLS cell, in order), or null when it is still shut.
+ * Seen live (Pax, 2026-12-07): the owner dug into the pit, the bunker kept waiting "sealed", the
+ * defend reflex stood aside for the shelter, and a zombie killed it in diamond armour. Pure.
+ */
+export function pitBreach (solid: readonly boolean[]): { open: number[], why: string } | null {
+  const open = PIT_WALLS.map((_, i) => i).filter(i => solid[i] === false)
+  if (!open.length) return null
+  const whats = [...new Set(open.map(i => PIT_WALLS[i]!.what))]
+  return { open, why: `${whats.join(' and ')} ${open.length === 1 ? 'is' : 'are'} open` }
+}

@@ -151,6 +151,14 @@ At a night that ends at dawn, carrying on SHALL be scored as being in the open, 
 - **WHEN** the bot is sealed in a dark hole by day
 - **THEN** the planner says carry on and the bot climbs out within 90 seconds
 
+#### Scenario: Geared up in the hole
+- **WHEN** the bot sits sealed in a dug shelter at night and the owner hands it a diamond kit
+- **THEN** within about 10 seconds the bunker scores carrying on in the open against `safety.shelterCost`, finds the open cheaper and climbs out
+
+#### Scenario: The pit dug into
+- **WHEN** a wall or the lid of the bot's sealed pit is broken
+- **THEN** with no hostile within 4 it patches the hole with a carried block; with one in reach, or nothing to patch with, it gives the shelter up so the defend reflex (which stands aside for a running shelter) fights back
+
 ### Requirement: No dawn to wait for
 The core SHALL tell a stopped day/night cycle (`timeFrozen`, `src/core/clock.ts`): the adapter's flag when it says so, otherwise samples of the world time taken by the agent that stood still for `clock.frozenAfterS` seconds; a jump of the clock starts the window again and a slow clock is not stopped. At a night with the clock stopped, or in the dark by day, the safety planner SHALL NOT wait for the morning: the horizon is the day horizon, carrying on is scored where the bot stands (dark ground at the night's cost, lit ground at the day's, sealed in or at home nothing), shelter is refused unless a mob is within 16 blocks and is run with `untilDay` false, sleep is refused at a frozen night, holding in the dark spares nothing, and sealed in for longer than `safety.frozenHoldMinutes` holding is refused unless a mob is within 8 blocks. `bunker` and `shelter` SHALL stop waiting for the day when the clock is stopped and wait for the mobs to leave, at most `safety.frozenHoldMinutes`. An ordinary night SHALL be planned as before.
 

@@ -266,7 +266,11 @@ flowchart TB
   within 4. Shooters out of reach get `ranged_defense` instead, see [Ranged threats](#ranged-threats).
 - **Night**: `stay_safe` asks the [safety planner](#safety-planner): walk home when that is cheap,
   sleep with a bed close, otherwise shelter until morning (dig in, wall in), off ice and out of
-  spawn protection first.
+  spawn protection first. A dug shelter is checked while the bot waits in it: a broken wall or lid is
+  patched (nothing in reach) or the shelter is given up so `defend` can fight, and every 10 s the
+  open is scored again against `safety.shelterCost`, so armour or food handed over in the hole
+  bring it out. The shelter cost is the lever for how bad the night has to be: at 3 (default) a
+  bot hides in full diamond; at 10 only an unarmoured or badly hurt one does.
 
 ### Safety planner
 

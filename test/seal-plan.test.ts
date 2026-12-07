@@ -149,3 +149,14 @@ test('a slow shaft costs more than a quick one', () => {
   const slow = safetyPlan(sit({ diggable: true, digS: 20 }), undefined).scores.find(x => x.option === 'shelter')!
   assert.ok(slow.loss > quick.loss)
 })
+
+test('pitBreach: a sealed pit dug into is open (live 2026-12-07: Pax waited "sealed" while a zombie walked in)', async () => {
+  const { pitBreach, PIT_WALLS } = await import('../src/skills/sealPlan.ts')
+  assert.equal(PIT_WALLS.length, 9, 'four sides at the feet, four at the head, the lid')
+  assert.equal(pitBreach(PIT_WALLS.map(() => true)), null)
+  const side = PIT_WALLS.map((w, i) => !(w.dy === 1 && i === 4))
+  assert.match(pitBreach(side)!.why, /a wall at my head is open/)
+  const lid = PIT_WALLS.map(w => w.dy !== 2)
+  assert.deepEqual(pitBreach(lid)!.open, [8])
+  assert.match(pitBreach(PIT_WALLS.map(w => w.dy === 1))!.why, /wall at my feet and the lid are open/)
+})

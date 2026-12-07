@@ -898,3 +898,16 @@ export function retreatOption (data: unknown): SafetyOption | null {
   const route = (data as { route?: unknown } | null | undefined)?.route
   return typeof route === 'string' && Object.hasOwn(ROUTE_OPTION, route) ? ROUTE_OPTION[route]! : null
 }
+
+/**
+ * Sealed in a shelter: is it still worth staying? Carrying on in the open (the rest of the night,
+ * the mobs about) scored as if the hole were not there, against what the shelter costs. Gear
+ * handed over in the hole, a full belly or the night nearly over make it cheaper than the hole:
+ * production Pax sat sealed in after the owner gave it a diamond kit (2026-12-07). Pure.
+ */
+export function shelterStillWorth (s: SafetySituation, o: SafetySettings): { stay: boolean, open: number, why: string } {
+  const plan = safetyPlan({ ...s, sealed: false }, o)
+  const open = plan.scores.find(x => x.option === 'none')?.damage ?? Infinity
+  const stay = open >= o.shelterCost - o.stick
+  return { stay, open, why: `out in the open I'd expect ${open.toFixed(1)} damage, the shelter costs ${o.shelterCost}` }
+}

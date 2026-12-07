@@ -631,3 +631,14 @@ test('a retreat is noted as the route it took, so a retreat loop meets the no-pr
   for (let i = 0; i < SAFETY_DEFAULTS.noProgressRepeats; i++) p = noteSafetyRun(p, run(retreatOption({ route: 'shelter' })!, i * 60_000, { threats: 'skeleton' }))
   assert.ok(ineffectiveOptions(p, 3 * 60_000).includes('shelter'))
 })
+
+test('shelterStillWorth: handed a diamond kit in the hole, out; naked or with a mob at the lid, stay', async () => {
+  const { shelterStillWorth, safetySettings } = await import('../src/skills/safetyPlan.ts')
+  const o = safetySettings({ shelterCost: 10 })
+  const sealedIn = { ...night, sealed: true, blocks: 10 }
+  const kit = { defence: { points: 20, toughness: 8 }, weapon: diamond }
+  assert.equal(shelterStillWorth(sit({ ...sealedIn, ...kit }), o).stay, false, 'full diamond, fed: the night out costs less than the hole')
+  assert.equal(shelterStillWorth(sit({ ...sealedIn }), o).stay, true, 'no armour: stay')
+  assert.equal(shelterStillWorth(sit({ ...sealedIn, ...kit, threats: [{ name: 'zombie', dist: 2 }, { name: 'zombie', dist: 3 }, { name: 'skeleton', dist: 10 }] }), o).stay, true, 'mobs right at the lid: stay')
+  assert.equal(shelterStillWorth(sit({ ...sealedIn, ...kit }), safetySettings({})).stay, true, 'at the old default cost of 3 the hole still wins')
+})
