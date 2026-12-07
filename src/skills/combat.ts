@@ -398,10 +398,11 @@ const retreat = defineAction({
     const mob = nearestHostile(bot, bot.entity.position, distance)
     if (!mob) return ok('nothing to back off from')
     const e = await escapeFight(ctx, `health ${Math.ceil(bot.health)} with a ${mob.name} close`, retreatOf(ctx.agent))
-    if (e.ok) return ok(e.note)
+    // the route goes with the result: the reflexes note it for the planner's no-progress guard
+    if (e.ok) return ok(e.note, { route: e.route })
     // no route worked (or none was rated worth it): run anyway
     const r = await runInline(ctx, 'flee', { distance, entityId: mob.id })
-    return r?.ok ? ok(r.message) : fail(r?.message ?? `couldn't get away from ${mob.name}`)
+    return r?.ok ? ok(r.message, { route: 'flee' }) : fail(r?.message ?? `couldn't get away from ${mob.name}`, { route: 'flee' })
   }
 })
 

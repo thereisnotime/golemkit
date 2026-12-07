@@ -18,6 +18,11 @@
 //     runs, only water_bucket and air take the body back
 //   - leave_hazard (stuck in powder snow, fire, a cobweb for over a second) is urgent the same way:
 //     Pax froze to death in powder snow while defend tried to pillar out of it
+//   - a player's command (an owner's "come") is not taken over by getting away (retreat) or
+//     taking cover (ranged_defense) while the bot is healthy (PLAYER_FIRST_HEALTH or more) and has
+//     not been hurt for PLAYER_FIRST_CALM_MS: Pax at full health kept walling itself in from a
+//     skeleton every minute while its owner called it. A hit, or health below that, and the
+//     reflex goes first again; fighting back a mob on it (defend) is never held back
 // Nothing here is about which reflex to pick; the brain still decides that.
 
 /** Reflex actions the arbiter referees (others, e.g. a player's command, are not its business). */
@@ -29,6 +34,13 @@ export const HOLD_MS = 1500
 export const SHARP_DROP = 4
 
 const ESCAPES = new Set(['climb_out', 'retreat'])
+
+/** Reflexes a player's command goes before while the bot is healthy and unhurt. */
+export const PLAYER_FIRST = new Set(['retreat', 'ranged_defense'])
+/** Health at or above which a player's command goes before those reflexes. */
+export const PLAYER_FIRST_HEALTH = 16
+/** ...when nothing hurt it for this long, ms. */
+export const PLAYER_FIRST_CALM_MS = 10_000
 
 export interface ArbiterState {
   /** The running action (null: idle) and whether a reflex started it. */
@@ -44,10 +56,19 @@ export interface ArbiterState {
   meleeDist: number
   /** The creeper watch's urgent case (creeperPlan.creeperWatch). */
   urgent?: boolean
+  /** A player's command holds the body. */
+  currentIsPlayer?: boolean
+  /** Health now (of 20); unknown counts as low. */
+  health?: number
+  /** ms since it last lost health (Infinity: not lately). */
+  hurtAgoMs?: number
 }
 
 /** May `next` take the body from the running reflex? Null: yes; otherwise why not. */
 export function mayReplace (s: ArbiterState): string | null {
+  if (s.current && s.currentIsPlayer && PLAYER_FIRST.has(s.next) && !s.urgent && (s.health ?? 0) >= PLAYER_FIRST_HEALTH && (s.hurtAgoMs ?? 0) >= PLAYER_FIRST_CALM_MS) {
+    return `a player's ${s.current} goes first: health ${Math.ceil(s.health!)} and not hurt lately`
+  }
   if (!s.current || !s.currentIsReflex || !REFEREED.has(s.current)) return null
   if (s.current === s.next) return 'already running'
   if (s.next === 'water_bucket' || s.next === 'air') return null // a lethal fall, fire or drowning: always

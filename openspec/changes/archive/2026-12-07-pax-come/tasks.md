@@ -1,0 +1,7 @@
+- [x] comePlan.ts (pure) with tests; come and goto_player walk through it, long-running
+- [x] holdGoal re-sets a goal cleared by someone else
+- [x] intents brain: a preempted command answers "coming"
+- [x] reflex referee: player's command first while healthy and unhurt; tests
+- [x] safety planner: no 0-block enclose; enclose fails with nothing to place; water read includes waterlogged blocks; tests
+- [x] retreat noted for the no-progress guard by its route; tests
+- [x] scenario generator walled_skeleton; docs/guide/scenarios.md

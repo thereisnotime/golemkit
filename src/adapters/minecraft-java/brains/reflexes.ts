@@ -28,7 +28,7 @@ import { creeperFuseLit, shieldDisabled } from '../../../skills/fight.ts'
 import { creeperWatch } from '../../../skills/creeperPlan.ts'
 import { creeperSettingsOf, litFor } from '../../../skills/creeper.ts'
 import { safetyNow, readSituation, safetyOf, registerAgent, ESCAPES, noteSafetyOutcome } from '../../../skills/safety.ts'
-import type { SafetyOption } from '../../../skills/safetyPlan.ts'
+import { retreatOption, type SafetyOption } from '../../../skills/safetyPlan.ts'
 import { creeperHow } from '../../../skills/creeperPlan.ts'
 import { stuckIn } from '../../../skills/hazard.ts'
 import { isEscaping } from '../../../skills/escape.ts'
@@ -88,6 +88,8 @@ export const reflexes = (defaults: ReflexOptions = {}) => {
       const combatCfg = () => (agent.settings.combat ?? {}) as { autoArmor?: boolean, disengageToHeal?: boolean, totem?: boolean, waterClutch?: boolean }
       // ---- arbitration: one reflex holds the body for a while (reflexPlan.ts) ----
       let started = { name: '', at: 0, health: 20 }
+      /** When it last lost health (0: not since the session started); the referee lets a player's command go first when calm. */
+      let hurtAt = 0
       const meleeDist = (): number => {
         let d = Infinity
         for (const e of Object.values(bot.entities)) {
@@ -102,7 +104,8 @@ export const reflexes = (defaults: ReflexOptions = {}) => {
         const mine = !!cur && started.name === cur.name
         const why = mayReplace({
           current: cur?.name ?? null, currentIsReflex: cur?.caller.kind === 'reflex', sinceStartMs: mine ? Date.now() - started.at : Infinity,
-          healthDrop: mine ? started.health - bot.health : 0, next, meleeDist: meleeDist(), urgent
+          healthDrop: mine ? started.health - bot.health : 0, next, meleeDist: meleeDist(), urgent,
+          currentIsPlayer: cur?.caller.kind === 'player', health: bot.health, hurtAgoMs: hurtAt ? Date.now() - hurtAt : Infinity
         })
         if (why) { agent.log.debug(`reflex ${next} held back: ${why}`); return false }
         started = { name: next, at: Date.now(), health: bot.health }
@@ -325,7 +328,7 @@ export const reflexes = (defaults: ReflexOptions = {}) => {
       let lastDropAt = 0
       const onHealth = () => {
         const dropped = bot.health < lastHealth && bot.health > 0
-        if (dropped) lastDropAt = Date.now()
+        if (dropped) lastDropAt = hurtAt = Date.now()
         if (dropped) totemCheck()
         lastHealth = bot.health
         if (!dropped || !cfg().selfDefense || !needsSurvival(bot)) return
@@ -477,7 +480,9 @@ export const reflexes = (defaults: ReflexOptions = {}) => {
       if (typeof agent.on === 'function') {
         scope.on(agent, 'actionEnd', (info: ActionInfo, result: ActionResult) => {
           // the reflexes' own safety picks feed the planner's no-progress guard (stay_safe notes its own)
-          const opt = info.caller?.kind === 'reflex' ? REFLEX_OPTION_OF[info.name] : undefined
+          // a retreat counts as the route it took (a shelter that walled in nothing, a run): Pax retreated into
+          // the same 0-block shelter every minute at full health while none of it was noted
+          const opt = info.caller?.kind === 'reflex' ? (info.name === 'retreat' ? retreatOption(result.data) ?? undefined : REFLEX_OPTION_OF[info.name]) : undefined
           if (opt && noteSafetyOutcome(bot, agent, opt)) agent.log.info(`reflex: ${info.name} keeps finishing with nothing changed: the planner passes over ${opt} for a while`)
           if (UNSTICK_IGNORE.has(info.name)) return
           stuck = noteStuckResult(stuck, !!result.ok, `${info.name}|${result.message}`, unstickSettings(agent.settings.unstick))

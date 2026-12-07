@@ -237,6 +237,8 @@ export const intentsBrain = (opts: IntentsBrainOptions = {}) => {
       if (!has(name)) { reply(`can't: I don't have the ${name} action`); return { ok: false, message: 'missing' } }
       const p = act(name, params)
       const quick = await Promise.race([p, new Promise<null>(r => setTimeout(() => r(null), opts.ackAfterMs ?? 1500).unref?.())])
+      // preempted by a reflex (air, a fight): a long-running action is suspended and resumes, so it is no "can't"
+      if (quick && /^preempted/.test(quick.message)) { reply(startedText); return quick }
       if (quick) { const t = fmt(quick, doneText); if (t) reply(t); return quick }
       reply(startedText)
       const r = await p

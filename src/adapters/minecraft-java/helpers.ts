@@ -440,13 +440,25 @@ export function reachMovements (bot: Bot, o: ReachMoves): () => void {
   }
 }
 
-/** Sets a dynamic goal until the signal aborts (follow-style). Resolves on abort. */
+/** How often holdGoal checks that its goal is still set, ms. */
+const HOLD_RECHECK_MS = 1000
+
+/**
+ * Sets a dynamic goal until the signal aborts (follow-style). Resolves on abort. While the action
+ * holds the body nobody else should steer, so a goal cleared or replaced meanwhile (a reflex's
+ * cleanup stopping the pathfinder, the lock handover's stop landing late) is set again.
+ */
 export function holdGoal (bot: Bot, goal: Goal, signal: AbortSignal): Promise<void> {
   bot.pathfinder.setGoal(goal, true)
   return new Promise(resolve => {
-    const done = () => { bot.pathfinder.setGoal(null); resolve() }
+    let timer: NodeJS.Timeout | undefined
+    const done = () => { if (timer) clearInterval(timer); bot.pathfinder.setGoal(null); resolve() }
     if (signal.aborted) return done()
     signal.addEventListener('abort', done, { once: true })
+    timer = setInterval(() => {
+      if (signal.aborted) return
+      try { if (bot.pathfinder.goal !== goal) bot.pathfinder.setGoal(goal, true) } catch {}
+    }, HOLD_RECHECK_MS)
   })
 }
 

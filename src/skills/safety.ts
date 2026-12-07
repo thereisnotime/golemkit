@@ -146,7 +146,9 @@ export function readSituation (bot: Bot, agent: Agent, o: SituationOpts = {}): S
   const frozen = timeFrozen(agent)
   const protectedHere = !!agent.protectedAreas?.isProtected(me)
   const onIce = /ice/.test(floor?.name ?? '')
-  const inWater = /water/.test(feetName)
+  // waterlogged blocks, kelp and seagrass are water too (a cell of them is no shelter)
+  const feetBlock = bot.blockAt(feet) as { name?: string, getProperties?: () => { waterlogged?: unknown } } | null
+  const inWater = /water|kelp|seagrass|bubble_column/.test(feetName) || feetBlock?.getProperties?.()?.waterlogged === true
   const s = safetyOf(agent)
   // at a frozen night it is sealed in all the same (shelteredHere leaves such nights out for travel)
   const sealed = shelteredHere(bot, frozen, agent) || agent.currentAction?.name === 'bunker'
@@ -274,6 +276,8 @@ async function waitItOut (bot: Bot, agent: Agent, signal: AbortSignal, untilDay:
 async function enclose (ctx: ActionContext): Promise<{ ok: boolean, note: string }> {
   const { bot, signal } = ctx
   const cells = encloseCells(bot)
+  // nothing open: walling in would change nothing, so it is no escape (the planner refuses it too)
+  if (!cells.length) return { ok: false, note: 'already walled in here, nothing to place' }
   let placed = 0
   for (const cell of cells) {
     checkAborted(signal)

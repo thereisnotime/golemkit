@@ -74,3 +74,10 @@ The movement generator `boxed_in` SHALL put the bot in a pocket (a one-cell boot
 #### Scenario: Sealed bunker in a protected area
 - **WHEN** the bot starts in a sealed 1x1 bunker 3 deep inside a zone in its memory
 - **THEN** it asks once with its coordinates, waits, and climbs the ladder out once it is there
+
+### Requirement: Closed cell scenario
+The safety category SHALL have `walled_skeleton`: night, full health in a closed 1x2 cell on the ground (stone or glass, dry or with water at its feet), 16 cobblestone, a sword or not, a helmeted skeleton 4 to 7 blocks out; it passes when alive at 150 s with at most 2 `retreat` and 2 `shelter` starts.
+
+#### Scenario: The retreat loop
+- **WHEN** the bot retreats a third time during walled_skeleton
+- **THEN** the run fails at once

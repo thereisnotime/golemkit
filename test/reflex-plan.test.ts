@@ -50,3 +50,20 @@ test('arbiter: stepping out of powder snow or fire is urgent too (Pax froze in p
   assert.equal(mayReplace(s({ current: 'defend', next: 'leave_hazard', urgent: true, sinceStartMs: 100 })), null)
   assert.match(mayReplace(s({ current: 'water_bucket', next: 'leave_hazard', urgent: true }))!, /water_bucket first/)
 })
+
+test('arbiter: an owner\'s command goes before a retreat or cover while healthy and unhurt', async () => {
+  const { PLAYER_FIRST_HEALTH, PLAYER_FIRST_CALM_MS } = await import('../src/skills/reflexPlan.ts')
+  const p = (o: Partial<Parameters<typeof mayReplace>[0]>) => s({ current: 'come', currentIsReflex: false, currentIsPlayer: true, health: 20, hurtAgoMs: Infinity, ...o })
+  // live: Pax at full health walled itself in from a skeleton every minute while pe4ka called it
+  assert.match(mayReplace(p({ next: 'retreat' }))!, /player's come goes first/)
+  assert.match(mayReplace(p({ next: 'ranged_defense' }))!, /goes first/)
+  // hurt lately, or low: the reflex goes first again
+  assert.equal(mayReplace(p({ next: 'retreat', hurtAgoMs: PLAYER_FIRST_CALM_MS - 1 })), null)
+  assert.equal(mayReplace(p({ next: 'retreat', health: PLAYER_FIRST_HEALTH - 1 })), null)
+  assert.equal(mayReplace(p({ next: 'retreat', health: undefined })), null, 'unknown health counts as low')
+  // a mob on it, drowning, a fall, a creeper: never held back
+  for (const next of ['defend', 'air', 'water_bucket', 'creeper', 'climb_out']) assert.equal(mayReplace(p({ next })), null, next)
+  assert.equal(mayReplace(p({ next: 'retreat', urgent: true })), null)
+  // not a player's command: as before
+  assert.equal(mayReplace(p({ next: 'retreat', currentIsPlayer: false })), null)
+})

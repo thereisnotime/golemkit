@@ -524,8 +524,11 @@ function shelter (c: Ctx): Cost {
     notes.push(`walk ${Math.round(s.exitDist)} out of the protected area`)
   }
   const need = s.encloseBlocks ?? 9
-  // walled in, it digs its way out again: no enclosing without digging
-  const enclose = s.canPlace && s.canDig && s.blocks >= need && !s.inWater
+  // walled in, it digs its way out again: no enclosing without digging. Nothing open around it:
+  // walling in places nothing and changes nothing (it already stands in a closed cell that does
+  // not count as sealed, e.g. one with water in it). Pax "walled itself in with 0 blocks" from a
+  // skeleton every minute at full health.
+  const enclose = need > 0 && s.canPlace && s.canDig && s.blocks >= need && !s.inWater
   const wet = s.onIce || s.inWater
   if (wet && !enclose) {
     if (s.landDist == null) return s.onIce ? 'on ice (it drops nothing) and no land known' : 'in water and no land known'
@@ -546,6 +549,7 @@ function shelter (c: Ctx): Cost {
   if (enclose) methods.push(['enclose', need * 0.45, 0])
   if (pillarOk && !params.land && s.threats.length) methods.push(['pillar', 1.2, 0])
   if (!methods.length) {
+    if (need === 0 && !wet) return 'walled in already where it stands, nothing to place'
     if (!s.canDig && !s.canPlace) return 'may neither dig nor place'
     return s.blocks < need && !s.diggable ? `nothing to seal with (${s.blocks} blocks, the ground here drops none and no ground near does)` : 'no way to close itself in here'
   }
@@ -876,3 +880,15 @@ export function ineffectiveOptions (p: SafetyProgress, now: number): SafetyOptio
 
 /** The kinds of mob about, sorted and once each, for SafetyRun.threats (a second pillager wandering in and out is no change). Pure. */
 export const threatNames = (threats: readonly { name: string }[]): string => [...new Set(threats.map(t => t.name))].sort().join(',')
+
+/** The safety option each escape route carries out (escape.ts routes: home, shelter, flee). */
+const ROUTE_OPTION: Record<string, SafetyOption> = { home: 'go_home', shelter: 'shelter', flee: 'flee' }
+
+/**
+ * The safety option a finished retreat carried out, from its result data ({ route }), for the
+ * no-progress guard; null when it ran no route. Pure.
+ */
+export function retreatOption (data: unknown): SafetyOption | null {
+  const route = (data as { route?: unknown } | null | undefined)?.route
+  return typeof route === 'string' && Object.hasOwn(ROUTE_OPTION, route) ? ROUTE_OPTION[route]! : null
+}

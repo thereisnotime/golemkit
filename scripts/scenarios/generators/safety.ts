@@ -496,4 +496,28 @@ const lavaFlee: Generator = {
   }
 }
 
-export const SAFETY: Generator[] = [nightOpen, respawnFar, mobGroup, skeletonOpen, creeperBusy, lowHpMobs, burningZombies, drownedWater, nightShelterNeeds, dawnLeave, frozenNight, sealedPatrol, rangedFar, snowDigIn, lavaFight, lavaFlee]
+const walledSkeleton: Generator = {
+  kind: 'walled_skeleton',
+  category: 'safety',
+  description: 'night, at full health in a closed 1x2 cell on the ground (stone or glass walls and lid, dry or with water at its feet so it does not count as sealed), 16 cobblestone, a sword or not, a helmeted skeleton 4 to 7 blocks out: alive at 150 s with at most 2 retreats and 2 shelters (live: Pax "walled itself in with 0 blocks" from a skeleton every minute at full health while its owner called it)',
+  make (rng, c, seed) {
+    const area = around(c, 24, G - 4, G + 16)
+    const wall = rng.pick(['stone', 'glass'])
+    const wet = rng.chance(0.5)
+    const build = [...resetGround(area, 4, 16)]
+    for (const [dx, dz] of CARDINAL) build.push(...fill({ x1: c.x + dx, y1: G + 1, z1: c.z + dz, x2: c.x + dx, y2: G + 2, z2: c.z + dz }, wall))
+    build.push(setblock({ x: c.x, y: G + 3, z: c.z }, wall))
+    if (wet) build.push(setblock({ x: c.x, y: G + 1, z: c.z }, 'water'))
+    const sword = rng.chance(0.5) ? rng.pick(SWORDS) : null
+    const mobs = [summon('skeleton', ground(offset(rng, c, rng.int(4, 7))), tag(seed), { helmet: true })]
+    return {
+      title: `night, closed ${wall} cell${wet ? ' with water at its feet' : ''}, ${sword ?? 'no sword'}, a skeleton close`,
+      timeLimitS: 150,
+      pass: 'survive',
+      setup: { origin: c, area, build, bot: { pos: ground(c), inventory: [...(sword ? [sword] : []), 'cobblestone 16'] }, time: rng.int(14_000, 18_000), afterSpawn: mobs, tag: tag(seed), maxActions: { retreat: 2, shelter: 2 } },
+      goal: { type: 'never' }
+    }
+  }
+}
+
+export const SAFETY: Generator[] = [nightOpen, respawnFar, mobGroup, skeletonOpen, creeperBusy, lowHpMobs, burningZombies, drownedWater, nightShelterNeeds, dawnLeave, frozenNight, sealedPatrol, rangedFar, snowDigIn, lavaFight, lavaFlee, walledSkeleton]

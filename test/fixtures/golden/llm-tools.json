@@ -130,7 +130,7 @@
     },
     {
       "name": "come",
-      "description": "Walk to a player (default: whoever asked).",
+      "description": "Walk to a player (default: whoever asked). (Long-running: starts in the background and keeps going until stopped or replaced.)",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -537,7 +537,7 @@
     },
     {
       "name": "come",
-      "description": "Walk to a player (default: whoever asked).",
+      "description": "Walk to a player (default: whoever asked). (Long-running: starts in the background and keeps going until stopped or replaced.)",
       "inputSchema": {
         "type": "object",
         "properties": {

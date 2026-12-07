@@ -8,7 +8,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
   safetyPlan, safetySettings, burningSeconds, deathChance, swellChance, exitPoint, toDawnS, runRoom, SAFETY_DEFAULTS, SafetySchema,
-  threatens, alreadyDone, noteSafetyRun, ineffectiveOptions, newSafetyProgress, threatNames,
+  threatens, alreadyDone, noteSafetyRun, ineffectiveOptions, newSafetyProgress, threatNames, retreatOption,
   type SafetySituation, type SafetyThreat, type SafetyProgress
 } from '../src/skills/safetyPlan.ts'
 import { safetyScore } from '../src/adapters/minecraft-java/behaviors/safety.ts'
@@ -600,4 +600,34 @@ test('no progress: found not working again, it is passed over twice as long, up 
   const d = safetyPlan(sit({ threats: [{ name: 'zombie', dist: 3 }], ineffective: ['fight', 'flee'] }))
   assert.ok(!['fight', 'flee'].includes(d.option), d.why)
   assert.ok(d.refused.some(x => x.option === 'fight' && /not working/.test(x.why)), JSON.stringify(d.refused))
+})
+
+test('walled in already (nothing open around it): walling in is no escape, so a lone skeleton does not start a retreat loop', () => {
+  // live: Pax at full health in a closed cell with water in it (not counted as sealed), a skeleton
+  // close: "wall itself in (0 blocks) beats fighting on", every minute, while its owner called it
+  const skel: SafetyThreat[] = [{ name: 'skeleton', dist: 5, los: true }]
+  for (const isNight of [false, true]) {
+    for (const weapon of [fist, stone]) {
+      const d = safetyPlan(sit({ threats: skel, night: isNight, toDawnS: isNight ? 400 : 0, weapon, blocks: 30, roofed: true, encloseBlocks: 0, digSpot: null }))
+      const sh = d.scores.find(x => x.option === 'shelter')
+      assert.ok(!sh || sh.params.method !== 'enclose', `${isNight ? 'night' : 'day'} ${weapon.name}: ${JSON.stringify(sh)}`)
+      if (!sh) assert.match(d.refused.find(r => r.option === 'shelter')!.why, /walled in already/)
+    }
+  }
+  // with something open it still walls itself in at night
+  const d = safetyPlan(sit({ threats: skel, ...night, blocks: 30, roofed: true, encloseBlocks: 5, digSpot: null }))
+  assert.equal(d.scores.find(x => x.option === 'shelter')?.params.method, 'enclose')
+})
+
+test('a retreat is noted as the route it took, so a retreat loop meets the no-progress guard', () => {
+  assert.equal(retreatOption({ route: 'shelter' }), 'shelter')
+  assert.equal(retreatOption({ route: 'home' }), 'go_home')
+  assert.equal(retreatOption({ route: 'flee' }), 'flee')
+  assert.equal(retreatOption({ route: null }), null)
+  assert.equal(retreatOption(undefined), null)
+  assert.equal(retreatOption({ route: 'toString' }), null)
+  // three retreats into the same shelter, same spot, same skeleton, same health: shelter is passed over
+  let p = newSafetyProgress()
+  for (let i = 0; i < SAFETY_DEFAULTS.noProgressRepeats; i++) p = noteSafetyRun(p, run(retreatOption({ route: 'shelter' })!, i * 60_000, { threats: 'skeleton' }))
+  assert.ok(ineffectiveOptions(p, 3 * 60_000).includes('shelter'))
 })
