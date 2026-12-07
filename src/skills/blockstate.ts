@@ -97,7 +97,7 @@ export function familyOf (name: string, state?: BlockState): Family {
   if (/_bed$/.test(n)) return 'bed'
   if (n === 'ladder' || /wall_torch$/.test(n)) return 'wall_mounted'
   if (/^(soul_|redstone_)?torch$/.test(n)) return state && isFacing(state.facing) ? 'wall_mounted' : 'torch'
-  if (/lantern$/.test(n) && n !== 'jack_o_lantern') return 'lantern'
+  if (/lantern$/.test(n) && n !== 'jack_o_lantern' && n !== 'sea_lantern') return 'lantern' // a sea lantern is a full block
   if (/_fence_gate$/.test(n)) return 'look'
   if (/^(chest|trapped_chest|ender_chest|furnace|smoker|blast_furnace|barrel|carved_pumpkin|jack_o_lantern|stonecutter|loom|beehive|bee_nest|lectern|observer)$/.test(n)) return 'look_opposite'
   if (/(_log|_wood|_stem|_hyphae)$/.test(n) || /^(hay_block|bone_block|basalt|polished_basalt|quartz_pillar|purpur_pillar|bamboo_block|stripped_bamboo_block|muddy_mangrove_roots|deepslate|chain)$/.test(n)) return 'pillar'
