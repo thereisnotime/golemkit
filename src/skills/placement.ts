@@ -88,6 +88,9 @@ export interface StandMemory {
 
 type Pt = { x: number, y: number, z: number }
 
+/** Stand spots a tunnel searches a way in for, at most. */
+const TUNNEL_SEARCHES = 8
+
 /** The bot's body (0.6 x 1.8) reaches into the block at `pos`. */
 const bodyIn = (bot: Bot, pos: Pt): boolean => {
   const p = bot.entity.position
@@ -249,7 +252,8 @@ async function tunnelTo (bot: Bot, refPos: Vec3, target: Vec3, occupied: Pt[], s
   const free = (p: Pt) => { const b = at(p); return !!b && b.boundingBox === 'empty' }
   const breakable = (p: Pt) => { const b = at(p); return !!b && b.boundingBox !== 'empty' && b.name !== 'bedrock' && !same(p, target) && !occupied.some(o => same(o, p)) && may(p) }
   const sky = (p: Pt) => { for (let y = p.y; y <= p.y + 24; y++) if (!free({ ...p, y })) return false; return true }
-  let best: { cells: Pt[], cost: number } | null = null
+  // stand spots in reach, cheapest body first; a few searches at most (each one is synchronous work)
+  const stands: { st: Pt, cost: number }[] = []
   for (let dy = -1; dy <= 2; dy++) {
     for (let dx = -1; dx <= 1; dx++) {
       for (let dz = -1; dz <= 1; dz++) {
@@ -259,12 +263,19 @@ async function tunnelTo (bot: Bot, refPos: Vec3, target: Vec3, occupied: Pt[], s
         if (distToBlock({ x: st.x + 0.5, y: st.y + EYE, z: st.z + 0.5 }, P(refPos)) > PLACE_REACH - 0.3) continue
         let cost = 0
         if (body.some(q => { if (free(q)) return false; cost++; return !breakable(q) })) continue
-        const plan = escapePlan(st, free, breakable, sky, 10)
-        if (!plan) continue
-        cost += plan.breaks.length
-        if (!best || cost < best.cost) best = { cells: [st, ...plan.path], cost }
+        stands.push({ st, cost })
       }
     }
+  }
+  stands.sort((a, b) => a.cost - b.cost)
+  let best: { cells: Pt[], cost: number } | null = null
+  for (const { st, cost: bodyCost } of stands.slice(0, TUNNEL_SEARCHES)) {
+    if (best && bodyCost >= best.cost) break
+    const plan = escapePlan(st, free, breakable, sky, 10, 1500)
+    if (!plan) continue
+    const cost = bodyCost + plan.breaks.length
+    if (!best || cost < best.cost) best = { cells: [st, ...plan.path], cost }
+    if (plan.breaks.length === 0) break // nothing to break past the stand: no cheaper way
   }
   if (!best) return null
   log?.info('creative: digging in to a buried cell', { target: `${target.x} ${target.y} ${target.z}`, breaks: best.cost })

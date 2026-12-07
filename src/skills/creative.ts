@@ -132,12 +132,15 @@ export function planFlight (start: Pt, dest: Pt, free: (p: Pt) => boolean): Pt[]
  * an overhang) and the way out longer than the maze box: out to open sky from each end through
  * free cells (escapePlan, nothing broken), up, across high, and down the other end's way in.
  */
+/** Cells each end's search to the sky settles at most (every cell checks the whole body). */
+const VIA_SKY_MAX = 1500
+
 function viaSky (start: Pt, dest: Pt, free: (p: Pt) => boolean, radius = 10, height = 24): Pt[] | null {
   const mid = (c: Pt): Pt => ({ x: c.x + 0.5, y: c.y, z: c.z + 0.5 })
   const fc = (c: Pt) => free(mid(c))
   const sky = (c: Pt) => { for (let y = c.y; y <= c.y + height; y++) if (!fc({ ...c, y })) return false; return true }
-  const a = escapePlan(start, fc, () => false, sky, radius)
-  const b = escapePlan(dest, fc, () => false, sky, radius)
+  const a = escapePlan(start, fc, () => false, sky, radius, VIA_SKY_MAX)
+  const b = a && escapePlan(dest, fc, () => false, sky, radius, VIA_SKY_MAX)
   if (!a || !b) return null
   const cellOf = (p: Pt) => ({ x: Math.floor(p.x), y: Math.floor(p.y), z: Math.floor(p.z) })
   const A = a.path.at(-1) ?? cellOf(start)
@@ -214,18 +217,65 @@ export function mazeFlight (start: Pt, dest: Pt, free: (p: Pt) => boolean, margi
  * (`breakable`: the bot's own build, never a player's), fewest broken blocks first, within
  * `radius`. Returns the cells in order (start excluded) and the blocks to break, or null. Pure.
  */
-export function escapePlan (start: Pt, free: (p: Pt) => boolean, breakable: (p: Pt) => boolean, sky: (p: Pt) => boolean, radius = 12): { path: Pt[], breaks: Pt[] } | null {
+/** Cells an escape search settles at most (a way out farther than this isn't worth the wait). */
+const ESCAPE_MAX = 4000
+
+/** A small binary min-heap keyed by `key`. */
+class MinHeap<T> {
+  private readonly a: T[] = []
+  private readonly key: (x: T) => number
+  constructor (key: (x: T) => number) { this.key = key }
+  get size (): number { return this.a.length }
+  push (x: T): void {
+    const a = this.a
+    a.push(x)
+    let i = a.length - 1
+    while (i > 0) {
+      const j = (i - 1) >> 1
+      if (this.key(a[j]!) <= this.key(a[i]!)) break
+      ;[a[i], a[j]] = [a[j]!, a[i]!]
+      i = j
+    }
+  }
+  pop (): T | undefined {
+    const a = this.a
+    if (!a.length) return undefined
+    const top = a[0]!
+    const last = a.pop()!
+    if (a.length) {
+      a[0] = last
+      let i = 0
+      for (;;) {
+        const l = 2 * i + 1
+        const r = l + 1
+        let m = i
+        if (l < a.length && this.key(a[l]!) < this.key(a[m]!)) m = l
+        if (r < a.length && this.key(a[r]!) < this.key(a[m]!)) m = r
+        if (m === i) break
+        ;[a[i], a[m]] = [a[m]!, a[i]!]
+        i = m
+      }
+    }
+    return top
+  }
+}
+
+export function escapePlan (start: Pt, free: (p: Pt) => boolean, breakable: (p: Pt) => boolean, sky: (p: Pt) => boolean, radius = 12, maxCells = ESCAPE_MAX): { path: Pt[], breaks: Pt[] } | null {
   const k = (p: Pt) => `${p.x},${p.y},${p.z}`
   const s = { x: Math.floor(start.x), y: Math.floor(start.y), z: Math.floor(start.z) }
   if (sky(s)) return { path: [], breaks: [] }
   const cost = (p: Pt) => { let c = 0; for (const q of [p, { ...p, y: p.y + 1 }]) { if (free(q)) continue; if (!breakable(q)) return Infinity; c++ } return c }
   const dist = new Map<string, number>([[k(s), 0]])
   const prev = new Map<string, Pt>()
-  const open: { p: Pt, d: number }[] = [{ p: s, d: 0 }]
-  while (open.length) {
-    open.sort((a, b) => a.d - b.d)
-    const { p, d } = open.shift()!
+  // a binary heap: sorting the whole list on every step froze the bot for seconds over a few
+  // thousand cells, long enough for the server to drop it (disconnect.timeout every minute)
+  const open = new MinHeap<{ p: Pt, d: number }>(x => x.d)
+  open.push({ p: s, d: 0 })
+  let popped = 0
+  while (open.size) {
+    const { p, d } = open.pop()!
     if (d > (dist.get(k(p)) ?? Infinity)) continue
+    if (++popped > maxCells) return null
     if (sky(p) && k(p) !== k(s)) {
       const path: Pt[] = []
       for (let c: Pt | undefined = p; c && k(c) !== k(s); c = prev.get(k(c))) path.unshift(c)
