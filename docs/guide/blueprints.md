@@ -461,6 +461,10 @@ pool water is enclosed. Knobs (also `settings.brasiliaCathedral`):
 pool's water cells are `water`: the command method (`/fill`) places them; by hand a builder needs
 water buckets. The bottom-up check (`hangingBlocks`) and the stair head-room check
 (`stairsWithoutHeadRoom`) live in `src/skills/voxelPlan.ts` for every design.
+When a block still has nothing to be placed against (a light hanging in a high hall), the
+builder puts in a short chain of temporary blocks from the nearest support, or else a straight
+column of up to 64 from the floor or a wall, places the block and digs the props out again
+(`src/skills/propPlan.ts`).
 
 So does the reachability check: `unreachableAreas(view, walkable(view, start))` lists the groups
 of floor cells you could stand on but can't walk to from the start (cells joined by moves up or

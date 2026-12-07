@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { propPath, fallsDown, type P3 } from '../src/skills/propPlan.ts'
+import { propPath, straightProp, fallsDown, type P3 } from '../src/skills/propPlan.ts'
 
 const k = (p: P3) => `${p.x},${p.y},${p.z}`
 const world = (solid: P3[]) => { const s = new Set(solid.map(k)); return (p: P3) => s.has(k(p)) }
@@ -32,7 +32,24 @@ test('props: only through free cells, and none past the limit', () => {
   assert.ok([[0, -1, 0], [1, 0, 0], [-1, 0, 0], [0, 0, 1], [0, 0, -1], [0, 1, 0]].some(([dx, dy, dz]) => solid({ x: first.x + dx!, y: first.y + dy!, z: first.z + dz! })), 'starts on something solid')
   const last = chain[chain.length - 1]!
   assert.equal(Math.abs(last.x) + Math.abs(last.y - 3) + Math.abs(last.z), 1, 'ends beside the block')
-  assert.equal(propPath({ x: 0, y: 20, z: 0 }, solid, p => !solid(p), 5), null)
+  assert.equal(propPath({ x: 0, y: 20, z: 0 }, solid, p => !solid(p), 5, 5), null)
+})
+
+test('props: a light hanging in a high hall gets a straight column down to the floor', () => {
+  // live: the ice palace sea lanterns at 121 84 -143 and 120 98 -136, 20+ blocks over the floor
+  const floor: P3[] = []
+  for (let x = -30; x <= 30; x++) for (let z = -30; z <= 30; z++) floor.push({ x, y: 0, z })
+  const solid = world(floor)
+  const free = (p: P3) => !solid(p) && p.y > 0 && p.y < 60
+  const chain = propPath({ x: 0, y: 25, z: 0 }, solid, free)
+  assert.equal(chain?.length, 24)
+  assert.deepEqual(chain![0], { x: 0, y: 1, z: 0 }, 'the supported end first')
+  assert.deepEqual(chain!.at(-1), { x: 0, y: 24, z: 0 }, 'ends right under the block')
+  // a wall closer than the floor wins
+  const wall = world([...floor, { x: 4, y: 25, z: 0 }])
+  assert.equal(straightProp({ x: 0, y: 25, z: 0 }, wall, p => !wall(p) && p.y > 0)?.length, 3)
+  // a blocked column (part of the build) and nothing else in reach: none
+  assert.equal(straightProp({ x: 0, y: 25, z: 0 }, solid, p => free(p) && !(p.x === 0 && p.z === 0 && p.y === 10) && p.x === 0 && p.z === 0), null)
 })
 
 test('props: blocks that fall are never props', () => {

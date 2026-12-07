@@ -20,10 +20,11 @@ const MAX_VISITED = 6000
  * The shortest chain of free cells from beside `target` to a cell that touches something solid,
  * at most `maxLen` long, in the order to place it (the supported end first). Downwards is tried
  * first, so a chain goes under the block when it can. Null when there is none: the block is
- * left for a later pass, as before. `solid` is what stands now; `free` says a cell may take a
+ * left for a later pass, as before, unless a straight column of at most `maxStraight` reaches
+ * support (straightProp). `solid` is what stands now; `free` says a cell may take a
  * temporary block (empty now, not part of the build, not a player's).
  */
-export function propPath (target: P3, solid: (p: P3) => boolean, free: (p: P3) => boolean, maxLen = 12): P3[] | null {
+export function propPath (target: P3, solid: (p: P3) => boolean, free: (p: P3) => boolean, maxLen = 12, maxStraight = 64): P3[] | null {
   if (FACES.some(d => solid(add(target, d)))) return []
   const prev = new Map<string, P3 | null>()
   let frontier: P3[] = []
@@ -54,7 +55,28 @@ export function propPath (target: P3, solid: (p: P3) => boolean, free: (p: P3) =
     }
     frontier = next
   }
-  return null
+  return straightProp(target, solid, free, maxStraight)
+}
+
+/**
+ * A straight column of free cells from beside `target` to something solid, at most `maxLen`
+ * long, the shortest of the six directions (downwards first on a tie): the fallback when the
+ * nearest support is too far for the search (a light hanging in the middle of a high hall).
+ * Supported end first. Pure.
+ */
+export function straightProp (target: P3, solid: (p: P3) => boolean, free: (p: P3) => boolean, maxLen = 64): P3[] | null {
+  let best: P3[] | null = null
+  for (const d of FACES) {
+    const line: P3[] = []
+    let p = add(target, d)
+    while (line.length < maxLen && (!best || line.length < best.length) && free(p)) {
+      line.push(p)
+      const q = p
+      if (FACES.some(f => { const r = add(q, f); return key(r) !== key(target) && solid(r) })) { best = [...line].reverse(); break }
+      p = add(p, d)
+    }
+  }
+  return best
 }
 
 /** Blocks that fall when nothing holds them: never used as props. */
