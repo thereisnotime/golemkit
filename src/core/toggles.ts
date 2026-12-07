@@ -276,6 +276,7 @@ export const TOGGLES: ToggleDef[] = [
   { key: 'trips.speed', description: 'walking speed for the way home in blocks per second (default 3)', schema: z.number().min(0.5).max(10) },
   { key: 'trips.minDistance', description: 'trips shorter than this many blocks need no preparation (default 64)', schema: z.number().int().min(0).max(1024) },
   { key: 'trips.ownerOrders', description: 'also prepare and budget trips the owner ordered (chop_tree, upgrade_tools; default off)', schema: bool },
+  { key: 'trips.homeLeg', description: 'longest leg of the walk home when home is more than a day\'s walk away (head_home walks it by day in legs; default 256 blocks)', schema: z.number().int().min(32).max(2048) },
   { key: 'inventoryMemory.enabled', description: 'container memory: remember what is in chests across restarts and keep it right (journal changes, notice chests moved or broken); off = in memory only', schema: bool },
   { key: 'inventoryMemory.maxAgeHours', description: 'container memory older than this is a hint, re-checked before relying on it (default 24)', schema: z.number().min(0.1).max(24 * 30) },
   { key: 'inventoryMemory.indexOwn', description: 'by day, look into its own and configured chests near home now and then (check_storage) and say when the pantry runs low', schema: bool },

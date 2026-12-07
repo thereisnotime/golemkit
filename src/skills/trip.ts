@@ -192,6 +192,12 @@ export function startBudget (bot: Bot, agent: Agent, spec: TripSpec, s: TripSett
   return { trip, stop: () => { budgetScope.dispose(); endTrip(bot, trip) } }
 }
 
+/** "home is 3803 blocks away, more than a day's walk: going there by day (head_home)". */
+export function farHomeText (bot: Bot, agent: Agent): string {
+  const d = tripSample(bot, agent).distanceHome
+  return `home is ${d === null ? 'far' : `${Math.round(d)} blocks`} away, more than a day's walk: going there by day (head_home)`
+}
+
 /** "turned back: <why> (<purpose>)". */
 export function turnedBackText (trip: Trip, home?: ActionResult): string {
   const tail = !home ? '' : home.ok ? ', back home' : `; ${home.message}`
@@ -242,7 +248,9 @@ export function actionTrip (ctx: ActionContext, spec: TripSpec) {
       trip.returning = true
       const home = getHome(agent)
       let back: ActionResult = fail('no home set')
-      if (home && sameDimension(bot, home)) {
+      // started more than a day's walk from home: no walking home from in here (head_home walks it by day in legs)
+      if (trip.start.farHome) back = fail(farHomeText(bot, agent))
+      else if (home && sameDimension(bot, home)) {
         try { await travel(bot, home, signal, { range: 4 }); back = ok('home') } catch (e) { checkAborted(signal); back = fail(`couldn't get home (${(e as Error).message}), at ${fmtPos(bot.entity.position)}`) }
       }
       const text = turnedBackText(trip, back)

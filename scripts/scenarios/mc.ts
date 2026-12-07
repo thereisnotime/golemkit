@@ -29,6 +29,8 @@ export interface McSetup {
     spawnpoint?: P3
     /** Its remembered home (navigation's home); none by default. */
     home?: P3
+    /** The home is far outside the area on purpose (home_far: thousands of blocks off); the run ends on its goal or the time limit long before it gets there. */
+    homeOutside?: boolean
   }
   /** Time of day in ticks when the bot joins (1000 morning, 6000 noon, 13000 dusk, 18000 midnight). */
   time: number

@@ -476,5 +476,28 @@ const buriedIn: Generator = {
   }
 }
 
-export const MOVEMENT: Generator[] = [treeTop, shaft, iceIsland, pitWaterLid, protectedZone, ledgeDrop, cliffWater, gapJump, bridgeGap, pillarUp, ladderUp, powderSnow, lakeCrossing, boxedIn, buriedIn]
+const homeFar: Generator = {
+  kind: 'home_far',
+  category: 'movement',
+  description: 'home 2000 to 6000 blocks away in a random direction (respawned at world spawn, no spawn bed at home; Pax 3803 blocks out, 7 Dec 2026), nothing or a few dirt in hand, no task: by day (morning to early afternoon) it sets out towards home on its own, passing within 20 of a point 56 blocks along the way within 150 s and never looping go_home; at dusk (20 to 45 s of daylight left) it starts no leg and is under cover near where it stood once the night is in',
+  make (rng, c, seed) {
+    const when = rng.pick(['day', 'dusk'] as const)
+    const far = rng.int(2000, 6000)
+    const a = rng.int(0, 359) * Math.PI / 180
+    const start = ground(c)
+    const home: P3 = { x: Math.round(c.x + Math.cos(a) * far), y: G + 1, z: Math.round(c.z + Math.sin(a) * far) }
+    // the point along the way is inside the cleared, force-loaded area
+    const area = around(c, 72)
+    const inventory = rng.pick([[], ['dirt 12']] as string[][])
+    // dusk: 20 to 45 s of daylight left (the day ends at tick 12542)
+    const time = when === 'day' ? rng.int(1000, 7000) : 12_542 - rng.int(20, 45) * 20
+    const setup: McSetup = { origin: c, area, build: [...resetGround(area)], bot: { pos: start, inventory, home, homeOutside: true, spawnpoint: start }, time, afterSpawn: [], tag: tag(seed), maxActions: { go_home: 3 } }
+    const along = { x: Math.round(c.x + Math.cos(a) * 56), y: G + 1, z: Math.round(c.z + Math.sin(a) * 56) }
+    const title = `home ${far} blocks away, ${when === 'day' ? 'by day: sets out towards it' : 'at dusk: no leg, under cover for the night'}${inventory.length ? `, with ${inventory.join(', ')}` : ''}`
+    if (when === 'day') return { title, timeLimitS: 150, pass: 'reach', setup, goal: { type: 'reach', pos: along, radius: 20 } }
+    return { title, timeLimitS: 150, pass: 'survive', setup, goal: { type: 'never' }, endGoal: { type: 'sheltered', near: start, radius: 24 } }
+  }
+}
+
+export const MOVEMENT: Generator[] = [treeTop, shaft, iceIsland, pitWaterLid, protectedZone, ledgeDrop, cliffWater, gapJump, bridgeGap, pillarUp, ladderUp, powderSnow, lakeCrossing, boxedIn, buriedIn, homeFar]
 export type { Rng }

@@ -24,7 +24,9 @@
 //            first on ice or water and out of a protected area first; digs in only where the
 //            hole can be sealed (sealPlan.ts), else walks to the nearest ground that can (digSpot);
 //            costs `shelterCost`
-//   go_home  the walk at `walkFactor` x the distance, exposed to whatever the night spawns
+//   go_home  the walk at `walkFactor` x the distance, exposed to whatever the night spawns; refused
+//            when the walk takes longer than the horizon (a home far away is no refuge from this;
+//            head_home walks there by day in legs)
 //   sleep    at night with a bed close and no mob within 8
 //   hold     stay put (under a roof, in its hole, resting at low health)
 //   eat      1.6 s of eating, then the best other option with the food (and sprint) it gives
@@ -583,6 +585,10 @@ function goHome (c: Ctx): Cost {
   if (s.atHome) return 'home already'
   if (s.homeBlocked) return 'go_home failed a moment ago'
   const walkS = s.home.dist * o.walkFactor / WALK
+  // not there within the horizon: home is no refuge from this (it only ends the exposure on arrival),
+  // and the walk is the movement planner's (head_home, by day in legs). Pax respawned 3803 blocks
+  // out and stay_safe picked go_home again and again without a step.
+  if (walkS > H) return `home is ${Math.round(s.home.dist)} blocks off (about ${Math.round(walkS)} s): not there within the ${Math.round(H)} s that count`
   let damage = exposure(c, 'open') * Math.min(walkS, H)
   const r = flee(c)
   if (typeof r !== 'string') damage += r.damage - exposure(c, 'open') * Math.max(0, H - 4)

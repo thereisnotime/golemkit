@@ -128,6 +128,8 @@ behaviors:
   check_storage: { max: 3 }   # with settings.inventoryMemory.indexOwn: looks into its chests near home now and then
   anti_afk: { afterSeconds: 45 }   # small look/swing/hop so idle-kick servers don't drop it
   start_over: {}                  # carries out a start-over (settings.startOver above, or "pax start over")
+  head_home: {}                   # home more than 512 blocks off (a respawn at world spawn): walks there in legs by day,
+                                  # under cover at night wherever it is, go_home for the last stretch; keep_spawn_bed then sets the bed
 # Needs and idle mode (docs/guide/needs-and-idle.md). Pax stood around for hours: its farm froze over
 # (0 cells of work, 35 seeds in the pantry) and it had no iron armour because it only used ore in sight.
 # Site health drops a flooded or frozen farm and starts a new one near home; the gear need goes looking

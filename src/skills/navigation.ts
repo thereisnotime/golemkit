@@ -4,7 +4,7 @@ import type { Bot } from 'mineflayer'
 import type { Agent } from '../core/index.ts'
 import {
   defineSkill, defineAction, z, noParams, ok, fail, goals, fmtPos, isHostile,
-  checkAborted, swimUp, travel, oxygen, dangerMemory, DEATH_ZONE_KIND, FLYING
+  checkAborted, swimUp, travel, oxygen, dangerMemory, DEATH_ZONE_KIND, FLYING, tripSettings, homeBeyondDay
 } from '../core/index.ts'
 import { sprintAway } from './escape.ts'
 import { threatensNow } from './retreat.ts'
@@ -297,7 +297,7 @@ const FAR_HOME_MS = 5 * 60_000
 
 const goHome = defineAction({
   name: 'go_home',
-  description: 'Walk back to the remembered home position.',
+  description: 'Walk back to the remembered home position. A home more than a day\'s walk away is head_home\'s (by day in legs); only an owner\'s order sets out for it from here.',
   params: z.object({ range: z.number().min(0).max(16).default(2).describe('how close to get, in blocks') }),
   async run (ctx, { range }) {
     const { agent, bot, signal } = ctx
@@ -306,6 +306,13 @@ const goHome = defineAction({
     if (!sameDimension(bot, home)) return fail(`home is in ${home.dimension}`)
     // already there (inside the walls, a floor up or down): nothing to walk, and no path to fail
     if (atHome(bot.entity.position, home, range)) return ok(`already home (${fmtPos(home)})`)
+    // more than a day's walk (respawned at world spawn thousands of blocks out): not a walk to start
+    // from inside other work (keep_spawn_bed, a trip's turn-back, stay_safe); head_home walks it by
+    // day in legs and digs in at night. An owner's order still walks (the FAR_HOME_MS stretch).
+    const flat = Math.hypot(home.x - bot.entity.position.x, home.z - bot.entity.position.z)
+    if (ctx.caller?.kind !== 'player' && homeBeyondDay(flat, tripSettings((agent.settings as { trips?: unknown } | undefined)?.trips).speed)) {
+      return fail(`home is ${Math.round(flat)} blocks away, more than a day's walk: going there by day in legs (head_home), not from here`, { farHome: true, distance: Math.round(flat) })
+    }
     // sealed in a pit at night: stay. Any other hole (a flooded shaft, a tree top, a cave straight
     // under home) is the local planner's: the pathfinder hands over when it finds no way (localMove.ts)
     try { assertNotSheltered(ctx) } catch (e) { if (e instanceof ShelteredError) return fail(`${e.message}, at ${fmtPos(bot.entity.position)}`); throw e }
@@ -337,6 +344,36 @@ const goHome = defineAction({
     return fail(arrived
       ? `the path ended short of home, at ${fmtPos(bot.entity.position)} (${Math.round(homeOffset(bot.entity.position, home))} blocks out)`
       : `couldn't get home in time, at ${fmtPos(bot.entity.position)}`)
+  }
+})
+
+/**
+ * One leg of a long walk (head_home): travel towards x z (around water where it can), giving up
+ * after `minutes`. Reports how far it moved and how far home is now, ok or not, so the planner can
+ * count blocked legs (homewardPlan.ts).
+ */
+const homewardLeg = defineAction({
+  name: 'homeward_leg',
+  internal: true,
+  description: 'Walks one leg of the way home towards x z (travel, around water), giving up after `minutes`; says how far it moved.',
+  params: z.object({ x: z.number(), z: z.number(), minutes: z.number().min(0.5).max(30).default(4) }),
+  async run (ctx, p) {
+    const { bot, agent, signal } = ctx
+    // sealed in a pit at night: stay (the planner walks by day only; this is the guard)
+    try { assertNotSheltered(ctx) } catch (e) { if (e instanceof ShelteredError) return fail(`${e.message}, at ${fmtPos(bot.entity.position)}`, { moved: 0 }); throw e }
+    const from = bot.entity.position.clone()
+    const timer = AbortSignal.timeout(p.minutes * 60_000)
+    const left = () => { const h = getHome(agent); return h ? Math.round(Math.hypot(h.x - bot.entity.position.x, h.z - bot.entity.position.z)) : null }
+    const moved = () => Math.hypot(bot.entity.position.x - from.x, bot.entity.position.z - from.z)
+    try {
+      await travel(bot, { x: p.x, z: p.z }, AbortSignal.any([signal, timer]), { range: 8, avoidWater: true })
+    } catch (e) {
+      checkAborted(signal)
+      const m = moved()
+      return fail(`${timer.aborted ? 'the leg took too long' : (e as Error).message} (moved ${Math.round(m)} blocks, at ${fmtPos(bot.entity.position)}, home ${left() ?? '?'} blocks off)`, { moved: m, left: left() })
+    }
+    const m = moved()
+    return ok(`walked ${Math.round(m)} blocks to ${fmtPos(bot.entity.position)}, home ${left() ?? '?'} blocks off`, { moved: m, left: left() })
   }
 })
 
@@ -430,7 +467,7 @@ export const navigation = () => defineSkill({
   name: 'navigation',
   capabilities: ['move'],
   description: 'Home, wandering and named places.',
-  actions: [wander, setHomeAction, goHome, rememberPlace, forgetPlace, places, gotoPlace, flee, prepareTripAction],
+  actions: [wander, setHomeAction, goHome, homewardLeg, rememberPlace, forgetPlace, places, gotoPlace, flee, prepareTripAction],
   observe: (agent, bot) => {
     const home = getHome(agent)
     return {

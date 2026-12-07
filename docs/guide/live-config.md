@@ -251,6 +251,7 @@ can't change their own.
 | `trips.speed` | 0.5–10 | walking speed used for the way home, blocks per second (default 3) |
 | `trips.minDistance` | 0–1024 | walks shorter than this many blocks are not trips (default 64) |
 | `trips.ownerOrders` | on/off | also prepare and budget actions an owner ordered (default off) |
+| `trips.homeLeg` | blocks | longest leg of the walk home when home is more than a day's walk away (head_home; default 256) |
 | `inventoryMemory.enabled` | on/off | [container memory](./search#container-memory): keep what it saw in chests across restarts and keep it right ([journal](/guide/journal) changes, notice chests moved or broken); off = in memory only (default off) |
 | `inventoryMemory.maxAgeHours` | 0.1–720 | sightings older than this are hints, re-checked before relying on them (default 24) |
 | `inventoryMemory.indexOwn` | on/off | by day, look into its own and configured chests near home now and then ([check_storage](./behaviors#container-memory-check-storage)) and say when the pantry runs low (default off) |

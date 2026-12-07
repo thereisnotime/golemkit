@@ -290,6 +290,11 @@ Going home:
 - The planner scores the walk home against digging in: the longer the walk, the worse the night
   and the worse the gear, the more digging in wins. Once walking home it counts that option a
   little cheaper (`safety.stick`), so it doesn't flip to digging in at the edge.
+- A home it can't reach within the planner's horizon (60 s by day, until dawn and at most 300 s at
+  night, at `walkFactor` over walking speed) is no refuge: going home is refused ("not there
+  within the 300 s that count") and at night it digs in instead. The walk to a home far away is
+  [head_home](#the-walk-home-head-home)'s, by day in legs. (Pax respawned 3803 blocks out and
+  stay_safe picked go_home again and again without a step.)
 - When `go_home` fails, stay_safe doesn't offer it again for 60 s (doubling per failure in a
   row, up to 5 min); meanwhile the planner picks something else (shelter, hold, ...).
 - A path stopped right at the start (the previous action's stop landing on the new path) is
@@ -922,6 +927,35 @@ other trip in that run. A starving food trip has no food rule (home has nothing 
 that started at night (`scoutAtNight`) or whose way back alone takes longer than a day (the
 village 3500 blocks away) has no daylight rule.
 
+**Far from home.** A trip that sets out more than a day's walk from home (distance /
+`trips.speed` longer than a day's light: about 1960 blocks at 3 blocks a second), say after a
+respawn at the world spawn thousands of blocks out, has no daylight rule either: it can't be home
+by night whatever it does, so turning back for the dark only stopped every trip at once (Pax, 3803
+blocks out: "650 s of daylight left and 1268 s of walking home"). A turn-back for food still ends
+the trip, but it doesn't walk home from there: the long walk is `head_home`'s (below). `go_home`
+refuses such a home from inside other work (keep_spawn_bed, a trip's turn-back, stay_safe) with
+"home is 3803 blocks away, more than a day's walk: going there by day in legs (head_home)"; an
+owner's "go home" still walks (up to 5 minutes of legs).
+
+### The walk home: head_home
+
+`head_home` walks a bot home when home is further than `minDistance` (512 blocks): legs towards
+home by day, each as long as the daylight left before dusk allows (`trips.daylightMarginS` before
+dark, at most `trips.homeLeg`, 256 blocks; `homeward_leg` walks it around water where it can),
+under cover at night wherever it is (the `shelter` action: out of spawn protection, then dig in,
+wall in or pillar up), and on again in the morning, the way `start_over` walks its 500+ blocks.
+Within `arriveWithin` (48 blocks), or close enough to walk all of it before dusk, `go_home` does
+the last stretch. At dusk, with too little daylight for a 32-block leg, it starts none. A leg that
+moves under 16 blocks counts as blocked; the next ones go 40 and 80 degrees either side of the
+straight line, and after 5 in a row it stands back for 10 minutes. It scores 50 by day (above
+chores, tools, wood and keep_spawn_bed, below start_over, hunger and recover_drops) and 64 at night;
+it leaves trips and a start-over alone. The decisions are the pure planner `homewardStep`
+(`src/skills/homewardPlan.ts`).
+
+Once home, `keep_spawn_bed` puts the respawn point on its bed there, so the next death ends at
+home. While home is more than a day's walk away it waits ("the bed waits until I am back"), and
+its back-off ends as soon as the bot is back within a day's walk.
+
 The settings live under `settings: trips:` and as live toggles (`!config_set trips.food 12`,
 see [live config](./live-config)). Pax sets:
 
@@ -994,7 +1028,8 @@ The skill tracks where the respawn point is and keeps it in storage (`spawnBed`)
 While the point isn't a bed within `homeRange` of home, the behaviour works down this list and
 backs off (60 s, doubling up to 30 min) when a step fails:
 
-1. click its own bed near home (`set_spawn`); after a long trip it walks home first
+1. click its own bed near home (`set_spawn`); after a long trip it walks home first (from more
+   than a day's walk away it waits for `head_home` to bring it back)
 2. place a bed from the inventory (`place_bed`), then click it
 3. take a bed out of its own chests near home; a chest near home it never looked into is opened
    first (`check_chests` at that chest), by day or night, since a bed may be in it
@@ -1005,7 +1040,7 @@ backs off (60 s, doubling up to 30 min) when a step fails:
    slot when the planner sees a way; otherwise it backs off with the planner's reason ("no sheep in
    sight, and I don't go looking at night").
 
-The back-off ends early when the wool, string, planks, logs, shears, iron or beds it carries change.
+The back-off ends early when the wool, string, planks, logs, shears, iron or beds it carries change, and when it gets back within a day's walk of home.
 
 `place_bed` picks the spot with `planBedSpot`: both bed cells free (not liquid) with a full
 block under them and room above, nothing in a protected area or danger zone, not in front of a
@@ -1557,6 +1592,19 @@ Carries out a start-over (the start_over action, or settings.startOver.go once o
 | option | type | default | description |
 |---|---|---|---|
 | `announce` | boolean | `true` | tell the owner when it leaves, settles or gives up |
+
+### `head_home`
+
+*routine · priority behavior (35) · needs `homeward_leg`, `go_home` · uses `shelter` when present*
+
+Walks home when home is far away (a respawn at world spawn thousands of blocks out): legs towards home by day as long as the daylight allows (trips.homeLeg blocks at most), under cover at night wherever it is (dig in, wall in, pillar), on again in the morning, go_home for the last stretch. Leaves trips and start_over alone. Arm it on any survival bot with a home.
+
+| option | type | default | description |
+|---|---|---|---|
+| `minDistance` | number (64..100000) | `512` | start walking home when home is further than this, blocks |
+| `arriveWithin` | number (8..256) | `48` | the last stretch is go_home's, blocks |
+| `shelterTries` | integer (0..10) | `3` | failed shelters in a night before it only waits for the morning |
+| `maxBlocked` | integer (1..20) | `5` | blocked legs in a row before it backs off for a while |
 
 ### `stash_precious`
 

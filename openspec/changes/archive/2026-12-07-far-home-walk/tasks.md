@@ -1,0 +1,8 @@
+- [x] core/trip.ts: homeBeyondDay, dayWalkBlocks, farHome trips (no daylight rule), trips.homeLeg toggle; tests
+- [x] actionTrip.finish and tripRun: no walk home on a far-home turn-back; test
+- [x] homewardPlan.ts (pure) with tests, including a multi-day walk simulation
+- [x] head_home behaviour and homeward_leg action; armed in profiles/pax.yaml
+- [x] go_home: refuses a home beyond a day's walk unless an owner ordered it
+- [x] safety planner: go_home refused past the horizon; tests
+- [x] keep_spawn_bed waits while home is far, back-off ends near home
+- [x] scenario generator home_far; docs (behaviors, scenarios, live-config, config), golden catalogs

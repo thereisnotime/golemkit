@@ -5,7 +5,7 @@ import type { Bot } from 'mineflayer'
 import type { ActionResult } from '../../../core/index.ts'
 import { activeTrip } from '../../../core/index.ts'
 import type { BehaviorContext } from '../../../brains/npc/index.ts'
-import { tripConfig, startBudget, turnedBackText, reportTurnBack, isTurnBack, type TripSpec } from '../../../skills/trip.ts'
+import { tripConfig, startBudget, turnedBackText, reportTurnBack, isTurnBack, farHomeText, type TripSpec } from '../../../skills/trip.ts'
 import type { TripPrep } from '../../../core/index.ts'
 
 /**
@@ -36,7 +36,10 @@ export async function tripRun (ctx: BehaviorContext, spec: TripSpec, go: () => P
     const trip = budget.trip
     if (!trip.turnBack) return r
     trip.returning = true
-    const home = ctx.agent.getAction('go_home') ? await ctx.act('go_home', { range: 4 }) : undefined
+    // set out more than a day's walk from home: the walk home is head_home's, by day in legs
+    const home = trip.start.farHome
+      ? { ok: false, message: farHomeText(bot, ctx.agent) }
+      : ctx.agent.getAction('go_home') ? await ctx.act('go_home', { range: 4 }) : undefined
     const text = turnedBackText(trip, home)
     reportTurnBack(ctx.agent, bot, text)
     return { ok: false, message: text, data: { turnedBack: trip.turnBack, ...(r.data && typeof r.data === 'object' ? { result: r.data } : {}) } }

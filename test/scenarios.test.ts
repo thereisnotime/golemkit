@@ -196,7 +196,7 @@ test('generators: commands are well-formed, fills fit the server limit, the bot 
     }
     assert.ok(boxHas(st.area, st.bot.pos), `${s.id}: bot outside its area`)
     if (s.goal.type === 'reach') assert.ok(boxHas(st.area, s.goal.pos), `${s.id}: goal outside its area`)
-    if (st.bot.home) assert.ok(boxHas(st.area, st.bot.home), `${s.id}: home outside its area`)
+    if (st.bot.home && !st.bot.homeOutside) assert.ok(boxHas(st.area, st.bot.home), `${s.id}: home outside its area`)
     assert.ok((st.area.x2 - st.area.x1) <= 160 && (st.area.z2 - st.area.z1) <= 160, `${s.id}: area wider than a cell (forceload and neighbours)`)
     for (const line of st.bot.inventory) assert.match(line, /^[a-z_]+( \d+)?$/)
     if (st.task) assert.equal(typeof st.task.action, 'string')

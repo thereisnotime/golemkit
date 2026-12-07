@@ -233,3 +233,17 @@ test('planTripPrep: a food trip leaves from foodMinHealth when the bar is under 
   // other trips keep the normal rule
   assert.equal(planTripPrep(kit({ health: 6, bar: 12 }), S, 'wood').go, false)
 })
+
+test('tripRun: a turn-back more than a day\'s walk from home does not walk home (head_home does, by day)', async () => {
+  const f = fakeCtx({ food: 12 })
+  f.bot.entity.position.x = 4000
+  const r = await tripRun(f.ctx, { purpose: 'looking for trees', kind: 'wood', distance: 120 }, async () => {
+    const trip = activeTrip(f.bot)!
+    assert.equal(trip.start.farHome, true)
+    trip.turn('food down to 5 of the 12 I left with')
+    throw new TripTurnBackError(trip.turnBack!)
+  })
+  assert.equal(r.ok, false)
+  assert.match(r.message, /home is 4000 blocks away, more than a day's walk/)
+  assert.deepEqual(f.calls.map(c => c.name), ['prepare_trip'], 'no go_home')
+})

@@ -37,6 +37,8 @@ export interface TripSettings {
   minDistance: number
   /** Also prepare and budget actions an owner ordered (chop_tree, find_food, upgrade_tools). Default false. */
   ownerOrders: boolean
+  /** Longest leg of the walk home when home is far (head_home walks it by day in legs this long), blocks. Default 256. */
+  homeLeg: number
 }
 
 export const TRIP_DEFAULTS: TripSettings = {
@@ -51,7 +53,8 @@ export const TRIP_DEFAULTS: TripSettings = {
   daylightMarginS: 60,
   speed: 3,
   minDistance: 64,
-  ownerOrders: false
+  ownerOrders: false,
+  homeLeg: 256
 }
 
 /** settings.trips merged over the defaults; wrong types fall back to the default. */
@@ -176,6 +179,12 @@ export interface TripStart {
   starving: boolean
   /** One-way distance planned; a trip whose way back alone takes more than a day has no daylight rule. */
   planned?: number
+  /**
+   * Started further from home than a day's walk (respawned at world spawn thousands of blocks out):
+   * no daylight rule (it can't be home by night whatever it does), and a turn-back does not walk
+   * home (the walk home is head_home's, by day in legs).
+   */
+  farHome?: boolean
 }
 
 /** Length of a Minecraft day's light (ticks 23460 -> 12542, about 654 s); a game passes its own. */
@@ -186,7 +195,25 @@ export function tripStart (s: TripSample, starving = false, planned?: number, da
   if (planned !== undefined) out.planned = planned
   // an expedition (the way back alone is longer than a day): it can't be home by night anyway
   if (planned !== undefined && planned / sp * 1000 > dayMs) out.dark = true
+  // already more than a day's walk from home when it sets out (Pax respawned 3803 blocks out and
+  // every trip turned back at once: "650 s of daylight left and 1268 s of walking home"): turning
+  // back for the dark gets it nowhere, the night is the safety planner's
+  if (homeBeyondDay(s.distanceHome, sp, dayMs)) { out.dark = true; out.farHome = true }
   return out
+}
+
+/** Blocks walked in `dayMs` of daylight at `speed` blocks/s, less `marginS` before dark. Pure. */
+export function dayWalkBlocks (speed: number, dayMs = DAYLIGHT_MS, marginS = 0): number {
+  return Math.max(0, speed) * Math.max(0, dayMs / 1000 - marginS)
+}
+
+/**
+ * Whether home is further than a whole day's walk (`distance` at `speed`; null: no home here). Such
+ * a home is no refuge for tonight: trips don't turn back for the dark, go_home doesn't set out for
+ * it from inside other work, and head_home walks there by day in legs. Pure.
+ */
+export function homeBeyondDay (distance: number | null | undefined, speed: number, dayMs = DAYLIGHT_MS): boolean {
+  return typeof distance === 'number' && distance > dayWalkBlocks(speed, dayMs)
 }
 
 /** Seconds to walk home from `distance` at `speed` blocks/s. */

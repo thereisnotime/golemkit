@@ -3,7 +3,7 @@
 // the spawn point itself is tracked by the spawn_bed skill (server messages, sleeping, where the
 // bot respawns). The work goes through ctx.act().
 import type { Bot } from 'mineflayer'
-import { z, needsSurvival, type Agent } from '../../../core/index.ts'
+import { z, needsSurvival, homeBeyondDay, tripSettings, type Agent } from '../../../core/index.ts'
 import { defineBehavior } from '../../../brains/behaviors/types.ts'
 import { getHome, sameDimension } from '../../../skills/navigation.ts'
 import { inventoryCounts } from '../../../skills/toolkit.ts'
@@ -89,11 +89,19 @@ export const keepSpawnBed = defineBehavior({
         else if (isSearch(n.plan!.steps[0]) && needsDriverArmed(agent)) step = { do: 'stuck', why: `${n.plan!.text} (the search is left to meet_needs)` }
         else step = { do: 'obtain', why: n.plan!.text }
       }
+      // home more than a day's walk off (respawned at world spawn): the bed waits until it is back;
+      // head_home walks there by day, and this picks up again on the way in (retryKey)
+      if ((step?.do === 'use' || step?.do === 'place') && homeFar(bot)) step = { do: 'stuck', why: `home is ${Math.round(homeDist(bot) ?? 0)} blocks away, more than a day's walk: the bed waits until I am back (head_home)` }
       cached = { at: now, step }
       if (step?.do === 'stuck' && step.why !== lastStuck) agent.log.info(`keep_spawn_bed: ${step.why}`)
       lastStuck = step?.do === 'stuck' ? step.why : ''
       return step
     }
+    const homeDist = (bot: Bot): number | null => {
+      const home = getHome(agent)
+      return home && bot.entity && sameDimension(bot, home) ? flatDist(bot.entity.position, home) : null
+    }
+    const homeFar = (bot: Bot) => homeBeyondDay(homeDist(bot), tripSettings((agent.settings as { trips?: unknown } | undefined)?.trips).speed)
     const sleepParams = () => ({
       grace_seconds: o.graceSeconds, ask: o.ask, ask_text: o.askText, remind_text: o.remindText,
       ask_every_seconds: o.askEverySeconds, max_asks: o.maxAsks, sleeping_percentage: o.sleepingPercentage, ignore: o.ignore
@@ -111,7 +119,9 @@ export const keepSpawnBed = defineBehavior({
       // the back-off ends early when what it holds for a bed changes (wool, planks, a bed, shears given or picked up)
       retryKey: ({ bot }) => {
         const inv = (bot as Bot).inventory ? inventoryCounts(bot as Bot) : {}
-        return Object.entries(inv).filter(([k]) => isBedItem(k) || /_wool$|_planks$|_log$|^shears$|^iron_ingot$|^string$/.test(k)).map(([k, v]) => `${k}:${v}`).sort().join(',')
+        const items = Object.entries(inv).filter(([k]) => isBedItem(k) || /_wool$|_planks$|_log$|^shears$|^iron_ingot$|^string$/.test(k)).map(([k, v]) => `${k}:${v}`).sort().join(',')
+        // and when it gets back within a day's walk of home (a respawn far away backed it off)
+        return `${items};${homeFar(bot as Bot) ? 'far' : 'near'}`
       },
       async run (ctx) {
         const bot = ctx.bot as Bot

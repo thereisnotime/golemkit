@@ -206,7 +206,7 @@
     },
     {
       "name": "go_home",
-      "description": "Walk back to the remembered home position.",
+      "description": "Walk back to the remembered home position. A home more than a day's walk away is head_home's (by day in legs); only an owner's order sets out for it from here.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -613,7 +613,7 @@
     },
     {
       "name": "go_home",
-      "description": "Walk back to the remembered home position.",
+      "description": "Walk back to the remembered home position. A home more than a day's walk away is head_home's (by day in legs); only an owner's order sets out for it from here.",
       "inputSchema": {
         "type": "object",
         "properties": {

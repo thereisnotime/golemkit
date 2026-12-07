@@ -75,3 +75,10 @@ While the bot has a home and its respawn point is not a bed within range of it, 
 #### Scenario: new home without a respawn point
 - **WHEN** the bot settled a new home, carries a bed and its respawn point is at world spawn
 - **THEN** keep_spawn_bed scores 42 and places and clicks the bed before tool upgrades or farm work
+
+### Requirement: Spawn bed after a far respawn
+While home is more than a day's walk away, keep_spawn_bed SHALL wait instead of walking home to use or place the bed, and its back-off SHALL end when the bot gets back within a day's walk of home, so the respawn point is set at home soon after head_home brings it back.
+
+#### Scenario: Back home after a far respawn
+- **WHEN** the bot respawned 3803 blocks away and head_home walked it home
+- **THEN** keep_spawn_bed clicks or places its bed at home and the respawn point is there

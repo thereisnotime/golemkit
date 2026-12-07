@@ -10,7 +10,7 @@ scopeNote: "Generated from the skills: most are Minecraft; the journal and confi
 Every action is a chat command (`!name args`), an LLM tool and a typed call (`agent.act(name, params)`).
 Positional chat arguments follow the parameter order below; `key=value` works too.
 
-33 skills, 158 actions.
+33 skills, 159 actions.
 
 ## base_projects
 
@@ -1231,11 +1231,23 @@ Remember a home position (default: where the bot stands now).
 
 ### `go_home`
 
-Walk back to the remembered home position.
+Walk back to the remembered home position. A home more than a day's walk away is head_home's (by day in legs); only an owner's order sets out for it from here.
 
 | param | type | required | default | description |
 |---|---|---|---|---|
 | `range` | number (0..16) |  | `2` | how close to get, in blocks |
+
+### `homeward_leg`
+
+Walks one leg of the way home towards x z (travel, around water), giving up after `minutes`; says how far it moved.
+
+*internal*
+
+| param | type | required | default | description |
+|---|---|---|---|---|
+| `x` | number | yes |  |  |
+| `z` | number | yes |  |  |
+| `minutes` | number (0.5..30) |  | `4` |  |
 
 ### `remember_place`
 
