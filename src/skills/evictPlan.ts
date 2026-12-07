@@ -20,8 +20,10 @@ export interface EvictSettings {
   every: number
   /** How far from the site the mobs are sent, blocks. */
   distance: number
-  /** Only these mob names (empty: every hostile mob). */
+  /** Only these mob names (empty: every hostile mob, and every friendly one when `friendly`). */
   types: string[]
+  /** Animals and neutral mobs too (cows, sheep, untamed wolves...): anything in the cells stops a placement. Tamed, named and leashed ones stay. */
+  friendly: boolean
   /** Most teleport commands per run. */
   perRun: number
   /** Also run around the bot when it has no active build site. */
@@ -30,7 +32,7 @@ export interface EvictSettings {
   backoffMinutes: number
 }
 
-export const EVICT_SETTINGS: EvictSettings = { enabled: true, radius: 48, every: 20, distance: 200, types: [], perRun: 6, withoutSite: false, backoffMinutes: 60 }
+export const EVICT_SETTINGS: EvictSettings = { enabled: true, radius: 48, every: 20, distance: 200, types: [], friendly: true, perRun: 6, withoutSite: false, backoffMinutes: 60 }
 
 /** settings.build.evictHostiles with per-key fallback to the defaults. Pure. */
 export function evictSettings (build: unknown): EvictSettings {
@@ -61,25 +63,29 @@ const ALSO_HOSTILE = new Set(['phantom', 'ghast', 'slime', 'magma_cube', 'hoglin
 const NEUTRAL = new Set(['enderman', 'piglin', 'zombified_piglin', 'piglin_brute'])
 /** Never sent away by this: bosses and structure mobs (teleporting them breaks fights and structures). */
 const NEVER_HOSTILE = new Set(['ender_dragon', 'wither', 'elder_guardian', 'shulker', 'warden'])
-/** Never touched, even when listed in types. */
-const PROTECTED = new Set([
-  'player', 'villager', 'wandering_trader', 'iron_golem', 'snow_golem', 'allay', 'armor_stand',
-  'wolf', 'cat', 'parrot', 'horse', 'donkey', 'mule', 'llama', 'trader_llama', 'camel', 'fox', 'ocelot', 'axolotl'
-])
+/** Never touched, even when listed in types: people, a village's own, decorations. */
+const PROTECTED = new Set(['player', 'villager', 'wandering_trader', 'iron_golem', 'snow_golem', 'allay', 'armor_stand'])
+/** Pet kinds: only moved with `friendly` on, and never once tamed (the owned check). */
+const PETS = new Set(['wolf', 'cat', 'parrot', 'horse', 'donkey', 'mule', 'llama', 'trader_llama', 'camel', 'fox', 'ocelot', 'axolotl'])
+const FRIENDLY_TYPES = new Set(['animal', 'passive', 'water_creature', 'ambient'])
 
 /**
  * Why a mob must not be evicted, or null when it may be. Hostile mobs only (or the names in
  * `types`); never players, villagers, golems, animals, pets, named or leashed mobs. Pure.
  */
-export function evictRefusal (e: EvictCandidate, types: readonly string[] = []): string | null {
+export function evictRefusal (e: EvictCandidate, types: readonly string[] = [], friendly = false): string | null {
   if (e.type === 'player' || e.username) return 'player'
   if (PROTECTED.has(e.name)) return 'protected'
-  if (e.type === 'animal' || e.type === 'passive' || e.type === 'water_creature' || e.type === 'ambient') return 'not hostile'
   if (NEVER_HOSTILE.has(e.name)) return 'boss'
+  const isFriendly = PETS.has(e.name) || FRIENDLY_TYPES.has(e.type ?? '') || NEUTRAL.has(e.name)
   if (types.length) {
     if (!types.includes(e.name)) return 'not listed'
-    if (e.type !== 'hostile' && e.type !== 'mob') return 'not a mob'
+    if (!friendly && (PETS.has(e.name) || FRIENDLY_TYPES.has(e.type ?? ''))) return 'not hostile'
+    if (!isFriendly && e.type !== 'hostile' && e.type !== 'mob') return 'not a mob'
+  } else if (friendly && isFriendly) {
+    // fine: any animal or neutral mob on the site goes (tamed, named and leashed checked below)
   } else {
+    if (PETS.has(e.name) || FRIENDLY_TYPES.has(e.type ?? '')) return 'not hostile'
     if (NEUTRAL.has(e.name)) return 'neutral'
     if (e.type !== 'hostile' && !ALSO_HOSTILE.has(e.name)) return 'not hostile'
   }
@@ -143,7 +149,7 @@ export interface EvictInput {
   entities: readonly EvictCandidate[]
   /** Other players (their positions); the bot itself not included. */
   players: readonly XYZ[]
-  settings: Pick<EvictSettings, 'radius' | 'distance' | 'types' | 'perRun'>
+  settings: Pick<EvictSettings, 'radius' | 'distance' | 'types' | 'perRun'> & { friendly?: boolean }
   /** uuid -> when it was last sent away (not again within recentMs, the entity list may lag). */
   recent?: ReadonlyMap<string, number>
   now: number
@@ -161,7 +167,7 @@ export function planEviction (o: EvictInput): EvictPlan {
   const recentMs = o.recentMs ?? 60_000
   const seen = new Set<string>()
   const near = o.entities
-    .filter(e => evictRefusal(e, o.settings.types) === null && nearBox(box, e.pos, o.settings.radius))
+    .filter(e => evictRefusal(e, o.settings.types, o.settings.friendly) === null && nearBox(box, e.pos, o.settings.radius))
     .filter(e => {
       const last = o.recent?.get(e.uuid!)
       if (last !== undefined && o.now - last < recentMs) return false

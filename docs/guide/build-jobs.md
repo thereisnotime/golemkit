@@ -93,9 +93,13 @@ the nearest `perRun` (6) and sends each with `/spreadplayers <x> <z> 0 16 false 
 players (the server puts them on safe ground there). One log line per run says how many and which
 types (`evict hostiles`).
 
-It never attacks anything and only teleports. Players, villagers, golems, animals, pets (an owner
-or the tamed flag), named (name tag) and leashed mobs are never touched, nor neutral mobs
-(endermen, piglins) unless `types` lists them, nor bosses and structure mobs (dragon, wither,
+With `friendly` on (the default) animals, neutral mobs and untamed pet kinds on the site go too
+(cows, sheep, untamed wolves, horses), because anything in a cell stops a placement.
+
+It never attacks anything and only teleports. Players, villagers, wandering traders, golems, allays,
+armor stands, tamed animals (an owner or the tamed flag), named (name tag) and leashed mobs are
+never touched; with `friendly` off neither are animals, pets or neutral mobs (endermen, piglins)
+unless `types` lists them, nor bosses and structure mobs (dragon, wither,
 elder guardian, shulker, warden). `types` (comma separated) limits it to those mob names. With
 `withoutSite` on it also runs around the bot when there is no build site. It only runs in the
 Overworld (`/spreadplayers` picks the top block, the Nether's roof). In a group only one bot does

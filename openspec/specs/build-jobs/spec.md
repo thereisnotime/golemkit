@@ -99,11 +99,18 @@ With `build.evictHostiles.enabled` on (the default), a creative builder with an 
 seconds, send the hostile mobs within `build.evictHostiles.radius` of the site box
 `build.evictHostiles.distance` blocks away with `/spreadplayers` by UUID, in the direction that
 keeps them furthest from players, at most `build.evictHostiles.perRun` per run, and log one line
-per run with the count and the types. It SHALL never attack and never touch players, villagers,
-golems, animals, pets (owner or tamed flag), named or leashed mobs, neutral mobs (unless listed in
-`build.evictHostiles.types`) or bosses. In a group only one bot SHALL do it: the first by name of
+per run with the count and the types. With `build.evictHostiles.friendly` on (the default) it
+SHALL send animals, neutral mobs and untamed pet kinds away the same way, since anything standing
+in a cell stops a placement. It SHALL never attack and never touch players, villagers, wandering
+traders, golems, allays, armor stands, tamed animals (owner or tamed flag), named or leashed mobs,
+or bosses; with `friendly` off it also leaves animals, pets and neutral mobs (unless listed in
+`build.evictHostiles.types`). In a group only one bot SHALL do it: the first by name of
 the members seen in the last two minutes. A refused command (no operator rights) SHALL be logged
 once and the bot SHALL not try again for `build.evictHostiles.backoffMinutes`.
+
+#### Scenario: Cows on the site
+- **WHEN** three cows and an untamed wolf stand in the cathedral site and `friendly` is on
+- **THEN** the builder sends all four away and leaves the tamed cat and the villager standing
 
 #### Scenario: Zombie in a build cell
 - **WHEN** a zombie stands in the ice palace site and no player is about
