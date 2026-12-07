@@ -199,3 +199,17 @@ test('progress: units, percent by weight, who works on what, an ETA once somethi
   assert.match(line, /Rax on unit 2/)
   assert.match(line, /ETA ~2 min/)
 })
+
+test('redo puts units back to todo; redo_skipped only the skipped ones', () => {
+  let b = post(emptyBoard('g'), 'Jax', 0).board
+  const units = b.job!.units.map((u, i) => i === 0 ? { ...u, state: 'skipped' as const, fails: 5, doneBy: 'Rax' } : { ...u, state: 'done' as const, doneBy: 'Jax' })
+  b = { ...b, job: { ...b.job!, units, final: { holder: 'Rax', leaseUntil: 99 } } }
+  const s = controlJob(b, 'redo_skipped', 10)
+  assert.equal(s.board.job!.units.filter(u => u.state === 'todo').length, 1)
+  assert.equal(s.board.job!.units[0]!.fails, undefined)
+  assert.equal(s.board.job!.final, undefined)
+  const all = controlJob(b, 'redo', 10)
+  assert.ok(all.board.job!.units.every(u => u.state === 'todo' && !u.doneBy))
+  assert.match(all.message, /redo \d+ unit/)
+  assert.match(controlJob(all.board, 'redo_skipped', 11).message, /nothing to redo/)
+})

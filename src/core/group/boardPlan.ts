@@ -282,10 +282,24 @@ export function finishJob (board: Board, bot: string, now: number, result: strin
 }
 
 /** The owner's stop, pause or resume. Pure. */
-export function controlJob (board: Board, op: 'stop' | 'pause' | 'resume', now: number): { board: Board, message: string } {
+export function controlJob (board: Board, op: 'stop' | 'pause' | 'resume' | 'redo' | 'redo_skipped', now: number): { board: Board, message: string } {
   const job = board.job
   if (!job) return { board, message: 'no group job' }
   const p = groupProgress(job, now)
+  if (op === 'redo' || op === 'redo_skipped') {
+    // run units again on the code as it is now: the skipped ones (gave up after failures), or all of
+    // them (a site cleared by older rules, water that ran in after its clear unit). Built blocks stay.
+    const again = (u: BoardUnit) => op === 'redo' ? u.state !== 'todo' || !!u.fails : u.state === 'skipped'
+    const n = job.units.filter(again).length
+    if (!n) return { board, message: `nothing to redo in the group ${job.name}` }
+    const units = job.units.map(u => {
+      if (!again(u)) return u
+      const { holder: _h, leaseUntil: _l, fails: _f, notBefore: _n, doneBy: _b, doneAt: _a, ms: _m, ...rest } = u
+      return { ...rest, state: 'todo' as const }
+    })
+    const { final: _final, stoppedAt: _s, pausedAt: _p, ...rest } = job as GroupJob & { stoppedAt?: number, pausedAt?: number }
+    return { board: withJob(board, { ...rest, status: 'running', units }), message: `the group ${job.name} will redo ${n} unit${n === 1 ? '' : 's'} (what is built stays)` }
+  }
   if (op === 'stop') return { board: archived(board, { ...job, status: 'stopped', stoppedAt: now, units: job.units }), message: `stopped the group ${job.name} at ${p.done}/${p.total} units (what is built stays)` }
   if (op === 'pause') {
     if (job.status !== 'running') return { board, message: `the group ${job.name} is ${job.status}` }

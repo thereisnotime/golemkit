@@ -147,8 +147,8 @@ const groupPost = defineAction({
 
 const groupControl = defineAction({
   name: 'group_control',
-  description: "Stops, pauses or resumes my group's build job (owners). What is built stays.",
-  params: z.object({ op: z.enum(['stop', 'pause', 'resume']) }),
+  description: "Stops, pauses or resumes my group's build job, or redoes its units on the current rules: redo runs every unit again (clears the site again too), redo_skipped only the ones given up on (owners). What is built stays.",
+  params: z.object({ op: z.enum(['stop', 'pause', 'resume', 'redo', 'redo_skipped']) }),
   exclusive: false,
   async run (ctx, p) {
     const { agent } = ctx
@@ -161,7 +161,7 @@ const groupControl = defineAction({
       const x = controlJob(board, p.op, Date.now())
       return { board: x.board, value: { message: x.message, changed: x.board !== board } }
     })
-    if (r.changed && p.op !== 'resume') agent.cancelActions(i => i.name === 'group_build', `group job ${p.op}`)
+    if (r.changed && (p.op === 'stop' || p.op === 'pause')) agent.cancelActions(i => i.name === 'group_build', `group job ${p.op}`)
     return r.changed ? ok(r.message, { changed: true, id: before?.id }) : fail(r.message, { changed: false })
   }
 })
