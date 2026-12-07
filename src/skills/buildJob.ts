@@ -10,7 +10,7 @@ import type { Bot } from 'mineflayer'
 import type { Block } from 'prismarine-block'
 import type { Entity } from 'prismarine-entity'
 import type { ActionContext, ActionResult, Agent } from '../core/index.ts'
-import { defineSkill, defineAction, z, ok, fail, PRIORITY, type Scope } from '../core/index.ts'
+import { defineSkill, defineAction, z, ok, fail, PRIORITY, breather, type Scope } from '../core/index.ts'
 import { rotate, placeCells, bounds, solidCells, resolveRoles, roleAccepts, type Facing } from './blueprint.ts'
 import { buildSite, blueprintNamed, setBigBuildRoute, ownBlocks, placedRecently } from './construction.ts'
 import { generatedDesigns, knobValues } from './blueprint-library.ts'
@@ -26,6 +26,8 @@ import { groupBoard } from '../core/group/boardStore.ts'
 import { updateBoardMarks } from '../core/group/boardPlan.ts'
 import { groupStatusLine } from './groupBuild.ts'
 import { setupEviction } from './evict.ts'
+import { clusters, fmtScan } from './scanPlan.ts'
+import { Vec3 } from 'vec3'
 
 type Ctx = Pick<ActionContext, 'bot' | 'agent' | 'signal' | 'log' | 'player' | 'caller'>
 type Box = { min: XYZ, max: XYZ }
@@ -101,6 +103,53 @@ const buildStatus = defineAction({
     const j = withPlan(agent, job)
     const others = reg.history.length + (reg.active ? 1 : 0) - 1
     return ok(`${group ? `${group}. Mine: ` : ''}${fmtJobStatus(j, Date.now())}${others > 0 && !p.job ? ` (${others} other job${others === 1 ? '' : 's'}: build_status <name>)` : ''}`, { job: { ...j, playerMade: j.playerMade?.length ?? 0 } })
+  }
+})
+
+/** Most cells scan_blocks reads in one go (a 100x50x100 site is 500k). */
+const SCAN_MAX = 1_200_000
+
+const scanBlocks = defineAction({
+  name: 'scan_blocks',
+  description: 'Finds every block of one kind (default water) in a box and says where they are, grouped into clusters with their size and corners ("1187 water in 3 places: ..."). Read-only. Without a box: the group\'s or my current (or last) build site. Only loaded chunks are read, so stand near the place.',
+  params: z.object({
+    block: z.string().default('water').describe('block name, e.g. water, lava, cobblestone, ice'),
+    box: z.string().optional().describe('"x1 y1 z1 x2 y2 z2"; default the build site')
+  }),
+  exclusive: false,
+  async run ({ agent, bot, signal }, p) {
+    let box: { min: { x: number, y: number, z: number }, max: { x: number, y: number, z: number } } | undefined
+    if (p.box) {
+      const n = p.box.trim().split(/[\s,]+/).map(Number)
+      if (n.length !== 6 || n.some(v => !Number.isFinite(v))) return fail('box: six numbers, "x1 y1 z1 x2 y2 z2"')
+      box = { min: { x: Math.min(n[0]!, n[3]!), y: Math.min(n[1]!, n[4]!), z: Math.min(n[2]!, n[5]!) }, max: { x: Math.max(n[0]!, n[3]!), y: Math.max(n[1]!, n[4]!), z: Math.max(n[2]!, n[5]!) } }
+    } else {
+      const g = groupBoard(agent.settings)
+      const board = g?.store.read()
+      const gj = board?.job ?? board?.history.at(-1)
+      const reg = loadJobs(agent)
+      const own = reg.active ?? reg.history.at(-1)
+      box = (gj?.spec as { box?: typeof box } | undefined)?.box ?? (own?.meta as { box?: typeof box } | undefined)?.box
+      if (!box) return fail('no build site to scan: give a box "x1 y1 z1 x2 y2 z2"')
+    }
+    const size = (box.max.x - box.min.x + 1) * (box.max.y - box.min.y + 1) * (box.max.z - box.min.z + 1)
+    if (size > SCAN_MAX) return fail(`that box is ${size} blocks; at most ${SCAN_MAX}`)
+    const name = p.block.replace(/^minecraft:/, '')
+    const found: { x: number, y: number, z: number }[] = []
+    let unloaded = 0
+    for (let y = box.min.y; y <= box.max.y; y++) {
+      await breather()
+      if (signal.aborted) return fail('stopped')
+      for (let x = box.min.x; x <= box.max.x; x++) {
+        for (let z = box.min.z; z <= box.max.z; z++) {
+          const b = bot.blockAt(new Vec3(x, y, z))
+          if (!b) { unloaded++; continue }
+          if (b.name === name) found.push({ x, y, z })
+        }
+      }
+    }
+    const where = `${box.min.x} ${box.min.y} ${box.min.z} .. ${box.max.x} ${box.max.y} ${box.max.z}`
+    return ok(`${fmtScan(name, found)} (box ${where}${unloaded ? `; ${unloaded} cells not loaded, not read` : ''})`, { count: found.length, clusters: clusters(found).slice(0, 50), unloaded })
   }
 })
 
@@ -456,7 +505,7 @@ export const buildJobs = () => defineSkill({
   name: 'build_jobs',
   capabilities: ['move', 'place'],
   description: 'Status and control of big build jobs (any big build: the ice palace, big blueprints), upkeep of finished ones, remembering blocks players add and sending hostile mobs away from the site.',
-  actions: [buildStatus, buildJob, buildJobRun, buildUpkeep],
+  actions: [buildStatus, buildJob, buildJobRun, buildUpkeep, scanBlocks],
   setup (agent, bot, scope) { setupJobs(agent, bot as Bot, scope); setupEviction(agent, bot as Bot, scope) },
   headline: agent => buildHeadline(agent),
   observe (agent) {
