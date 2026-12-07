@@ -134,6 +134,12 @@
       "Pax",
       "ClaudeTest"
     ],
+    "owners": [
+      {
+        "name": "tester",
+        "online": false
+      }
+    ],
     "nearby": [
       {
         "name": "ClaudeTest",
