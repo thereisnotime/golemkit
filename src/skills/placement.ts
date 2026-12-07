@@ -139,6 +139,64 @@ function reachableFromHere (bot: Bot, refPos: Vec3, occupied: { x: number, y: nu
   return !inCells(feetOf(bot), occupied) && distToBlock(eyeOf(bot), P(refPos)) <= PLACE_REACH - 0.2
 }
 
+/** Sponges one soak places at most before the flight is tried again. */
+const SOAK_ROUNDS = 6
+
+/** Water at the bot's feet or head, or right round them. */
+function wetNear (bot: Bot): boolean {
+  const f = bot.entity.position.floored()
+  for (const [dx, dy, dz] of [[0, 0, 0], [0, 1, 0], [1, 0, 0], [-1, 0, 0], [0, 0, 1], [0, 0, -1], [0, -1, 0], [0, 2, 0]] as const) {
+    if (bot.blockAt(f.offset(dx, dy, dz))?.name === 'water') return true
+  }
+  return false
+}
+
+/**
+ * Creative, in water: a sponge into the nearest water cell in reach (one with something solid
+ * beside it to click, never in the body's own cells, only where `may` allows), dug out again
+ * once it is wet, up to SOAK_ROUNDS times. A sponge takes the water round it (up to 65 blocks
+ * within 7), so a flooded pocket drains as the builder works. Returns how many it placed.
+ */
+async function soakAround (bot: Bot, signal: AbortSignal, may: (p: Pt) => boolean, log?: Logger): Promise<number> {
+  let placed = 0
+  const tried = new Set<string>()
+  for (let round = 0; round < SOAK_ROUNDS; round++) {
+    checkAborted(signal)
+    const feet = bot.entity.position.floored()
+    const eye = eyeOf(bot)
+    let best: Vec3 | null = null
+    let bestD = Infinity
+    for (let dx = -4; dx <= 4; dx++) {
+      for (let dy = -3; dy <= 4; dy++) {
+        for (let dz = -4; dz <= 4; dz++) {
+          if (dx === 0 && dz === 0 && (dy === 0 || dy === 1)) continue
+          const p = feet.offset(dx, dy, dz)
+          if (tried.has(standKey(P(p))) || bot.blockAt(p)?.name !== 'water' || !may(P(p))) continue
+          const d = distToBlock(eye, P(p))
+          if (d > PLACE_REACH - 0.3 || d >= bestD) continue
+          const solidBeside = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]].some(([x, y, z]) => bot.blockAt(p.offset(x!, y!, z!))?.boundingBox === 'block')
+          if (!solidBeside) continue
+          best = p
+          bestD = d
+        }
+      }
+    }
+    if (!best) break
+    tried.add(standKey(P(best)))
+    try {
+      if (!findItem(bot, 'sponge')) await takeFromCreative(bot, signal, { sponge: 16 })
+      await placeState(bot, 'sponge', best, undefined, signal, { accepts: n => /sponge$/.test(n), maxWalks: 0 })
+      placed++
+      const b = bot.blockAt(best)
+      if (b && /sponge$/.test(b.name)) await digBlock(bot, b, signal, 100)
+    } catch (e) {
+      log?.debug('placement: soak failed', { at: `${best.x} ${best.y} ${best.z}`, error: (e as Error).message.slice(0, 120) })
+    }
+  }
+  if (placed) log?.info('placement: soaked up water with sponges', { sponges: placed, at: `${Math.floor(bot.entity.position.x)} ${Math.floor(bot.entity.position.y)} ${Math.floor(bot.entity.position.z)}` })
+  return placed
+}
+
 /**
  * Walks to a spot from which the reference block is in reach. False when none is reachable.
  * Each spot gets a short path budget; a spot that fails goes into `memory.failed` and isn't
@@ -166,6 +224,13 @@ async function standFor (bot: Bot, refPos: Vec3, target: Vec3, occupied: { x: nu
         if (out.breaks === 0) memory.openBreakouts = (memory.openBreakouts ?? 0) + 1
         if (await flyNear(bot, dest, signal) && distToBlock(eyeOf(bot), P(refPos)) <= PLACE_REACH) return true
       }
+    }
+    // in a flooded pocket (water under a floor, round the footings): sponges into the water in
+    // reach, each dug out again once wet, then the flight once more (65 blocks a sponge)
+    const tunnelOk = memory?.tunnel
+    if (tunnelOk && wetNear(bot)) {
+      const soaked = await soakAround(bot, signal, tunnelOk, log)
+      if (soaked && await flyNear(bot, dest, signal) && distToBlock(eyeOf(bot), P(refPos)) <= PLACE_REACH) return true
     }
     // the best stand spot can't be flown to (inside the packed block itself): any free spot in reach
     const alt = flySpot(bot, target, occupied)
