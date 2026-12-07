@@ -569,7 +569,8 @@ export async function buildStructure (ctx: BuildCtx, params: BuildParams): Promi
     gatherNote = leftOut + methodNote + (isCreative(bot) ? `${g.message}; ` : `gathered first (${g.message}); `)
     log.info('materials gathered', { ok: g.ok, result: g.message })
     checkAborted(signal)
-    await travel(bot, { x: origin.x, y: origin.y, z: origin.z }, signal, { range: 3 }).catch(e => { checkAborted(signal); log.debug('travel back to site', { error: (e as Error).message }) })
+    // creative takes its blocks from the creative inventory where it is: nothing to walk back from
+    if (!isCreative(bot)) await travel(bot, { x: origin.x, y: origin.y, z: origin.z }, signal, { range: 3 }).catch(e => { checkAborted(signal); log.debug('travel back to site', { error: (e as Error).message }) })
     theme = params.theme ?? theme ?? pickTheme(inventoryCounts(bot)) ?? undefined
     roles = resolveRoles(bp, inventoryCounts(bot), params.material, theme)
     diff = diffCells(cells, at, roles, agent.canDig, mine, foreign)

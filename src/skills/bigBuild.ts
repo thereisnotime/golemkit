@@ -12,7 +12,7 @@ import { ok, fail, checkAborted, fmtPos, travel } from '../core/index.ts'
 import { vec } from './world.ts'
 import { rotate, placeCells, bounds, solidCells, diffCells, resolveRoles, roleAccepts, isNaturalBlock, type Blueprint, type Facing, type Pos, type WorldCell } from './blueprint.ts'
 import { buildStructure, ownBlocks } from './construction.ts'
-import { isCreative, takeFromCreative, clearCreativeSlots, cruiseTo } from './creative.ts'
+import { isCreative, takeFromCreative, clearCreativeSlots, cruiseTo, flyNear, lastFlight } from './creative.ts'
 import { planSections, creativeRestock } from './bigBuildPlan.ts'
 import { clearCells, clearBands } from './groupBuildPlan.ts'
 import {
@@ -186,7 +186,19 @@ export async function flyToBuild (ctx: Ctx, box: { min: Pos, max: Pos }, origin:
   const { bot, signal, log } = ctx
   const centre = { x: Math.floor((box.min.x + box.max.x) / 2), y: box.max.y + 2, z: Math.floor((box.min.z + box.max.z) / 2) }
   if (Math.hypot(bot.entity.position.x - centre.x, bot.entity.position.z - centre.z) <= 48) return
-  const flown = await cruiseTo(bot, vec(bot, centre.x + 0.5, Math.min(300, origin.y + 20), centre.z + 0.5), signal).catch(() => { checkAborted(signal); return false })
+  const high = Math.min(300, Math.max(origin.y, box.max.y) + 20)
+  let flown = await cruiseTo(bot, vec(bot, centre.x + 0.5, high, centre.z + 0.5), signal).catch(() => { checkAborted(signal); return false })
+  // creative never walks there (Gex sat 65 blocks out with the pathfinder stuck): straight up
+  // into open air first, then the cruise again, then a plain flight
+  if (!flown && isCreative(bot)) {
+    log.info('big build: flight to the site failed, going up and trying again', { from: `${Math.floor(bot.entity.position.x)} ${Math.floor(bot.entity.position.y)} ${Math.floor(bot.entity.position.z)}`, flight: lastFlight })
+    const me = bot.entity.position
+    await flyNear(bot, vec(bot, me.x, Math.min(300, Math.max(me.y, high) + 4), me.z), signal).catch(() => { checkAborted(signal) })
+    flown = await cruiseTo(bot, vec(bot, centre.x + 0.5, high, centre.z + 0.5), signal).catch(() => { checkAborted(signal); return false }) ||
+      await flyNear(bot, vec(bot, centre.x + 0.5, high, centre.z + 0.5), signal).catch(() => { checkAborted(signal); return false })
+    if (!flown) log.info('big build: still no flight to the site', { flight: lastFlight })
+    return
+  }
   if (!flown) await travel(bot, { x: centre.x, z: centre.z }, signal, { range: 8 }).catch(e => { checkAborted(signal); log.debug('big build: travel', { error: (e as Error).message }) })
 }
 
