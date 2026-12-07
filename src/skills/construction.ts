@@ -913,7 +913,13 @@ export async function buildStructure (ctx: BuildCtx, params: BuildParams): Promi
       const r = await propped(d).catch(e => { checkAborted(signal); noteFail(d, e); return 'failed' as const })
       if (r === 'done') { placed++; relaxed++; await plainPasses() }
       // still nothing to click (a ladder or wall torch whose wall isn't there): say so, instead of a bare "stopped"
-      else if (r === 'later') errors.push(`nothing to place ${roles[d.role]?.item ?? d.role} against at ${fmtPos(d)} (the block it hangs on is missing)`)
+      else if (r === 'later') {
+        // what is round it, so a report says why (a support the design has but the world doesn't, water, a modded block)
+        const round = ([['below', 0, -1, 0], ['above', 0, 1, 0], ['east', 1, 0, 0], ['west', -1, 0, 0], ['south', 0, 0, 1], ['north', 0, 0, -1]] as const)
+          .map(([n, dx, dy, dz]) => `${n} ${at({ x: d.x + dx, y: d.y + dy, z: d.z + dz }) ?? 'unloaded'}`).join(', ')
+        errors.push(`nothing to place ${roles[d.role]?.item ?? d.role} against at ${fmtPos(d)} (the block it hangs on is missing; round it: ${round})`)
+        log.info('build: nothing to place against', { at: fmtPos(d), item: roles[d.role]?.item ?? d.role, round })
+      }
     }
 
     // 3. quality check: every block and its state; fix what's off, once
