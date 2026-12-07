@@ -92,7 +92,10 @@ export function clearJob (ctx: Ctx, plan: ClearPlan, o: { label: string, origin:
     const role = plan.was.get(key(p))
     return !!role && !!plan.roles[role] && roleAccepts(plan.roles[role]!, n)
   }
-  return { label: o.label, bp: plan.bp, roles: plan.roles, origin: o.origin, facing: o.facing, cells: o.cells, marks: o.marks, owns: () => false, leave, attempts: o.attempts ?? 4, ...(o.keep ? { keep: o.keep } : {}) }
+  // owner-ordered: what isn't left counts as the job's, or the clear pass treats a non-natural
+  // block (an old wall, sea lanterns) as someone else's and leaves it standing
+  const owns = o.ownerOrdered ? (p: Pos) => !leave(p) : () => false
+  return { label: o.label, bp: plan.bp, roles: plan.roles, origin: o.origin, facing: o.facing, cells: o.cells, marks: o.marks, owns, leave, attempts: o.attempts ?? 4, ...(o.keep ? { keep: o.keep } : {}) }
 }
 
 export const blockAt = (ctx: Ctx, p: Pos) => ctx.bot.blockAt(vec(ctx.bot, p.x, p.y, p.z))?.name
@@ -140,7 +143,7 @@ export function cellsLeft (ctx: Ctx, j: CellsJob, loadedOnly = false) {
   const own = ownBlocks(agent)
   const cells = loadedOnly ? j.cells.filter(c => bot.blockAt(vec(bot, c.x, c.y, c.z)) !== null) : j.cells
   const leave = j.leave ?? ((p: Pos) => j.marks.has(key(p)))
-  const d = diffCells(cells, p => blockAt(ctx, p), j.roles, agent.canDig, p => !j.leave && (own.has(p) || j.owns(p)), leave)
+  const d = diffCells(cells, p => blockAt(ctx, p), j.roles, agent.canDig, p => (!j.leave && own.has(p)) || j.owns(p), leave)
   // creative: water or lava where the design wants air is work too (construction fills and digs it)
   if (isCreative(bot) && agent.canDig) {
     const wet = d.done.filter(c => (c.role === 'air' || c.passive) && /^(water|lava)$/.test(blockAt(ctx, c) ?? '') && !leave(c))
