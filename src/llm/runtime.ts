@@ -942,6 +942,19 @@ export function quotaUntil (error: string, now = Date.now()): number | null {
   if (!/(weekly|daily|monthly|usage|session) limit|hit your limit|quota (exceeded|used)|out of (credits|quota)|credit balance is too low/i.test(error)) return null
   const mins = /try again in (\d+) ?min/i.exec(error)
   if (mins) return now + Number(mins[1]) * 60_000
+  // "resets Dec 11, 3am": a date and a time (a weekly limit)
+  const dated = /resets?(?: on)? (jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]* (\d{1,2}),? (?:at )?(\d{1,2})(?::(\d\d))? ?(am|pm)?/i.exec(error)
+  if (dated) {
+    const month = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'].indexOf(dated[1]!.toLowerCase())
+    let h = Number(dated[3]) % 12
+    if (dated[5]?.toLowerCase() === 'pm') h += 12
+    if (!dated[5] && Number(dated[3]) >= 12) h = Number(dated[3])
+    const d = new Date(now)
+    d.setMonth(month, Number(dated[2]))
+    d.setHours(h, Number(dated[4] ?? 0), 0, 0)
+    if (d.getTime() <= now) d.setFullYear(d.getFullYear() + 1)
+    return d.getTime()
+  }
   const at = /resets?(?: at)? (\d{1,2})(?::(\d\d))? ?(am|pm)?/i.exec(error)
   if (at) {
     let h = Number(at[1]) % 12

@@ -7,7 +7,7 @@
 export type IntentName =
   | 'follow' | 'unfollow' | 'come' | 'go_home' | 'goto' | 'guard' | 'unguard' | 'farm' | 'chop' | 'collect'
   | 'find' | 'bring' | 'give' | 'drop' | 'eat' | 'sleep' | 'stop' | 'status' | 'where' | 'inventory'
-  | 'set_home' | 'remember_place' | 'build' | 'behavior_on' | 'behavior_off' | 'help'
+  | 'set_home' | 'remember_place' | 'build' | 'repair' | 'behavior_on' | 'behavior_off' | 'help'
   | 'pvp_attack' | 'pvp_spare' | 'pvp_mode' | 'hunt' | 'projects'
 
 /**
@@ -18,7 +18,7 @@ export type IntentName =
 export const INTENT_NAMES: readonly IntentName[] = [
   'follow', 'unfollow', 'come', 'go_home', 'goto', 'guard', 'unguard', 'farm', 'chop', 'collect',
   'find', 'bring', 'give', 'drop', 'eat', 'sleep', 'stop', 'status', 'where', 'inventory',
-  'set_home', 'remember_place', 'build', 'behavior_on', 'behavior_off', 'help'
+  'set_home', 'remember_place', 'build', 'repair', 'behavior_on', 'behavior_off', 'help'
 ]
 
 export interface Intent {
@@ -503,6 +503,10 @@ const RULES: Rule[] = [
   { re: /^(bring|fetch|deliver) (.+?) (to me|to us|here|over here|back|back here)$/, build: m => { const q = quantityItem(m[2]!); const item = normalizeItem(q.item, 'item'); return item ? ({ intent: 'bring', args: { item, ...(q.count ? { count: q.count } : {}) } }) : null } },
   { re: /^(throw away|throw out|get rid of|drop|toss|throw|discard|dump|empty|unload)( all| all of| all your| all of your| your| the)? (.+)$/, build: m => { const q = quantityItem(m[3]!); const item = normalizeItem(q.item, 'item'); if (!item) return null; const all = /all/.test(m[2] ?? '') || item === 'all'; return ({ intent: 'drop', args: { item: item === 'inventory' || item === 'pocket' ? 'all' : item, ...(q.count && !all ? { count: q.count } : {}) } }) } },
   { re: /^(drop|empty|empty your pockets|drop it|drop everything|drop all)$/, build: () => ({ intent: 'drop', args: { item: 'all' } }) },
+
+  // ---- repair: the bot's finished build (palace, cathedral) checked against its blueprint and fixed
+  { re: /^(fix|repair|mend|patch|patch up|fix up|restore|check|recheck|re-check|inspect|maintain|touch up|clean up|finish|complete|redo)( up)? (the |our |your |my |that |this )?(castle|palace|ice palace|cathedral|basilica|church|build|building|builds|blueprint|structure|it|everything)$/, build: () => ({ intent: 'repair', args: {}, confidence: 0.9 }) },
+  { re: /^(do |run |start )?(the )?(upkeep|repairs?|maintenance|a repair|an upkeep)( now| round| pass| check)?$/, build: () => ({ intent: 'repair', args: {}, confidence: 0.85 }) },
 
   // ---- build
   { re: /^(build|construct)( me| us)? (a |an |the |another |one |some )?(.+?)( here| over here| right here| there| over there| near me| next to me)?$/, build: m => {

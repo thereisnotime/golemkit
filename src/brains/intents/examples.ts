@@ -128,6 +128,11 @@ export const EXAMPLES: Examples = {
     'construct a cottage', 'build a hut here', 'make a small house', 'build a wall', 'set up a shelter here', 'build us a fort',
     'construct a platform'
   ],
+  repair: [
+    'fix the castle', 'repair the palace', 'fix the cathedral', 'check the build and fix it', 'patch up the castle',
+    'there are holes in the palace fix them', 'repair the building', 'run the upkeep', 'fix what is broken', 'the castle is broken',
+    'finish the cathedral', 'clean up the build', 'fix it'
+  ],
   help: [
     'help', 'what can you do', 'commands', 'what do you understand', 'what can i say', 'list commands', 'how do i use you',
     'what are your commands', 'show me what you can do'

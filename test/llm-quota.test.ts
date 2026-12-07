@@ -183,3 +183,11 @@ test('!llm: owners only, never an LLM tool; resume lifts the pause', async () =>
   assert.equal(rt.liftQuota('again'), false, 'nothing left to lift')
   await rt.stop()
 })
+
+test('quotaUntil: a weekly limit with a date', async () => {
+  const { quotaUntil } = await import('../src/llm/runtime.ts')
+  const now = new Date(2026, 11, 7, 15, 24).getTime()
+  const t = quotaUntil("claude-subscription: turn failed: You've hit your weekly limit · resets Dec 11, 3am (Europe/Sofia)", now)!
+  const d = new Date(t)
+  assert.deepEqual([d.getMonth(), d.getDate(), d.getHours()], [11, 11, 3])
+})

@@ -67,3 +67,11 @@ test('items: aliases, plurals, block vs item context', () => {
   assert.equal(normalizeItem('sweet berries', 'item'), 'sweet_berries')
   assert.equal(normalizeItem('stone bricks', 'block'), 'stone_bricks')
 })
+
+test('repair: fix the castle and friends', async () => {
+  const { parseIntent } = await import('../src/brains/intents/parse.ts')
+  for (const line of ['fix the castle', 'repair the palace', 'fix the cathedral', 'check the build', 'fix it', 'run the upkeep', 'patch up the basilica']) {
+    assert.equal(parseIntent(line, { speaker: 'pe4ka' })?.intent, 'repair', line)
+  }
+  assert.notEqual(parseIntent('build a castle', { speaker: 'pe4ka' })?.intent, 'repair')
+})

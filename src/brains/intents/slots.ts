@@ -213,6 +213,7 @@ export function extractSlots (intent: IntentName, text: string, ctx: ParseContex
       const r = /\bwithin (\d+)/.exec(t)
       return done('find', { target: target.replace(/\s+/g, '_'), ...(r ? { radius: Number(r[1]) } : {}), ...(/\band (bring|get|grab|fetch)\b/.test(t) ? { bring: true } : {}) })
     }
+    case 'repair': return done('repair')
     case 'build': {
       if (NOT_BLUEPRINTS.test(t)) return { ok: false, missing: 'template' }
       const key = Object.keys(TEMPLATES).sort((a, b) => b.length - a.length).find(k => new RegExp(`\\b${k}\\b`).test(t))
@@ -279,7 +280,7 @@ export const INTENT_ARGS: Record<IntentName, string[]> = {
   guard: ['target', 'player', 'place'], unguard: [], farm: ['create', 'crop', 'place', 'at'], chop: ['count', 'unit', 'wood'],
   collect: ['item', 'count'], find: ['target', 'radius', 'bring'], bring: ['item', 'count'], give: ['item', 'count'], drop: ['item', 'count'],
   eat: [], sleep: [], stop: ['stay'], status: [], where: [], inventory: [], set_home: ['at'], remember_place: ['name'],
-  build: ['template', 'at'], behavior_on: ['behavior', 'activity'], behavior_off: ['behavior', 'activity'], help: [],
+  build: ['template', 'at'], repair: [], behavior_on: ['behavior', 'activity'], behavior_off: ['behavior', 'activity'], help: [],
   pvp_attack: ['player', 'hunt'], pvp_spare: ['player'], pvp_mode: ['mode'], hunt: ['animal', 'count'], projects: ['op', 'name']
 }
 

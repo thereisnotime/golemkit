@@ -498,6 +498,16 @@ export const intentsBrain = (opts: IntentsBrainOptions = {}) => {
         await run('build', { template: String(a.template), ...(p ? { x: p.x, z: p.z } : {}) }, `building ${a.template}`)
         return
       }
+      case 'repair': {
+        // a finished build job (Gex's palace): its upkeep; a group builder: the skipped units again
+        if (has('build_upkeep')) {
+          const r = await run('build_upkeep', {}, 'checking the build against the blueprint and fixing it')
+          if (r.ok || !/no finished build job/.test(r.message) || !has('group_control')) return
+        }
+        if (has('group_control')) { await run('group_control', { op: 'redo_skipped' }, 'redoing what the group skipped'); return }
+        reply("can't: I have no build to look after")
+        return
+      }
       case 'projects': {
         const op = String(a.op)
         if (op === 'list' || op === 'plan') {
