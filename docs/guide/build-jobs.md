@@ -94,7 +94,9 @@ A mob standing in a build cell makes the server refuse the placement, and hostil
 builders. With `build.evictHostiles.enabled` on (the default) a creative builder with an active
 build site (its own running or paused job, or its group's job) sends the hostile mobs near the
 site far away with a server command, so it needs operator rights. Every `every` seconds (60) it
-looks for hostile mobs in its own entity list within `radius` blocks (8) of the site box, takes
+looks for the mobs that damage a build (`types`: creeper, enderman and ghast by default; the
+builders are in creative, so other hostiles can't hurt them, and every command is announced to
+every operator) in its own entity list within `radius` blocks (8) of the site box, takes
 the nearest `perRun` (6) and sends each with `/spreadplayers <x> <z> 0 16 false <uuid>` to a spot
 `distance` blocks (200) from the site centre, in the direction that keeps them furthest from
 players (the server puts them on safe ground there). One log line per run says how many and which

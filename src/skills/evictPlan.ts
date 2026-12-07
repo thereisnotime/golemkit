@@ -32,7 +32,13 @@ export interface EvictSettings {
   backoffMinutes: number
 }
 
-export const EVICT_SETTINGS: EvictSettings = { enabled: true, radius: 8, every: 60, distance: 200, types: [], friendly: true, perRun: 6, withoutSite: false, backoffMinutes: 60 }
+/**
+ * Only the mobs that damage a build: creepers blow it up, endermen take blocks, ghasts' fireballs.
+ * The builders are in creative, so the rest can't hurt them, and every /spreadplayers is announced
+ * to every operator: evicting every hostile spammed the owner's chat at night (2026-12-07).
+ */
+export const BUILD_GRIEFERS = ['creeper', 'enderman', 'ghast']
+export const EVICT_SETTINGS: EvictSettings = { enabled: true, radius: 8, every: 60, distance: 200, types: BUILD_GRIEFERS, friendly: false, perRun: 6, withoutSite: false, backoffMinutes: 60 }
 
 /** settings.build.evictHostiles with per-key fallback to the defaults. Pure. */
 export function evictSettings (build: unknown): EvictSettings {

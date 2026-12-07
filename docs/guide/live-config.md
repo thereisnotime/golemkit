@@ -497,8 +497,8 @@ can't change their own.
 | `build.evictHostiles.radius` | 4–256 | blocks around the site box (or the bot) that count as near (default 8) |
 | `build.evictHostiles.every` | 5–3600 | seconds between runs (default 60; the server announces each teleport to every operator) |
 | `build.evictHostiles.distance` | 32–5000 | blocks from the site the mobs are sent, away from players (default 200) |
-| `build.evictHostiles.types` | list of mob names | only these (may name neutral mobs like enderman); empty = every hostile mob (default empty) |
-| `build.evictHostiles.friendly` | on/off | also animals and neutral mobs on the site (untamed wolves, cows, sheep); tamed, named and leashed ones stay; villagers, traders and golems never move (default on) |
+| `build.evictHostiles.types` | list of mob names | only these (may name neutral mobs like enderman); empty = every hostile mob (default `creeper, enderman, ghast`: the ones that damage a build) |
+| `build.evictHostiles.friendly` | on/off | also animals and neutral mobs on the site (untamed wolves, cows, sheep); tamed, named and leashed ones stay; villagers, traders and golems never move (default off) |
 | `build.evictHostiles.perRun` | 1–32 | most mobs sent per run (default 6) |
 | `build.evictHostiles.withoutSite` | on/off | also run around the bot when it has no build site (default off) |
 | `build.evictHostiles.backoffMinutes` | 1–1440 | after a refused command (not an operator), minutes before trying again (default 60) |
