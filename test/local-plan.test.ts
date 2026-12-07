@@ -4,7 +4,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
-  planLocal, situation, unstickGoals, localMoveSettings, windowAround, fallHurt, trapped, boxedByRules, boxedVerdict, Grid, AIR_MAX, LOCAL_MOVE_DEFAULTS,
+  planLocal, situation, unstickGoals, localMoveSettings, windowAround, fallHurt, trapped, boxedByRules, boxedVerdict, wayOut, digOutOf, Grid, AIR_MAX, LOCAL_MOVE_DEFAULTS,
   type LCell, type LocalWorld, type LocalOptions, type LocalPlan, type V
 } from '../src/skills/localPlan.ts'
 
@@ -489,7 +489,8 @@ test('boxed in: walled in by bedrock, not protected, says why', () => {
   const v = boxedVerdict(w.view(), { x: 0, y: 0, z: 0 }, opts())
   assert.equal(v.boxed, true)
   assert.equal(v.protected, false)
-  assert.match(v.why, /too hard/)
+  assert.match(v.why, /never break/)
+  assert.equal(v.digOut, null)
   const v2 = boxedVerdict(w.view(), { x: 0, y: 0, z: 0 }, opts({ canDig: false }))
   assert.match(v2.why, /may not dig/)
 })
@@ -530,4 +531,81 @@ test('no plan ends in a cage: a cell goal at the bottom of a 1x1 hole in protect
   const t = planLocal(protectedView(w), { x: -4, y: 0, z: 0 }, { kind: 'toward', at: { x: 3, y: -4, z: 0 }, within: 0 }, opts())
   assert.ok(t.ok)
   assert.equal(end(t, { x: -4, y: 0, z: 0 }).y, 0)
+})
+
+// ---------------------------------------------------------------- digging out by hand (Pax, 573 84 45, 7 Dec 2026)
+
+// dig times by hand, no pickaxe (vanilla: hardness x 5 when the tool can't harvest it)
+const DEEPSLATE_HAND: LCell = { kind: 'solid', name: 'deepslate', digMs: 15_000 }
+const ORE_HAND: LCell = { kind: 'solid', name: 'iron_ore', digMs: 15_000 }
+const OBSIDIAN_HAND: LCell = { kind: 'solid', name: 'obsidian', digMs: 250_000 }
+
+/** A pocket (feet 0, head 1) inside a 7x7x7 block of `wall`, on open ground. */
+const buried = (wall: LCell) => new World().box(-3, -1, -3, 3, 5, 3, wall).box(0, 0, 0, 0, 1, 0, AIR)
+
+test('boxed in by deepslate with no pickaxe: not a wall, a slow way out it digs itself (never asks)', () => {
+  const v = boxedVerdict(buried(DEEPSLATE_HAND).view(), { x: 0, y: 0, z: 0 }, opts())
+  assert.equal(v.boxed, true)
+  assert.equal(v.protected, false)
+  assert.ok(v.digOut, v.why)
+  assert.match(v.why, /slow blocks/)
+  assert.equal(v.digOut!.slowest, 'deepslate')
+  // the cheapest way: through the deepslate floor, then the stone under it (a pickaxe's speed here)
+  assert.ok(v.digOut!.blocks >= 2, `${v.digOut!.blocks} blocks`)
+  assert.ok(v.digOut!.seconds >= 15 && v.digOut!.seconds < 60, `${v.digOut!.seconds} s`)
+})
+
+test('boxed in by stone by hand (7.5 s a block): within the dig cap, not boxed at all', () => {
+  const v = boxedVerdict(buried(STONE_HAND).view(), { x: 0, y: 0, z: 0 }, opts())
+  assert.equal(v.boxed, false, v.why)
+})
+
+test('boxed in by obsidian: by hand, 250 s a block, but a way out all the same', () => {
+  const v = boxedVerdict(buried(OBSIDIAN_HAND).view(), { x: 0, y: 0, z: 0 }, opts())
+  assert.ok(v.digOut, v.why)
+  assert.equal(v.digOut!.slowest, 'obsidian')
+})
+
+test('digging out prefers the cheap blocks: through the ore side, not the obsidian', () => {
+  // obsidian all round, but one side (+x) is iron ore all the way out
+  const w = buried(OBSIDIAN_HAND).box(1, 0, 0, 3, 1, 0, ORE_HAND)
+  const v = boxedVerdict(w.view(), { x: 0, y: 0, z: 0 }, opts())
+  assert.ok(v.digOut, v.why)
+  assert.equal(v.digOut!.slowest, 'iron_ore')
+  assert.equal(v.digOut!.goal, 'ground')
+})
+
+test('unbreakable by name even with a dig time: bedrock never breaks, not even to get out', () => {
+  const fake: LCell = { kind: 'solid', name: 'bedrock', digMs: 100 }
+  const v = boxedVerdict(buried(fake).view(), { x: 0, y: 0, z: 0 }, opts())
+  assert.equal(v.boxed, true)
+  assert.equal(v.digOut, null)
+  assert.match(v.why, /never break/)
+})
+
+test('protected and slow: the rules still hold, protected, no digging out', () => {
+  const v = boxedVerdict(protectedView(buried(DEEPSLATE_HAND)), { x: 0, y: 0, z: 0 }, opts())
+  assert.equal(v.boxed, true)
+  assert.equal(v.protected, true)
+  assert.equal(v.digOut, null)
+})
+
+test('boxed in deep under a hill: the sky past the window top is a way out (climbing), not a wall', () => {
+  // solid stone (pickaxe speed) to well above the window top, a 1x2 pocket at 0
+  const w = new World(40).box(0, 0, 0, 0, 1, 0, AIR)
+  const v = boxedVerdict(w.view(), { x: 0, y: 0, z: 0 }, opts())
+  assert.equal(v.boxed, false, v.why)
+  assert.match(v.why, /sky is further/)
+})
+
+test('a sealed bunker in ore walls: no way out within the dig cap without blocks (do not seal); pillars out with them', () => {
+  // the shaft 3 deep (feet at -3), a cobblestone lid at -1, iron ore around the shaft
+    const w = new World().box(-1, -4, -1, 1, -1, 1, ORE_HAND).box(0, -3, 0, 0, -2, 0, AIR).set(0, -1, 0, COBBLE_HAND)
+  const at = { x: 0, y: -3, z: 0 }
+  assert.equal(wayOut(w.view(), at, opts({ blocks: 0 })), null)
+  assert.ok(wayOut(w.view(), at, opts({ blocks: 3 })))
+  // and boxed all the same, it digs out the slow way
+  const d = wayOut(w.view(), at, opts({ blocks: 0, digCapMs: Infinity }))
+  assert.ok(d)
+  assert.ok(digOutOf(d!).blocks >= 2)
 })

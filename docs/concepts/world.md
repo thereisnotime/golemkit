@@ -1199,12 +1199,18 @@ swimming, and could neither dig nor pillar out of because the ground is protecte
 (a respawn, a block someone placed, a guess that was wrong), `boxedVerdict` tells it: no plan down
 to the ground or up to the sky with what it may do there, and whether the rules are the reason.
 The stuck watchdog looks at a pocket of 4 cells or fewer after `unstick.boxedSeconds` (40) in one
-spot and runs `boxed_in`: the ways out first, then one ask to the owners with its
+spot and runs `boxed_in`: the ways out first; where only blocks slower than the dig cap keep it in
+(stone or deepslate without a pickaxe, ore, obsidian), it digs them itself with the cap lifted
+(anything but bedrock, barriers, end portal frames, reinforced deepslate, command, structure and
+jigsaw blocks and light breaks by hand, the cheapest way first), after crafting a pickaxe from what
+it carries when that is quicker, and logs every block it breaks. Only protected ground, unbreakable
+walls or no digging lead to one ask to the owners with its
 coordinates ("I'm boxed in at X Y Z in protected ground and can't dig here; could you break a
 block next to me or move me?"), and a quiet wait holding the body (behaviours and LLM continuation
 wait instead of retrying), looking every `unstick.boxedCheckSeconds` (10) for a way out and
 reminding at most every `unstick.boxedRemindMinutes` (30). A player's command goes first; the wait
-comes back after it.
+comes back after it. The bunker never seals itself in: with the lid in place it plans the way back
+out first, and leaves the hole unsealed when there is none within the dig cap.
 
 ## Tools, stone and wood
 

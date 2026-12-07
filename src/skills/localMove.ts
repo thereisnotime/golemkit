@@ -7,9 +7,9 @@ import type { Bot } from 'mineflayer'
 import { Vec3 } from 'vec3'
 import type { ActionContext, ActionResult, Agent, Scope as ScopeT } from '../core/index.ts'
 import { ok, fail, fmtPos, sleep, checkAborted, Scope, oxygen, itemName, setPathFailHandler, type PathFailOutcome } from '../core/index.ts'
-import { planLocal, windowAround, localMoveSettings, situation, boxedVerdict, Grid, AIR_MAX, type LCell, type LocalGoal, type LocalPlan, type LocalOptions, type LStep, type V, type Situation, type LocalMoveSettings, type BoxedVerdict } from './localPlan.ts'
+import { planLocal, windowAround, localMoveSettings, situation, boxedVerdict, wayOut, digOutOf, Grid, AIR_MAX, ESCAPE_DIG_CAP_MS, type DigOut, type LCell, type LocalGoal, type LocalPlan, type LocalOptions, type LStep, type V, type Situation, type LocalMoveSettings, type BoxedVerdict } from './localPlan.ts'
 import { hazardOf } from './hazardPlan.ts'
-import { FILLER } from './sealPlan.ts'
+import { FILLER, digSeconds } from './sealPlan.ts'
 import { wearOf } from './hazard.ts'
 import { digBlock, DigRefusedError, findItem } from './world.ts'
 import { inSquare, type Square } from './descendPlan.ts'
@@ -168,6 +168,10 @@ export function protectedHere (bot: Bot, agent: Agent, pos: { x: number, y: numb
 export interface GridOptions {
   /** Read the inferred spawn square as unprotected (only to find the block to test it with). */
   liftSquare?: boolean
+  /** Read dig times as if it also held this tool (an item name, e.g. stone_pickaxe): is crafting one worth it. */
+  tool?: string
+  /** Cells read as this full block instead of what is there (a lid not placed yet), by "x,y,z". */
+  solid?: ReadonlyMap<string, string>
 }
 
 /** The window around the feet as a planner grid. */
@@ -182,6 +186,8 @@ export function gridHere (bot: Bot, agent: Agent, s: LocalMoveSettings, goal?: L
   const effects = (bot.entity as { effects?: unknown }).effects ?? {}
   const digCache = new Map<number, number | undefined>()
   const pos = new Vec3(0, 0, 0)
+  const extraTool = go.tool ? (bot.registry.itemsByName as Record<string, { id: number } | undefined>)[go.tool]?.id : undefined
+  const tools = go.solid?.size ? bot.inventory.items().map(itemName).filter(n => /_(pickaxe|shovel|axe)$/.test(n)) : []
   const digMsOf = (b: any): number | undefined => {
     const k = b.stateId ?? b.type
     if (digCache.has(k)) return digCache.get(k)
@@ -190,6 +196,7 @@ export function gridHere (bot: Bot, agent: Agent, s: LocalMoveSettings, goal?: L
       try {
         const tool = (bot.pathfinder as { bestHarvestTool?: (b: unknown) => { type: number } | null } | undefined)?.bestHarvestTool?.(b)
         ms = b.digTime(tool ? tool.type : null, creative, false, false, [], effects)
+        if (extraTool !== undefined && ms !== undefined) ms = Math.min(ms, b.digTime(extraTool, creative, false, false, [], effects))
       } catch { ms = undefined }
     }
     digCache.set(k, ms)
@@ -197,6 +204,11 @@ export function gridHere (bot: Bot, agent: Agent, s: LocalMoveSettings, goal?: L
   }
   const cell = (x: number, y: number, z: number): LCell => {
     pos.set(x, y, z)
+    const as = go.solid?.get(`${x},${y},${z}`)
+    if (as) {
+      const isProt = protectionAt(agent, pos, square) !== null
+      return { kind: 'solid', name: as, digMs: digSeconds({ name: as }, tools) * 1000, noBreak: isProt || keepWhenPathing(as), noPlace: isProt }
+    }
     const b = bot.blockAt(pos)
     if (!b) return { kind: 'unknown' }
     const name = b.name
@@ -254,6 +266,25 @@ export function planHere (bot: Bot, agent: Agent, goal: LocalGoal, s = settingsO
   return planLocal(grid, feet, goal, optionsHere(bot, agent, s))
 }
 
+/** Settings for getting out of a box: no dig cap (anything breakable, by hand if need be) and a longer search. */
+export function escapeSettings (s: LocalMoveSettings): LocalMoveSettings {
+  return { ...s, digCapMs: ESCAPE_DIG_CAP_MS, maxMs: Math.max(s.maxMs, 250), maxNodes: Math.max(s.maxNodes, 100_000) }
+}
+
+/**
+ * The way out of a box from here by digging anything breakable (no dig cap), as if it also held
+ * `tool` when given: the goal and what it digs, or null with none. For boxed_in's "craft a
+ * pickaxe first?" (unstickPlan.craftPickaxeFirst).
+ */
+export function digOutHere (bot: Bot, agent: Agent, tool?: string, s = settingsOf(agent)): DigOut | null {
+  const e = escapeSettings(s)
+  const o = optionsHere(bot, agent, e)
+  const ground = gridHere(bot, agent, e, { kind: 'ground' }, { tool })
+  const sky = gridHere(bot, agent, e, { kind: 'sky' }, { tool })
+  const w = wayOut(ground.grid, ground.feet, o, sky.grid)
+  return w ? digOutOf(w) : null
+}
+
 /**
  * The block to test a guessed protection with, when only the inferred spawn square stands in the
  * way of a plan to `goal`: the first dig only the square protects on a way out by digging, or, when
@@ -289,7 +320,9 @@ export function guessedDig (bot: Bot, agent: Agent, goal: LocalGoal, s = setting
 export function boxedHere (bot: Bot, agent: Agent, s = settingsOf(agent)): BoxedVerdict & { squareOnly: boolean } {
   const o = optionsHere(bot, agent, s)
   const { grid, feet } = gridHere(bot, agent, s, { kind: 'ground' })
-  const v = boxedVerdict(grid, feet, o)
+  // the sky in its own window (taller above the feet): under a hill the ground window's top is 7 up
+  const sky = gridHere(bot, agent, s, { kind: 'sky' }).grid
+  const v = boxedVerdict(grid, feet, o, sky)
   if (!v.boxed || !v.protected) return { ...v, squareOnly: false }
   const squareOnly = ([{ kind: 'ground' }, { kind: 'sky' }] as LocalGoal[]).some(goal => guessedDig(bot, agent, goal, s) !== undefined)
   return { ...v, squareOnly }
@@ -364,13 +397,21 @@ async function steer (bot: Bot, target: Vec3, signal: AbortSignal, ms: number, c
   }
 }
 
-async function digCells (bot: Bot, cells: readonly V[], signal: AbortSignal, floating: boolean): Promise<void> {
+/** Heard before each block a plan breaks: the block, where, the tool (null: by hand), the expected ms. */
+export type DigNote = (name: string, at: V, tool: string | null, ms: number) => void
+
+async function digCells (bot: Bot, cells: readonly V[], signal: AbortSignal, floating: boolean, onDig?: DigNote): Promise<void> {
   for (const c of cells) {
     checkAborted(signal)
     const b = bot.blockAt(new Vec3(c.x, c.y, c.z))
     if (!b || b.name === 'air' || b.name === 'cave_air' || WATERY.test(b.name) || b.name === 'lava') continue
     const tool = (bot.pathfinder as { bestHarvestTool?: (b: unknown) => unknown } | undefined)?.bestHarvestTool?.(b)
     if (tool) await bot.equip(tool as never, 'hand').catch(() => {})
+    if (onDig) {
+      let ms = 0
+      try { ms = typeof bot.digTime === 'function' ? bot.digTime(b) : 0 } catch {}
+      onDig(b.name, c, tool ? itemName(tool as never) : null, ms)
+    }
     // afloat: keep swimming so it doesn't sink out of reach of the block
     if (floating) drive(bot, { jump: true }, PLANNED)
     try { await digBlock(bot, b, signal) } finally { drive(bot, { jump: false }, PLANNED) }
@@ -378,11 +419,11 @@ async function digCells (bot: Bot, cells: readonly V[], signal: AbortSignal, flo
 }
 
 /** Runs one step. Throws on a refused dig or an abort; returns false when it didn't get there. */
-async function runStep (bot: Bot, st: LStep, signal: AbortSignal): Promise<boolean> {
+async function runStep (bot: Bot, st: LStep, signal: AbortSignal, onDig?: DigNote): Promise<boolean> {
   const to = center(st.to)
   // afloat with nothing to stand on: keep swimming up so it stays in reach; on the bottom: stand (the planner counted on it)
   const floating = inWaterNow(bot) && !standingOnBlock(bot) && (st.move === 'swimUp' || st.move === 'up' || st.move === 'breathe' || st.move === 'pillar')
-  await digCells(bot, st.dig, signal, floating)
+  await digCells(bot, st.dig, signal, floating, onDig)
   const at = () => same(feetCell(bot), st.to)
   const near = () => flat(bot, to) < 0.3
   const landed = () => (bot.entity.onGround || inWaterNow(bot)) && bot.entity.position.y <= st.to.y + 0.6 && near()
@@ -445,6 +486,11 @@ export interface LocalMoveOptions {
   maxRise?: number
   /** Label for the log. */
   why?: string
+  /**
+   * Getting out of a box: no dig cap (anything breakable, by hand if need be: stone 7.5 s, obsidian
+   * 250 s) and every block it breaks logged at info, so a slow dig-out shows its progress.
+   */
+  escape?: boolean
 }
 
 /** What a run ended with, for callers that need more than the message. */
@@ -464,7 +510,11 @@ type MoveCtx = Pick<ActionContext, 'bot' | 'agent' | 'signal' | 'log'>
  */
 export async function localMove (ctx: MoveCtx, goal: LocalGoal, o: LocalMoveOptions = {}): Promise<LocalMoveResult> {
   const { bot, agent, signal, log } = ctx
-  const s = settingsOf(agent)
+  const s = o.escape ? escapeSettings(settingsOf(agent)) : settingsOf(agent)
+  let broken = 0
+  const onDig: DigNote | undefined = o.escape
+    ? (name, at, tool, ms) => { broken++; log.info(`digging out: block ${broken}, ${name} at ${fmtPos(at)} ${tool ? `with ${tool}` : 'by hand'}${ms > 0 ? `, about ${Math.round(ms / 100) / 10} s` : ''}`) }
+    : undefined
   const start = bot.entity.position.clone()
   const startY = Math.floor(start.y)
   const tries = o.maxReplans ?? s.maxReplans
@@ -483,7 +533,9 @@ export async function localMove (ctx: MoveCtx, goal: LocalGoal, o: LocalMoveOpti
       checkAborted(signal)
       if (o.maxRise !== undefined && Math.floor(bot.entity.position.y) - startY >= o.maxRise) return done(false, false, `rose ${o.maxRise} blocks and still not there, at ${fmtPos(bot.entity.position)}`)
       const plan = planHere(bot, agent, goal, s)
-      log.debug(`local move (${o.why ?? goal.kind}) at ${fmtPos(feetCell(bot))}: ${plan.why}, ${plan.nodes} nodes${plan.steps.length ? `: ${plan.steps.map(x => x.move).join(' ')}` : ''}`)
+      const planLine = `local move (${o.why ?? goal.kind}) at ${fmtPos(feetCell(bot))}: ${plan.why}, ${plan.nodes} nodes${plan.steps.length ? `: ${plan.steps.map(x => x.move).join(' ')}` : ''}`
+      if (o.escape) log.info(`${planLine}${plan.ok ? `, ${plan.steps.reduce((n, st) => n + st.dig.length, 0)} blocks to break` : ''}`)
+      else log.debug(planLine)
       if (!plan.ok) {
         // spawn protection here may only be guessed (descendPlan.spawnSquare): when the guess is all
         // that stands in the way, one break settles it (let through: the square is gone, plan again)
@@ -505,7 +557,7 @@ export async function localMove (ctx: MoveCtx, goal: LocalGoal, o: LocalMoveOpti
         checkAborted(signal)
         let arrived = false
         try {
-          arrived = await runStep(bot, st, signal)
+          arrived = await runStep(bot, st, signal, onDig)
         } catch (e) {
           checkAborted(signal)
           if (e instanceof DigRefusedError) {

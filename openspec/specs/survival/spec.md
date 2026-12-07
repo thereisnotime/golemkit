@@ -120,12 +120,23 @@ Burning out of the fire block with no water bucket, the reflexes SHALL run `leav
 - **WHEN** the second block down has lava beside it
 - **THEN** the bunker stops digging there
 
+### Requirement: Bunker never seals itself in
+`bunker` SHALL NOT place the lid where the local planner, with the lid in place, the dig cap on and one block fewer to build with, finds no way back out to the ground or the sky; it SHALL leave the hole instead (by hand through anything breakable if need be) and fail with why. The final climb out SHALL fall back to digging by hand past the dig cap.
+
+#### Scenario: Ore walls and no blocks
+- **WHEN** the shaft is walled with iron ore, it has no pickaxe and the lid would use its last block
+- **THEN** it does not seal the hole and climbs out
+
 ### Requirement: Boxed in
-When the bot has stayed within `unstick.radius` blocks for `unstick.boxedSeconds` (default 40) in a pocket of 4 cells or fewer to walk on, not sheltering on purpose, and the local planner finds no way down to the ground or up to the sky with what it may do there (walking, dropping, jumping, swimming, digging where it may break, pillaring where it may place), the reflexes SHALL run boxed_in at once, whatever failed or not, above behaviours, hooks and the LLM and below a player's command and the other reflexes. boxed_in SHALL first try the planner's ways out. Then it SHALL ask once, to the online owners or in chat when none is online, with its coordinates ("I'm boxed in at X Y Z in protected ground and can't dig here; could you break a block next to me or move me?", or why it can't get out when the ground is not protected), hold the body without retrying, look every `unstick.boxedCheckSeconds` (default 10) whether a way opened and take it, and remind at most every `unstick.boxedRemindMinutes` (default 30).
+When the bot has stayed within `unstick.radius` blocks for `unstick.boxedSeconds` (default 40) in a pocket of 4 cells or fewer to walk on, not sheltering on purpose, and the local planner finds no way down to the ground or up to the sky with what it may do there (walking, dropping, jumping, swimming, digging where it may break, pillaring where it may place), the reflexes SHALL run boxed_in at once, whatever failed or not, above behaviours, hooks and the LLM and below a player's command and the other reflexes. boxed_in SHALL first try the planner's ways out. Any block but the unbreakable ones (bedrock, barrier, end portal frame, reinforced deepslate, command, structure and jigsaw blocks, light) SHALL count as breakable for getting out, by hand if need be and past `localMove.digCapSeconds` (stone 7.5 s, deepslate 15 s, obsidian 250 s), the cheapest way first: where only such slow blocks keep it in, boxed_in SHALL dig out itself, logging each block it breaks, after crafting a pickaxe from what it carries when that is quicker overall, and SHALL NOT ask. Only where protected ground, unbreakable blocks or no digging keep it in, it SHALL ask once, to the online owners or in chat when none is online, with its coordinates ("I'm boxed in at X Y Z in protected ground and can't dig here; could you break a block next to me or move me?", or why it can't get out when the ground is not protected), hold the body without retrying, look every `unstick.boxedCheckSeconds` (default 10) whether a way opened and take it, and remind at most every `unstick.boxedRemindMinutes` (default 30).
 
 #### Scenario: Pax at 543 84 67
 - **WHEN** the bot stands in a one-cell pocket under a lid it may not break or place in, for 40 seconds
 - **THEN** it asks once with its coordinates within about a minute, starts no other action while it waits, and walks out once the owner breaks a block next to it
+
+#### Scenario: Pax at 573 84 45
+- **WHEN** the bot is boxed in by stone, deepslate or ore with no pickaxe, on open ground, carrying spruce logs and cobblestone
+- **THEN** it crafts a stone pickaxe when that is quicker, else digs by hand, and gets out without asking anyone
 
 #### Scenario: Not protected after all
 - **WHEN** the pocket is boxed in only by the inferred spawn square and the server lets a test break through

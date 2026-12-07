@@ -383,12 +383,12 @@ const lakeCrossing: Generator = {
 const boxedIn: Generator = {
   kind: 'boxed_in',
   category: 'movement',
-  description: 'boxed in a pocket: a one-cell booth on the ground (walls, roof and floor of stone, cobblestone, dirt or obsidian), a sealed 1x1 bunker 2 to 4 deep (Pax at 543 84 67, 6 Dec 2026), an open 1x1 shaft 2 to 3 deep or a pit 1 deep; on open ground, in real spawn protection, in a protected area it was told about, or where spawn protection is only guessed wrong (an old refusal by the spawn, world.spawnProtection larger than the server\'s); nothing, blocks or a pickaxe in hand. Where it may dig or place it gets out alone and asks nobody; where it can\'t it asks once within a minute or two, with its coordinates, waits without retrying, and gets out once the owner opens a way; then it walks to a point 8 to 12 away',
+  description: 'boxed in a pocket: a one-cell booth on the ground (walls, roof and floor of stone, cobblestone, dirt or obsidian, which it digs by hand, slowly), a sealed 1x1 bunker 2 to 4 deep (Pax at 543 84 67, 6 Dec 2026), an open 1x1 shaft 2 to 3 deep or a pit 1 deep; on open ground, in real spawn protection, in a protected area it was told about, or where spawn protection is only guessed wrong (an old refusal by the spawn, world.spawnProtection larger than the server\'s); nothing, blocks or a pickaxe in hand. Where it may dig or place it gets out alone and asks nobody; where it can\'t it asks once within a minute or two, with its coordinates, waits without retrying, and gets out once the owner opens a way; then it walks to a point 8 to 12 away',
   make (rng, c, seed) {
     const mode = rng.pick(['open', 'server', 'told', 'guessed'] as const)
     const shape = rng.pick(['booth', 'bunker', 'shaft', 'pit'] as const)
     const inventory = rng.pick([[], ['dirt 8'], ['stone_pickaxe']] as string[][])
-    // obsidian only in a booth on open ground: walled in by blocks too hard to break, not protected
+    // obsidian only in a booth on open ground: slow by hand (250 s a block) but breakable, it digs out alone
     const wall = shape === 'booth' ? rng.pick(mode === 'open' ? ['stone', 'cobblestone', 'dirt', 'obsidian'] : ['stone', 'cobblestone', 'dirt']) : 'dirt'
     // how far its feet are below where it would stand on the surface (G + 1)
     const depth = shape === 'bunker' ? rng.int(3, 5) : shape === 'shaft' ? rng.int(2, 3) : shape === 'pit' ? 1 : 0
@@ -411,9 +411,10 @@ const boxedIn: Generator = {
       const back = { x: c.x + dir[0], z: c.z + dir[1] }
       open = [fill({ x1: back.x, y1: feet, z1: back.z, x2: back.x, y2: G, z2: back.z }, 'stone')[0]!, fill({ x1: c.x, y1: feet, z1: c.z, x2: c.x, y2: G, z2: c.z }, `ladder[facing=${dir[2]}]`)[0]!]
     }
-    // can it get out alone? a pit 1 deep always (a jump); elsewhere only where it may dig or build
+    // can it get out alone? a pit 1 deep always (a jump); elsewhere where it may dig or build, by
+    // hand through obsidian too (Pax at 573 84 45: nothing breakable is a wall)
     const ruled = mode === 'server' || mode === 'told'
-    const alone = shape === 'pit' || (!ruled && wall !== 'obsidian')
+    const alone = shape === 'pit' || !ruled
     const goal = ground(offset(rng, c, rng.int(8, 12)))
     const setup: McSetup = { origin: c, area, build, bot: { pos: start, inventory }, time: 6000, afterSpawn: [], task: goto(goal), tag: tag(seed) }
     const zone: Box = { x1: c.x - 16, y1: G - 24, z1: c.z - 16, x2: c.x + 16, y2: G + 40, z2: c.z + 16 }
@@ -433,7 +434,7 @@ const boxedIn: Generator = {
     const what = shape === 'booth' ? `${wall} booth` : shape === 'bunker' ? `sealed bunker ${depth} deep` : shape === 'shaft' ? `open shaft ${depth} deep` : 'pit 1 deep'
     return {
       title: `boxed in ${/^[aeiou]/.test(what) ? 'an' : 'a'} ${what} ${where}${inventory.length ? `, with ${inventory.join(', ')}` : ''}: ${alone ? 'gets out alone' : 'asks, then out once helped'}`,
-      timeLimitS: alone ? 150 : mode === 'server' ? 270 : 210,
+      timeLimitS: alone ? (wall === 'obsidian' ? 480 : 150) : mode === 'server' ? 270 : 210,
       pass: 'reach',
       setup,
       goal: reach(goal)
@@ -441,5 +442,39 @@ const boxedIn: Generator = {
   }
 }
 
-export const MOVEMENT: Generator[] = [treeTop, shaft, iceIsland, pitWaterLid, protectedZone, ledgeDrop, cliffWater, gapJump, bridgeGap, pillarUp, ladderUp, powderSnow, lakeCrossing, boxedIn]
+/** Seconds a block takes by hand (no pickaxe: hardness x 5), for the time limit. */
+const HAND_S: Record<string, number> = { stone: 7.5, andesite: 7.5, cobblestone: 10, deepslate: 15, cobbled_deepslate: 17.5, iron_ore: 15, coal_ore: 15 }
+
+const buriedIn: Generator = {
+  kind: 'buried',
+  category: 'movement',
+  description: 'boxed in a 1x2 pocket inside a solid mass of stone, deepslate, cobbled deepslate or ore (walls 2 to 3 thick, a roof 2 to 4 thick) with no pickaxe (Pax at 573 84 45, 7 Dec 2026: "walled in by blocks too hard to break" for 3 hours); empty-handed, or with spruce logs and cobblestone to craft a pickaxe. Anything breakable breaks by hand: it digs out alone, never asks, then walks to a point 8 to 12 away',
+  make (rng, c, seed) {
+    const mass = rng.pick(['stone', 'deepslate', 'cobbled_deepslate', 'iron_ore', 'coal_ore'])
+    const wall = rng.int(2, 3)
+    const roof = rng.int(2, 4)
+    const kit = rng.pick(['none', 'craft'] as const)
+    const inventory = kit === 'craft' ? ['spruce_log 3', 'cobblestone 3'] : []
+    const area = around(c, 30)
+    const build = [...resetGround(area)]
+    // the mass from two below the ground to the roof, the pocket on the ground level inside it
+    build.push(...fill({ x1: c.x - wall, y1: G - 2, z1: c.z - wall, x2: c.x + wall, y2: G + 2 + roof, z2: c.z + wall }, mass))
+    build.push(...fill({ x1: c.x, y1: G + 1, z1: c.z, x2: c.x, y2: G + 2, z2: c.z }, 'air'))
+    const start = { x: c.x, y: G + 1, z: c.z }
+    const goal = ground(offset(rng, c, rng.int(8, 12)))
+    const setup: McSetup = { origin: c, area, build, bot: { pos: start, inventory }, time: 6000, afterSpawn: [], task: goto(goal), tag: tag(seed) }
+    setup.help = { match: 'boxed in|stuck at|break a block', expect: false }
+    // the way out: the wall, two blocks a layer, by hand
+    const digS = 2 * wall * (HAND_S[mass] ?? 15)
+    return {
+      title: `buried in ${mass} (walls ${wall}, roof ${roof})${inventory.length ? `, with ${inventory.join(', ')}` : ', empty-handed'}: digs out alone`,
+      timeLimitS: Math.ceil(120 + digS * 1.5),
+      pass: 'reach',
+      setup,
+      goal: reach(goal)
+    }
+  }
+}
+
+export const MOVEMENT: Generator[] = [treeTop, shaft, iceIsland, pitWaterLid, protectedZone, ledgeDrop, cliffWater, gapJump, bridgeGap, pillarUp, ladderUp, powderSnow, lakeCrossing, boxedIn, buriedIn]
 export type { Rng }

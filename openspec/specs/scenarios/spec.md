@@ -69,11 +69,18 @@ Scenario setup SHALL take `noFire`: burning, or a feet or head cell in lava, fai
 - **THEN** the run fails with "entered lava at x y z"
 
 ### Requirement: Boxed in scenarios
-The movement generator `boxed_in` SHALL put the bot in a pocket (a one-cell booth of stone, cobblestone, dirt or obsidian with floor and roof, a sealed 1x1 bunker 3 to 5 deep, an open 1x1 shaft 2 to 3 deep, or a pit 1 deep) on open ground, in real spawn protection (the world spawn moved there and the owner made an operator for the run, since a server with no operators protects nothing), in a protected area it was told about, or where spawn protection is guessed wrong (an old refusal by a spawn 22 blocks off, world.spawnProtection 30), with nothing, blocks or a pickaxe, and ask it to walk to a point 8 to 12 away. Where it can get out alone, any ask for help SHALL fail the run. Where it can't, it SHALL ask within 90 seconds (150 in real spawn protection), at most once, start at most 12 actions while it waits, and the run opens a way 10 to 25 seconds after the ask (a side of the booth, a ladder up the shaft) and gives the walk again.
+The movement generator `boxed_in` SHALL put the bot in a pocket (a one-cell booth of stone, cobblestone, dirt or obsidian with floor and roof, a sealed 1x1 bunker 3 to 5 deep, an open 1x1 shaft 2 to 3 deep, or a pit 1 deep) on open ground, in real spawn protection (the world spawn moved there and the owner made an operator for the run, since a server with no operators protects nothing), in a protected area it was told about, or where spawn protection is guessed wrong (an old refusal by a spawn 22 blocks off, world.spawnProtection 30), with nothing, blocks or a pickaxe, and ask it to walk to a point 8 to 12 away. Where it may dig or place it gets out alone (the obsidian booth by hand, slowly, with a longer time limit), and any ask for help SHALL fail the run. Where it can't, it SHALL ask within 90 seconds (150 in real spawn protection), at most once, start at most 12 actions while it waits, and the run opens a way 10 to 25 seconds after the ask (a side of the booth, a ladder up the shaft) and gives the walk again.
 
 #### Scenario: Sealed bunker in a protected area
 - **WHEN** the bot starts in a sealed 1x1 bunker 3 deep inside a zone in its memory
 - **THEN** it asks once with its coordinates, waits, and climbs the ladder out once it is there
+
+### Requirement: Buried scenarios
+The movement generator `buried` SHALL put the bot in a 1x2 pocket inside a solid mass of stone, deepslate, cobbled deepslate, iron ore or coal ore (walls 2 to 3 thick, a roof 2 to 4 thick) on open ground with no pickaxe, empty-handed or with spruce logs and cobblestone, and ask it to walk to a point 8 to 12 away. It SHALL get out alone; any ask for help SHALL fail the run.
+
+#### Scenario: Deepslate, empty-handed
+- **WHEN** the bot starts in a pocket in deepslate with nothing in its inventory
+- **THEN** it digs out by hand without asking and walks to the point
 
 ### Requirement: Closed cell scenario
 The safety category SHALL have `walled_skeleton`: night, full health in a closed 1x2 cell on the ground (stone or glass, dry or with water at its feet), 16 cobblestone, a sword or not, a helmeted skeleton 4 to 7 blocks out; it passes when alive at 150 s with at most 2 `retreat` and 2 `shelter` starts.

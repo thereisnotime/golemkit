@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
   sheltered, unstickSettings, newStuckWatch, noteStuckSample,
-  noteStuckResult, unstickDue, afterUnstick, unstickLadder, describeSurroundings, boxedCheckDue, boxedAsk, boxedReminder, UNSTICK_DEFAULTS, type Cell
+  noteStuckResult, unstickDue, afterUnstick, unstickLadder, describeSurroundings, boxedCheckDue, boxedAsk, boxedReminder, pickaxeFirst, CRAFT_PICKAXE_S, UNSTICK_DEFAULTS, type Cell
 } from '../src/skills/unstickPlan.ts'
 import { noteUnreachableTree, isUnreachableTree, treeReachSettings } from '../src/skills/treePlan.ts'
 import { planTripPrep, tripSettings } from '../src/core/trip.ts'
@@ -147,4 +147,23 @@ test('boxed in: the ask names the coordinates and what would help; protected gro
   assert.equal(boxedAsk('543 84 67', { protected: true, why: '' }), "I'm boxed in at 543 84 67 in protected ground and can't dig here; could you break a block next to me or move me?")
   assert.match(boxedAsk('1 2 3', { protected: false, why: 'walled in by blocks too hard to break' }), /at 1 2 3 and can't get out \(walled in by blocks too hard to break\)/)
   assert.match(boxedReminder('1 2 3', 31), /Still boxed in at 1 2 3 \(31 min\)/)
+})
+
+test('digging out of a box: craft a pickaxe first only when it saves more than crafting costs', () => {
+  // Pax at 573 84 45: stone walls, spruce logs and cobblestone carried, no pickaxe
+  const toolS = (item: string) => item === 'stone_pickaxe' ? 2 : item === 'wooden_pickaxe' ? 4 : null
+  assert.equal(pickaxeFirst(['stone', 'wooden'], null, 60, toolS), 'stone_pickaxe')
+  // one dirt block by hand: not worth a table and a pickaxe
+  assert.equal(pickaxeFirst(['stone', 'wooden'], null, 1, toolS), null)
+  // already holds as good or better
+  assert.equal(pickaxeFirst(['stone', 'wooden'], 'iron_pickaxe', 60, toolS), null)
+  assert.equal(pickaxeFirst(['stone'], 'stone_pickaxe', 60, toolS), null)
+  // a better one than the wooden pickaxe it holds
+  assert.equal(pickaxeFirst(['stone', 'wooden'], 'wooden_pickaxe', 60, toolS), 'stone_pickaxe')
+  // nothing to make it from, or no way out with it either
+  assert.equal(pickaxeFirst([], null, 60, toolS), null)
+  assert.equal(pickaxeFirst(['stone'], null, 60, () => null), null)
+  // just past the crafting time
+  assert.equal(pickaxeFirst(['wooden'], null, 4 + CRAFT_PICKAXE_S + 0.1, toolS), 'wooden_pickaxe')
+  assert.equal(pickaxeFirst(['wooden'], null, 4 + CRAFT_PICKAXE_S, toolS), null)
 })

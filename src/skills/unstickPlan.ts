@@ -223,3 +223,27 @@ export function boxedReminder (at: string, minutes: number): string {
 export function describeSurroundings (layers: readonly (readonly string[])[], from: number): string {
   return layers.map((row, i) => `y${from + i}: ${row.join(' ')}`).join(' | ')
 }
+
+// ---------------------------------------------------------------- digging out of a box
+
+/** Seconds to make a pickaxe in a box: planks, sticks, a crafting table set down, the pickaxe. */
+export const CRAFT_PICKAXE_S = 8
+const PICK_TIERS = ['netherite', 'diamond', 'iron', 'stone', 'wooden'] as const
+
+/**
+ * The pickaxe to craft before digging out of a box, or null to dig with what it has. `craftable`:
+ * the tiers its inventory makes now (toolkit.craftableTiers); `held`: the best pickaxe it carries;
+ * `handS`: seconds of digging out with what it has; `toolS(item)`: the same with that pickaxe too
+ * (null: no way with it either). Only the best tier better than the one held, and only when it saves
+ * more than the crafting costs (a stone pickaxe from carried cobblestone and logs: stone at 0.4 s
+ * a block instead of 7.5). Pure.
+ */
+export function pickaxeFirst (craftable: readonly string[], held: string | null, handS: number, toolS: (item: string) => number | null, craftS = CRAFT_PICKAXE_S): string | null {
+  const rank = (t: string) => { const i = PICK_TIERS.indexOf(t as never); return i < 0 ? PICK_TIERS.length : i }
+  const heldRank = held ? rank(held.replace(/_pickaxe$/, '')) : PICK_TIERS.length + 1
+  const best = [...craftable].sort((a, b) => rank(a) - rank(b))[0]
+  if (!best || rank(best) >= heldRank) return null
+  const item = `${best}_pickaxe`
+  const t = toolS(item)
+  return t !== null && t + craftS < handS ? item : null
+}

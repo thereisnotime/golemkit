@@ -2,7 +2,7 @@ import type { Bot } from 'mineflayer'
 import type { ActionContext, ActionResult } from '../core/index.ts'
 import { defineSkill, defineAction, z, noParams, ok, fail, goals, goto, fmtPos, sleep, checkAborted } from '../core/index.ts'
 import { findItem, placeAt, digBlock, DigRefusedError, gotoWithin } from './world.ts'
-import { sheltered, describeSurroundings, unstickSettings, boxedAsk, boxedReminder, type Cell } from './unstickPlan.ts'
+import { sheltered, describeSurroundings, unstickSettings, boxedAsk, boxedReminder, pickaxeFirst, type Cell } from './unstickPlan.ts'
 import { clockStopped } from './daylight.ts'
 import { safetySettings } from './safetyPlan.ts'
 import type { ClockAgent } from '../core/index.ts'
@@ -14,8 +14,9 @@ import { blockReader } from './steer.ts'
 import { burning, hasWaterBucket } from './clutch.ts'
 import { lavaDigRefusal, DIG_NEIGHBOURS } from './hazardPlan.ts'
 import { installDescend } from './descend.ts'
-import { unstickGoals, type LocalGoal } from './localPlan.ts'
-import { localMove, installLocalMove, situationHere, fillerBlock, pillarUp, isFiller, protectedHere, boxedHere, feetCell } from './localMove.ts'
+import { unstickGoals, wayOut, type LocalGoal, type DigOut } from './localPlan.ts'
+import { localMove, installLocalMove, situationHere, fillerBlock, pillarUp, isFiller, protectedHere, boxedHere, feetCell, digOutHere, gridHere, optionsHere, settingsOf } from './localMove.ts'
+import { craftableTiers, ensureTool, inventoryCounts, bestToolIn } from './toolkit.ts'
 import { helpDesk } from '../brains/npc/help.ts'
 import { sealRead, sealSpotOffsets, type SealCell, type SealKit, type SealRead } from './sealPlan.ts'
 import { findStandable } from './navigation.ts'
@@ -294,6 +295,27 @@ async function craftSnowBlocks (bot: Bot, want = 1): Promise<number> {
   return made
 }
 
+/**
+ * Why sealing the shaft with `filler` at `cover` would box it in, or null: no way out (localPlan.wayOut)
+ * from the feet with the lid in place, the dig cap on and one block fewer to build with.
+ */
+function sealTraps (bot: Bot, agent: ActionContext['agent'], cover: { x: number, y: number, z: number }, filler: string): string | null {
+  const s = settingsOf(agent)
+  const solid = new Map([[`${cover.x},${cover.y},${cover.z}`, filler]])
+  const ground = gridHere(bot, agent, s, { kind: 'ground' }, { solid })
+  const sky = gridHere(bot, agent, s, { kind: 'sky' }, { solid })
+  const o = optionsHere(bot, agent, s)
+  const w = wayOut(ground.grid, ground.feet, { ...o, blocks: Math.max(0, o.blocks - 1), maxMs: Math.max(o.maxMs ?? 0, 250) }, sky.grid)
+  return w ? null : `no way out of a ${filler} lid and these walls with what I carry`
+}
+
+/** Back up to the sky from a hole: the planner as usual, then with no dig cap (by hand through anything breakable). */
+async function climbOutOf (ctx: ActionContext): Promise<void> {
+  const r = await localMove(ctx, { kind: 'sky' }).catch(() => { checkAborted(ctx.signal); return null })
+  if (r?.reached) return
+  await localMove(ctx, { kind: 'sky' }, { why: 'dig out', escape: true }).catch(() => { checkAborted(ctx.signal) })
+}
+
 const isNight = (bot: Bot) => { const t = bot.time.timeOfDay; return t >= 12_500 && t <= 23_500 }
 
 const bunker = defineAction({
@@ -393,6 +415,14 @@ const bunker = defineAction({
     if (!fillerBlock(bot)) await craftSnowBlocks(bot)
     const filler = fillerBlock(bot)
     if (!filler) return fail(`${moved}dug in but have no block to seal the hole with (${read.why})`)
+    // never seal itself into a hole it can't leave again with what it has (within the dig cap: ore
+    // or deepslate walls and no pickaxe, a lid it can't break quickly, no blocks left to climb on)
+    const trap = sealTraps(bot, agent, cover, filler)
+    if (trap) {
+      log.info(`bunker: not sealing at ${fmtPos(start)}, ${trap}; climbing out`)
+      await climbOutOf(ctx)
+      return fail(`${moved}dug in, but sealed with ${filler} I couldn't get out again (${trap}), so I left the hole`)
+    }
     try { await placeAt(bot, filler, cover, signal) } catch (e) { checkAborted(signal); log.debug('seal failed', { error: (e as Error).message }) }
     const sealed = bot.blockAt(cover)?.boundingBox === 'block'
     if (sealed) markShelterSpot(bot, start, false)
@@ -417,7 +447,7 @@ const bunker = defineAction({
     // Climb out with the local planner (it breaks the seal, into water above it too when there is
     // air for it), then check we're really back at the surface.
     const outside = () => bot.entity.position.y >= start.y - 0.2
-    if (!outside()) await localMove(ctx, { kind: 'sky' }).catch(() => { checkAborted(signal) })
+    if (!outside()) await climbOutOf(ctx)
     return ok(`${moved}sheltered ${dug} blocks down${sealed ? ' (sealed)' : ''} and ${outside() ? 'climbed back out' : `am still in the hole at ${fmtPos(bot.entity.position)} (couldn't climb out)`}`)
   }
 })
@@ -499,19 +529,45 @@ const unstick = defineAction({
 })
 
 /**
- * Boxed in where it may not dig or place, or can't (localPlan.boxedVerdict): the stuck watchdog's
- * step for a cage. The ways out it has first (moveOut: a drop, a jump, a pillar where placing is
- * allowed, digging where the ground is not protected); where only the inferred spawn square keeps
- * it in, one test break settles that guess; then one ask to the online owners with its coordinates
- * (public chat when none is online: anyone can break a block),
- * and a quiet wait holding the body (no behaviour, LLM continuation or retry burns turns on it),
- * looking every unstick.boxedCheckSeconds whether a way opened, a reminder at most every
- * unstick.boxedRemindMinutes. A player's command still goes first; the wait comes back after it.
+ * Digs out of a box the slow way (localPlan.boxedVerdict digOut: blocks past the dig cap, stone or
+ * deepslate by hand, obsidian): a pickaxe crafted first from what it carries when that is quicker
+ * (unstickPlan.pickaxeFirst), then the planner with no dig cap, every block logged. Null when it
+ * didn't get anywhere.
+ */
+async function digOut (ctx: ActionContext, d: DigOut): Promise<ActionResult | null> {
+  const { bot, agent, signal, log } = ctx
+  const names = bot.inventory.items().map(i => i.name)
+  const held = bestToolIn(names, 'pickaxe')
+  const craftable = craftableTiers(inventoryCounts(bot), 'pickaxe', !names.includes('crafting_table'))
+  const pick = pickaxeFirst(craftable, held, d.seconds, item => digOutHere(bot, agent, item)?.seconds ?? null)
+  if (pick) {
+    log.info(`digging out: crafting a ${pick} first (by hand about ${Math.round(d.seconds)} s of digging)`)
+    const r = await ensureTool(bot, signal, 'pickaxe').catch(e => { checkAborted(signal); return fail((e as Error).message) })
+    log.info(`digging out: ${r.ok ? r.message : `no pickaxe (${r.message}), digging with what I have`}`)
+  }
+  const goal: LocalGoal = { kind: d.goal }
+  log.info(`digging out to ${d.goal === 'sky' ? 'the surface' : d.goal === 'dry' ? 'dry ground' : 'open ground'}: ${d.blocks} blocks, about ${Math.round(d.seconds)} s${d.slowest ? `, slowest ${d.slowest}` : ''}`)
+  const r = await localMove(ctx, goal, { why: 'dig out', escape: true, maxReplans: 24 })
+  if (r.ok || r.moved > 0) return ok(`dug out: ${r.message}`)
+  log.info(`digging out failed: ${r.message}`)
+  return null
+}
+
+/**
+ * Boxed in (localPlan.boxedVerdict): the stuck watchdog's step for a cage. The ways out it has first
+ * (moveOut: a drop, a jump, a pillar where placing is allowed, digging where the ground is not
+ * protected); where only blocks slower than the dig cap keep it in, it digs them itself (by hand if
+ * need be, a pickaxe crafted first when quicker); where only the inferred spawn square keeps it in,
+ * one test break settles that guess. Only then (protected ground, unbreakable walls, no digging)
+ * one ask to the online owners with its coordinates (public chat when none is online: anyone can
+ * break a block), and a quiet wait holding the body (no behaviour, LLM continuation or retry burns
+ * turns on it), looking every unstick.boxedCheckSeconds whether a way opened, a reminder at most
+ * every unstick.boxedRemindMinutes. A player's command still goes first; the wait comes back after it.
  */
 const boxedIn = defineAction({
   name: 'boxed_in',
   capabilities: ['move'],
-  description: 'Boxed in (used by the stuck watchdog): try the ways out it has (drop, jump, pillar where placing is allowed, dig where the ground is not protected, a test break where protection is only guessed), then ask an online owner once, with its coordinates, to break a block next to it or move it, and wait quietly until a way opens.',
+  description: 'Boxed in (used by the stuck watchdog): try the ways out it has (drop, jump, pillar where placing is allowed, dig where the ground is not protected, by hand through slow blocks like stone, deepslate or obsidian if need be, a test break where protection is only guessed); only when none is left (protected ground, bedrock) ask an online owner once, with its coordinates, to break a block next to it or move it, and wait quietly until a way opens.',
   params: z.object({
     why: z.string().max(300).optional().describe('what it is stuck on, for the log')
   }),
@@ -526,6 +582,14 @@ const boxedIn = defineAction({
     // moveOut has tried every way out, and settled a guessed spawn protection with a test break
     let v = boxedHere(bot, agent)
     if (!v.boxed) return fail(`not boxed in (${v.why}), but the way out failed`)
+    // a way out through slow blocks: dig it, don't ask (a few rounds: a plan may end short)
+    for (let i = 0; i < 3 && v.digOut; i++) {
+      log.info(`boxed in at ${fmtPos(feetCell(bot))}: ${v.why}; digging out myself`)
+      r = await digOut(ctx, v.digOut)
+      if (r) return ok(r.message)
+      v = boxedHere(bot, agent)
+      if (!v.boxed) { r = await tryOut(); if (r) return ok(`got out: ${r.message}`) }
+    }
     const desk = helpDesk(agent)
     const start = bot.entity.position.clone()
     const at = () => fmtPos(feetCell(bot))
@@ -546,6 +610,9 @@ const boxedIn = defineAction({
       if (!v.boxed) {
         r = await tryOut()
         if (r) return done(`a way opened after ${Math.round((Date.now() - since) / 60_000)} min boxed in: ${r.message}`)
+      } else if (v.digOut) {
+        r = await digOut(ctx, v.digOut)
+        if (r) return done(`dug out after ${Math.round((Date.now() - since) / 60_000)} min boxed in: ${r.message}`)
       }
       if (!told) { told = ask(); if (told) lastWord = Date.now() } else if (Date.now() - lastWord >= s.boxedRemindMs) {
         const owner = agent.owners.find(o => (bot.players as Record<string, unknown> | undefined)?.[o])

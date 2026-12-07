@@ -1713,7 +1713,7 @@ Get unstuck after staying in one spot while everything fails (used by the stuck 
 
 ### `boxed_in`
 
-Boxed in (used by the stuck watchdog): try the ways out it has (drop, jump, pillar where placing is allowed, dig where the ground is not protected, a test break where protection is only guessed), then ask an online owner once, with its coordinates, to break a block next to it or move it, and wait quietly until a way opens.
+Boxed in (used by the stuck watchdog): try the ways out it has (drop, jump, pillar where placing is allowed, dig where the ground is not protected, by hand through slow blocks like stone, deepslate or obsidian if need be, a test break where protection is only guessed); only when none is left (protected ground, bedrock) ask an online owner once, with its coordinates, to break a block next to it or move it, and wait quietly until a way opens.
 
 *long-running · internal*
 

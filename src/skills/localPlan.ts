@@ -25,7 +25,8 @@
 // Any move may first dig the cells in its way: dig time from the block's hardness and the best tool
 // carried (from the world snapshot), x5 with the head under water, x5 off the ground (vanilla), plus
 // 4. Never a cell that is unbreakable, protected, refused before or no-break, slower than the dig
-// cap, or next to lava; a dug cell next to water floods. Air: 300 ticks, -1 a tick with the head
+// cap, or next to lava; a dug cell next to water floods. Getting out of a box (boxedVerdict,
+// boxed_in) lifts the cap: anything but the unbreakable blocks (UNBREAKABLE) breaks by hand, slowly. Air: 300 ticks, -1 a tick with the head
 // under water, +4 a tick out of it; past 0 drowning costs a point of damage every 10 ticks, within
 // the health margin like fall damage (none at all with allowDamage off).
 
@@ -172,6 +173,13 @@ const TALL = /(_fence|_wall|_fence_gate)$/
 const TREE = /(_leaves|_log|_wood|_stem|_hyphae)$/
 const FALLS = /^(sand|red_sand|gravel|suspicious_sand|suspicious_gravel|.*_concrete_powder)$/
 const SEE_THROUGH = /(_leaves|glass|_pane)$/
+/**
+ * Blocks no survival player breaks with any tool (vanilla hardness -1): never dug, not even to get
+ * out of a box. Everything else breaks by hand, slowly (stone 7.5 s, obsidian 250 s).
+ */
+export const UNBREAKABLE = /^(bedrock|barrier|end_portal_frame|end_portal|end_gateway|nether_portal|reinforced_deepslate|command_block|chain_command_block|repeating_command_block|structure_block|structure_void|jigsaw|light|moving_piston)$/
+/** The dig cap that lets anything breakable be dug (getting out of a box). */
+export const ESCAPE_DIG_CAP_MS = Infinity
 
 /** Vanilla fall damage of `blocks` onto `name` (water: pass 0 blocks or call with water=true). */
 export function fallHurt (blocks: number, name?: string, water = false): number {
@@ -218,8 +226,8 @@ export class Grid {
           const c = w.cell(x + this.ox, y + this.oy, z + this.oz)
           this.kind[i] = KIND_CODE[c.kind] ?? K_UNKNOWN
           this.names[i] = c.name
-          this.dig[i] = c.digMs !== undefined && Number.isFinite(c.digMs) && c.digMs >= 0 ? c.digMs / 50 : Infinity
           const nm = c.name ?? ''
+          this.dig[i] = c.digMs !== undefined && Number.isFinite(c.digMs) && c.digMs >= 0 && !UNBREAKABLE.test(nm) ? c.digMs / 50 : Infinity
           let f = 0
           if (c.noBreak) f |= F_NOBREAK
           if (c.noPlace) f |= F_NOPLACE
@@ -902,34 +910,95 @@ export function boxedByRules (world: LocalWorld | Grid, at: V, o: CageOptions): 
   return trapped(g, at, o) && !trapped(g, at, o, true)
 }
 
+/** A way out of a box that only digging slow blocks opens (past the dig cap), for boxed_in to take. */
+export interface DigOut {
+  goal: 'dry' | 'ground' | 'sky'
+  /** The plan reaches the goal (false: it climbs, the sky is past the window top). */
+  complete: boolean
+  /** Blocks to break. */
+  blocks: number
+  /** Seconds of digging with the tools it has, standing on the ground. */
+  seconds: number
+  /** The slowest block on the way, for the log. */
+  slowest: string | null
+}
+
 export interface BoxedVerdict {
-  /** No plan out (down to the ground or up to the sky) with what it may do here. */
+  /** No plan out (down to the ground or up to the sky) with what it may do here within the dig cap. */
   boxed: boolean
   /** It would get out if it might dig or place here: protected ground is what keeps it in. */
   protected: boolean
+  /**
+   * Boxed, but a way out by digging blocks slower than the dig cap (stone or deepslate by hand,
+   * obsidian): boxed_in digs it, it doesn't ask. Null when there is no such way.
+   */
+  digOut: DigOut | null
   /** One line: why, for the logs and the owner. */
   why: string
 }
 
+/** Time budget of each planner run in a verdict, ms: a watchdog check, not a per-tick plan. */
+const VERDICT_MS = 250
+
+const uniqMoves = (p: LocalPlan) => p.steps.map(x => x.move).filter((m, i, a) => a.indexOf(m) === i).join(', ')
+
+/**
+ * The first plan out of where it stands: dry ground (in water), the ground, then the sky. A plan
+ * up that ends at the window top (the sky further up than the window) counts: it climbs and plans
+ * again from there. `sky` is the window for the sky goal (taller above the feet), else `world`. Pure.
+ */
+export function wayOut (world: LocalWorld | Grid, start: V, o: LocalOptions, sky?: LocalWorld | Grid): { plan: LocalPlan, goal: DigOut['goal'], grid: Grid } | null {
+  const g = world instanceof Grid ? world : new Grid(world)
+  const gs = sky ? (sky instanceof Grid ? sky : new Grid(sky)) : g
+  const goals: DigOut['goal'][] = ['ground', 'sky']
+  if (g.isWater(start.x, start.y, start.z) || g.isWater(start.x, start.y + 1, start.z)) goals.unshift('dry')
+  for (const goal of goals) {
+    const grid = goal === 'sky' ? gs : g
+    const plan = planLocal(grid, start, { kind: goal }, o)
+    if (plan.ok && (plan.complete || (goal === 'sky' && plan.steps.length > 0))) return { plan, goal, grid }
+  }
+  return null
+}
+
+/** What a way out digs: blocks, seconds standing on the ground, the slowest. Pure. */
+export function digOutOf (w: { plan: LocalPlan, goal: DigOut['goal'], grid: Grid }): DigOut {
+  let ticks = 0
+  let slow = -1
+  let slowest: string | null = null
+  const cells = w.plan.steps.flatMap(st => st.dig)
+  for (const c of cells) {
+    const i = w.grid.idx(c.x, c.y, c.z)
+    const t = i < 0 ? 0 : w.grid.dig[i]!
+    if (!Number.isFinite(t)) continue
+    ticks += t
+    if (t > slow) { slow = t; slowest = w.grid.names[i] ?? null }
+  }
+  return { goal: w.goal, complete: w.plan.complete, blocks: cells.length, seconds: Math.round(ticks / 2) / 10, slowest }
+}
+
 /**
  * Boxed in at `start`: the local planner finds no way down to the ground or up to the sky (walking,
- * dropping, jumping, swimming, digging where it may, pillaring where it may place). `protected`
- * when the same plan with the rules lifted gets out. Pure (a few planner runs).
+ * dropping, jumping, swimming, digging where it may within the dig cap, pillaring where it may
+ * place). Then, in order: a way out by digging past the cap (anything breakable breaks by hand,
+ * slowly: `digOut`, boxed_in digs it); a way with the rules lifted (`protected`); else why
+ * (unbreakable walls, no digging). `sky` is a taller window for the sky goal. Pure (a few planner runs).
  */
-export function boxedVerdict (world: LocalWorld | Grid, start: V, o: LocalOptions): BoxedVerdict {
+export function boxedVerdict (world: LocalWorld | Grid, start: V, o: LocalOptions, sky?: LocalWorld | Grid): BoxedVerdict {
   const g = world instanceof Grid ? world : new Grid(world)
-  const goals: LocalGoal[] = [{ kind: 'ground' }, { kind: 'sky' }]
-  if (g.isWater(start.x, start.y, start.z) || g.isWater(start.x, start.y + 1, start.z)) goals.unshift({ kind: 'dry' })
-  for (const goal of goals) {
-    const p = planLocal(g, start, goal, o)
-    if (p.ok && p.complete) return { boxed: false, protected: false, why: `a way out: ${p.steps.map(x => x.move).filter((m, i, a) => a.indexOf(m) === i).join(', ') || 'already out'}` }
+  const gs = sky ? (sky instanceof Grid ? sky : new Grid(sky)) : undefined
+  const vo: LocalOptions = { ...o, maxMs: o.maxMs === undefined ? undefined : Math.max(o.maxMs, VERDICT_MS) }
+  const quick = wayOut(g, start, vo, gs)
+  if (quick) return { boxed: false, protected: false, digOut: null, why: `a way out${quick.plan.complete ? '' : ' (up, the sky is further)'}: ${uniqMoves(quick.plan) || 'already out'}` }
+  if (o.canDig) {
+    const slow = wayOut(g, start, { ...vo, digCapMs: ESCAPE_DIG_CAP_MS }, gs)
+    if (slow) {
+      const d = digOutOf(slow)
+      return { boxed: true, protected: false, digOut: d, why: `a way out only by digging slow blocks: ${d.blocks} blocks, about ${Math.round(d.seconds)} s${d.slowest ? ` (slowest ${d.slowest})` : ''}` }
+    }
   }
-  for (const goal of goals) {
-    const p = planLocal(g, start, goal, { ...o, ignoreRules: true })
-    if (p.ok && p.complete) return { boxed: true, protected: true, why: 'in protected ground, where it may not dig or place' }
-  }
-  const why = !o.canDig && o.blocks <= 0 ? "it may not dig and has no blocks to build with" : !o.canDig ? 'it may not dig' : 'walled in by blocks too hard to break'
-  return { boxed: true, protected: false, why }
+  if (wayOut(g, start, { ...vo, digCapMs: ESCAPE_DIG_CAP_MS, ignoreRules: true }, gs)) return { boxed: true, protected: true, digOut: null, why: 'in protected ground, where it may not dig or place' }
+  const why = !o.canDig && o.blocks <= 0 ? 'it may not dig and has no blocks to build with' : !o.canDig ? 'it may not dig' : 'walled in by blocks that never break (bedrock, barrier and the like)'
+  return { boxed: true, protected: false, digOut: null, why }
 }
 
 // ---------------------------------------------------------------- settings
