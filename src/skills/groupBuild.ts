@@ -21,7 +21,7 @@ import { generatedDesigns, knobValues } from './blueprint-library.ts'
 import { parseKnobText } from './buildJobPlan.ts'
 import { resolveDesign } from './buildJobStore.ts'
 import { planSections } from './bigBuildPlan.ts'
-import { buildCells, cellsLeft, todoCount, flyToBuild, blockAt, clearPlan, clearJob, type CellsJob, type ClearPlan } from './bigBuild.ts'
+import { buildCells, breakStrayVehicles, cellsLeft, todoCount, flyToBuild, blockAt, clearPlan, clearJob, type CellsJob, type ClearPlan } from './bigBuild.ts'
 import { isCreative } from './creative.ts'
 import { splitUnits, withClearUnits, migrateClearUnits, needsClearUnits, GROUP_SPEC_VERSION, spreadScore, inArea, sameBuild, parseGroupOrder, designWords, originFor, type GroupBuildSpec } from './groupBuildPlan.ts'
 
@@ -290,6 +290,8 @@ async function runFinal (ctx: Ctx, b: Exclude<ReturnType<typeof boardOf>, string
       checkAborted(signal)
       const job = store.read().job ?? job0
       const j = unitJob(c, d, job, `unit ${u.i + 1}/${job0.units.length} (final check)`, d.cells.filter(x => inArea(u.area, x)))
+      // a boat left in an air cell counts as nothing missing: swept here even when the unit is complete
+      await breakStrayVehicles(c, j)
       const n = todoCount(cellsLeft(c, j, true))
       if (!n) continue
       missingBefore += n

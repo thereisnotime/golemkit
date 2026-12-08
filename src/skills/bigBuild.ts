@@ -158,7 +158,7 @@ export function cellsLeft (ctx: Ctx, j: CellsJob, loadedOnly = false) {
 export const todoCount = (d: ReturnType<typeof cellsLeft>) => solidCells([...d.place, ...d.dig]).length + d.clear.length
 
 /** Breaks empty boats and minecarts standing in the job's cells (creative: one hit, no drop). */
-async function breakStrayVehicles (ctx: Ctx, j: CellsJob, keys: Set<string>): Promise<void> {
+export async function breakStrayVehicles (ctx: Ctx, j: CellsJob, keys: Set<string> = new Set(j.cells.map(key))): Promise<void> {
   const { bot, signal, log } = ctx
   if (!isCreative(bot) || !bot.entity) return
   const seen = Object.values(bot.entities ?? {}).filter(e => e && e !== bot.entity && (e as any).isValid !== false && e.position)
