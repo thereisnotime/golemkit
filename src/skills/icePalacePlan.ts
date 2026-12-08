@@ -931,7 +931,7 @@ export function designIcePalace (raw: Partial<PalaceOptions> & { scale?: number 
 
 // ------------------------------------------------------------------ melting
 
-/** Plain ice where block light is 12 or more melts: those become light blue glass. Returns how many. */
+/** Plain ice where block light is 11 or more melts (vanilla: > 11 minus ice's light block of 1): those become light blue glass. Returns how many. */
 function meltSafe (g: Grid, groundLayer: number): number {
   const v = gridView(g, groundLayer, PALACE_MATERIALS)
   const light = lightLevels(v)
@@ -940,7 +940,7 @@ function meltSafe (g: Grid, groundLayer: number): number {
     for (let z = 0; z < g.d; z++) {
       for (let x = 0; x < g.w; x++) {
         if (g.get(x, y, z) !== 'ice') continue
-        if (meltLight(v, light, x, y, z) >= 12) { g.set(x, y, z, 'light_blue_stained_glass'); n++ }
+        if (meltLight(v, light, x, y, z) >= 11) { g.set(x, y, z, 'light_blue_stained_glass'); n++ }
       }
     }
   }
@@ -975,7 +975,7 @@ export interface PalaceCheck {
   walkable: number
   darkWalkable: number
   entranceReachable: boolean
-  /** Plain ice in light 12+ (would melt into water). */
+  /** Plain ice in light 11+ (would melt into water). */
   meltingIce: number
   gravityBlocks: string[]
   /** Stairs you walk up with no head room over them (live: the keep flights ended in the turrets). */
@@ -1020,7 +1020,7 @@ export function validatePalace (d: PalaceDesign, site?: { width: number, depth: 
   const hanging = hangingBlocks(d, v)
   if (hanging) problems.push(`${hanging} blocks have nothing under or beside them to build on`)
   let meltingIce = 0
-  for (let y = 0; y < d.height; y++) for (let z = 0; z < d.depth; z++) for (let x = 0; x < d.width; x++) if (v.at(x, y, z) === 'ice' && meltLight(v, light, x, y, z) >= 12) meltingIce++
+  for (let y = 0; y < d.height; y++) for (let z = 0; z < d.depth; z++) for (let x = 0; x < d.width; x++) if (v.at(x, y, z) === 'ice' && meltLight(v, light, x, y, z) >= 11) meltingIce++
   if (meltingIce) problems.push(`${meltingIce} ice blocks would melt`)
   return { ok: !problems.length, problems, floating, darkSurfaces, walkable: walk.size, darkWalkable, entranceReachable, meltingIce, gravityBlocks, blockedStairs, towersUnreachable, unreachable: areas.length, placesUnreachable, hanging }
 }

@@ -34,7 +34,7 @@ and height; each option can be set on its own (`palaceOptions`).
 
 Materials: packed ice and blue ice for the structure, light blue and white stained glass for
 windows and the translucent walls, plain ice only in tower slits where no light can melt it
-(block light 12 or more melts ice into water, so any that would is turned into glass), snow
+(block light 11 or more melts ice into water, so any that would is turned into glass), snow
 blocks, quartz, quartz pillars and calcite for trims, quartz stairs, a diorite wall railing, sea
 lanterns and pearlescent froglights. No blocks that fall. The footing role takes any natural
 ground that is already there, so only dips get snow blocks.
