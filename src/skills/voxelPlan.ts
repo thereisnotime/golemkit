@@ -453,6 +453,8 @@ export interface BlueprintOptions {
   meta: Record<string, unknown>
   /** The footing role: its name in the palette, the block it places, the blocks already there that count. */
   footing: { role: string, default: string, accept: string }
+  /** When a block goes in (default: every one as a plain block in its layer); attachments go in after the blocks they hang on. */
+  kind?: (block: string) => Role['kind']
 }
 
 /**
@@ -462,7 +464,7 @@ export interface BlueprintOptions {
  */
 export function voxelBlueprint (d: VoxelDesign, o: BlueprintOptions): Blueprint {
   const roles: Record<string, Role> = {}
-  const role = (block: string): Role => ({ default: block, kind: 'block', optional: false, material: false, wood: false, gather: true })
+  const role = (block: string): Role => ({ default: block, kind: o.kind?.(block) ?? 'block', optional: false, material: false, wood: false, gather: true })
   const cells: Cell[] = []
   const parsed = d.palette.map(k => {
     if (k === '' || k === 'air') return null

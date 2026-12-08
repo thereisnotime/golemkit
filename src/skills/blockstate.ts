@@ -56,7 +56,28 @@ export function rotateState (state: BlockState | undefined, turns: number): Bloc
   const out: BlockState = { ...state }
   if (isFacing(out.facing)) out.facing = turnFacing(out.facing, t)
   if (t % 2 === 1 && (out.axis === 'x' || out.axis === 'z')) out.axis = out.axis === 'x' ? 'z' : 'x'
+  if (out.shape) out.shape = rotateRailShape(out.shape, t)
   return out
+}
+
+/**
+ * A rail shape turned clockwise `turns` quarter turns: north_south <-> east_west, ascending_north
+ * -> ascending_east, south_east -> south_west. Other shapes (stairs' inner_left, ...) are relative
+ * and stay as they are.
+ */
+export function rotateRailShape (shape: string, turns: number): string {
+  const t = ((turns % 4) + 4) % 4
+  if (!t) return shape
+  if (shape === 'north_south' || shape === 'east_west') return t % 2 ? (shape === 'north_south' ? 'east_west' : 'north_south') : shape
+  const asc = /^ascending_(north|east|south|west)$/.exec(shape)
+  if (asc) return `ascending_${turnFacing(asc[1] as Facing, t)}`
+  const curve = /^(north|south)_(east|west)$/.exec(shape)
+  if (!curve) return shape
+  const a = turnFacing(curve[1] as Facing, t)
+  const b = turnFacing(curve[2] as Facing, t)
+  const ns = a === 'north' || a === 'south' ? a : b
+  const ew = ns === a ? b : a
+  return `${ns}_${ew}`
 }
 
 /** Arrow shorthand in layers: the side a stair climbs towards (north is up in the drawing). */

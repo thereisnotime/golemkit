@@ -109,10 +109,10 @@ const STATE_VALUES: Record<string, RegExp> = {
   open: /^(true|false)$/,
   hanging: /^(true|false)$/,
   part: /^(head|foot)$/,
-  shape: /^(straight|inner|outer|inner_left|inner_right|outer_left|outer_right)$/
+  shape: /^(straight|inner|outer|inner_left|inner_right|outer_left|outer_right|north_south|east_west|ascending_(north|east|south|west)|(north|south)_(east|west))$/
 }
 
-/** False when a known state property has a value the builder can't use (chest type=single, rail shape=ascending_east). */
+/** False when a known state property has a value the builder can't use (chest type=single, stairs shape=sideways). */
 export function validStateValue (key: string, value: string): boolean {
   const re = STATE_VALUES[key]
   return !re || re.test(value)

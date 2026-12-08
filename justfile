@@ -114,6 +114,12 @@ palace-test *args:
     @echo "{{BOLD}}{{BLUE}}==> ice palace test {{args}}{{NORMAL}}"
     node scripts/palace-test.ts {{args}}
 
+# Rollercoaster on the local test server: a creative bot builds the default coaster, then rides it two laps from the station: just coaster-test [x] [z] [facing]
+[group('scenarios')]
+coaster-test *args:
+    @echo "{{BOLD}}{{BLUE}}==> rollercoaster test {{args}}{{NORMAL}}"
+    node scripts/coaster-test.ts {{args}}
+
 # Forget learned NeoForge channels (relearned on next join)
 [group('debug')]
 reset-channels:
