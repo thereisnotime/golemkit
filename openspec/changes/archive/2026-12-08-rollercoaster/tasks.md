@@ -1,0 +1,7 @@
+- [x] rollercoasterPlan: layout, design, knobs, validation, blueprint, previews; tests
+- [x] vanilla rail placement and minecart ride helpers; every knob combination rides back to the station
+- [x] rail shapes turn with blueprints; button and lanterns as attachments
+- [x] builds leave a minecart parked on the design's rails
+- [x] rollercoaster generated design registered for bots, groups and the viewer
+- [x] live test on the local test server (build, read back, two laps)
+- [x] docs (blueprints guide, groups guide) and specs
