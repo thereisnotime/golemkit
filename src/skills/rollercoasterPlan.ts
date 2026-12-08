@@ -50,7 +50,7 @@ export interface CoasterOptions {
   helix: boolean
   /** Track beds, supports and the station: wood (spruce), stone (stone bricks) or quartz. */
   theme: CoasterTheme
-  /** The station building: roof on posts and a lantern (the stop, the button and the platform are always there). */
+  /** The station building: a roof on posts (the stop, the button, the platform and its lanterns are always there). */
   station: boolean
 }
 
@@ -401,8 +401,9 @@ export function designCoaster (raw: Partial<CoasterOptions> = {}): CoasterDesign
       }
     }
     for (let x = rx0; x <= rx1; x++) for (let z = roofZ0; z <= roofZ1; z++) if (!reserved.has(key(x, roofY, z))) g.set(x, roofY, z, th.roof)
-    g.set(Math.round((rx0 + rx1) / 2), roofY - 1, sz + 1, `${LANTERN}[hanging=true]`)
   }
+  // lanterns standing at both ends of the platform's outer edge (a hanging one would wait for the roof)
+  for (const x of [px0 - 1, px1]) g.set(x, gl + 1, sz + platform, LANTERN)
   return {
     options: o,
     width: W,

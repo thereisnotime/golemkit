@@ -61,7 +61,9 @@ await cmd(`forceload add ${forceloadArgs(area)}`)
 await pause(2000)
 for (const c of fill(area, 'air')) await cmd(c)
 for (const c of resetGround(area, 6, design.height + 4)) await cmd(c)
-await cmd(`kill @e[type=minecart,x=${area.x1},y=${area.y1},z=${area.z1},dx=${area.x2 - area.x1},dy=${area.y2 - area.y1},dz=${area.z2 - area.z1}]`)
+// carts left by an earlier run (entities load a moment after their chunks: again before building)
+const carts = `@e[type=minecart,x=${area.x1},y=${area.y1},z=${area.z1},dx=${area.x2 - area.x1},dy=${area.y2 - area.y1},dz=${area.z2 - area.z1}]`
+log(`old carts: ${await cmd(`kill ${carts}`)}`)
 
 const def = defineVariant({ name: 'coaster-test', skills: [...standardSkills(), construction(), buildJobs()], brains: [] })
 const agent = new Agent(def, server, {
@@ -90,6 +92,7 @@ try {
   await cmd(`gamemode creative ${BOT}`)
   await cmd(`tp ${BOT} ${C.x + 0.5} ${G + 1} ${C.z + half - 3 + 0.5}`)
   await pause(2000)
+  log(`old carts: ${await cmd(`kill ${carts}`)}`)
   const tb = Date.now()
   const built = await act('build', { template: 'rollercoaster', x: C.x, y: origin.y, z: C.z, facing: FACING, path: false })
   log(`build took ${((Date.now() - tb) / 1000).toFixed(0)} s; inventory: ${bot.inventory.items().map(i => `${i.count} ${i.name}`).join(', ') || 'empty'}`)
@@ -188,7 +191,7 @@ try {
   log(`error: ${(e as Error).message}`)
 } finally {
   await agent.stop().catch(() => {})
-  await cmd(`kill @e[type=minecart,x=${area.x1},y=${area.y1},z=${area.z1},dx=${area.x2 - area.x1},dy=${area.y2 - area.y1},dz=${area.z2 - area.z1}]`)
+  if (!process.env.COASTER_KEEP) await cmd(`kill ${carts}`)
   if (!process.env.COASTER_KEEP) for (const c of fill(area, 'air')) await cmd(c)
   if (!process.env.COASTER_KEEP) for (const c of resetGround(area, 6, 4)) await cmd(c)
   await cmd(`forceload remove ${forceloadArgs(area)}`)

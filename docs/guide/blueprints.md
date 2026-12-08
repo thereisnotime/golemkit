@@ -548,7 +548,7 @@ press the button beside it, and the cart runs the whole track and stops at the s
 | `length` | 4 (0 to 16) | extra straight track on the station side and the top run |
 | `helix` | true | the square helix after the drop (else the drop runs straight to the return) |
 | `theme` | wood | beds, supports and the station: wood (spruce), stone (stone bricks) or quartz |
-| `station` | true | the roof on posts and its lantern (the stop, the button and the platform are always there) |
+| `station` | true | the roof on posts (the stop, the button and the platform are always there) |
 
 The default is 21 x 23 x 19 with 84 rails and about 400 blocks (plus footing): a small job for a
 group. The biggest (height 24, length 16) stays under 1,500 blocks.
