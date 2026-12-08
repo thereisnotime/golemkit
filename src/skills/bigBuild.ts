@@ -437,6 +437,11 @@ export async function buildBig (ctx: Ctx, bp: Blueprint, origin: Pos, facing: Fa
     const n = todoCount(d)
     missingBefore += n
     if (n) redo.push(s.index)
+    // what the recheck found, by kind, with a few cells: "x y z: have -> want"
+    if (n && upkeep) {
+      const show = (cs: readonly WorldCell[]) => cs.slice(0, 4).map(c => `${c.x} ${c.y} ${c.z}: ${blockAt(ctx, c) ?? '?'} -> ${c.role}`)
+      log.info('big build: upkeep found', { section: s.index, place: solidCells(d.place).length, dig: solidCells(d.dig).length, clear: d.clear.length, blocked: d.blocked.length, place1: show(solidCells(d.place)), dig1: show(solidCells(d.dig)), clear1: show(d.clear) })
+    }
   }
   // an upkeep cut short (a reload, a stop) goes on after the section it got through, then wraps round
   const cursor = upkeep ? job.upkeepCursor : undefined
@@ -448,7 +453,8 @@ export async function buildBig (ctx: Ctx, bp: Blueprint, origin: Pos, facing: Fa
   }
   const last = fresh() ?? job
   let missing = 0
-  for (const s of plan) if (!skipped.has(s.index)) missing += solidCells([...remaining(last, s, upkeep).place]).length
+  // counted like missingBefore (place, dig and clear), or what the pass couldn't dig or clear would count as repaired
+  for (const s of plan) if (!skipped.has(s.index)) missing += todoCount(remaining(last, s, upkeep))
   const kept = last.playerMade?.length ?? 0
   if (upkeep) {
     const repaired = Math.max(0, missingBefore - missing)

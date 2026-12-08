@@ -73,7 +73,8 @@ its own `build.upkeepMinutes` (30) clock: its own finished jobs (the newest one 
 and facing) and its group's finished group builds (see below). It re-checks one against its
 blueprint and repairs missing or wrong blocks (creative only, when idle and within 160 blocks of
 the building; chunks not loaded are not counted). It never removes player-made blocks. It records
-the counts (checked, missing, repaired, left, player-made kept) with a fingerprint of the design
+the counts (checked, missing, repaired, left, player-made kept; missing and left both count blocks to
+place, blocks to dig and cells to clear, and each section's findings are logged with a few cells) with a fingerprint of the design
 (`designPrint`: a hash of the blueprint's blocks, description and meta left out) on that job and
 whispers an owner when it repaired something, naming the building.
 
