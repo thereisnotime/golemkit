@@ -85,6 +85,16 @@ A bot that loads a build job of an older spec (no clear units) SHALL insert them
 - **WHEN** Jax and Rax reload with the new code while a v1 cathedral job is on the board
 - **THEN** the first bot to load it adds the clear units, the held build units are dropped, and both bots continue with the clear units
 
+### Requirement: Finished group builds kept up
+A bot of the group with `build.upkeep` on SHALL keep up the group's finished builds as described in
+the build-jobs spec (Requirement: Upkeep of group builds). Because the board's history drops a
+job's marks, the bot SHALL save the live job's marks while it runs, so the cells players built
+stay protected after the job finishes.
+
+#### Scenario: Gex keeps the cathedrals up
+- **WHEN** the cathedral group finished Brasilia, the colosseum and the Cologne cathedral, and only Gex has upkeep on
+- **THEN** Gex re-checks and repairs each of them on its own upkeep clock when it is near and idle, and Jax and Rax do not
+
 ### Requirement: Other designs by name
 A group's build order SHALL accept any generated design by name, not only the group's own design. Short names need an exact match; names of 4+ letters allow one slip and 7+ allow two. A tie between designs SHALL match none. Only build orders take another design; stop, pause, resume and status stay with the group's own words.
 

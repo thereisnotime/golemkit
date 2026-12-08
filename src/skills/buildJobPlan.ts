@@ -1,8 +1,9 @@
 // Build jobs: the pure parts. Every big build (the ice palace, a big library blueprint, a
 // generated design) runs as a job with an id, its blueprint, where and which way, its sections,
 // which are done, timings per section and the cells a player was seen building. One job is
-// active (running or paused); finished and stopped ones go to a short history, the last finished
-// one kept up by upkeep. This file holds the job model, the migration from the palace's old
+// active (running or paused); finished and stopped ones go to a short history. Finished group
+// builds (the group board's history) are adopted into a list of their own, and upkeep keeps up
+// every finished one, own and adopted, in turn. This file holds the job model, the migration from the palace's old
 // storage keys, progress (blocks, rate, ETA), the owner's operations (pause, resume, stop, skip,
 // redo, swap, change), re-planning the unbuilt part of a changed design, and telling a player's
 // block change from the bot's own or the world's. No bot, no world. Runtime: buildJob.ts and
@@ -60,7 +61,7 @@ export interface BuildJob {
   missing?: Record<string, number>
   /** Cells ("x,y,z") a player was seen building: never removed. */
   playerMade?: string[]
-  upkeep?: { at: number, checked: number, missing: number, repaired: number, left: number, kept: number, design?: string }
+  upkeep?: { at: number, checked: number, missing: number, repaired: number, left: number, kept: number, design?: string, /** passes in a row that left blocks and got no fewer left */ stuck?: number }
   /** The last section an upkeep in progress got through: one cut short (a reload, a stop) goes on after it. */
   upkeepCursor?: number
   /** Last progress whisper. */
@@ -70,9 +71,16 @@ export interface BuildJob {
   meta?: Record<string, unknown>
 }
 
-export interface JobRegistry { active?: BuildJob, history: BuildJob[] }
+export interface JobRegistry {
+  active?: BuildJob
+  history: BuildJob[]
+  /** Finished group builds this bot keeps up (adoptGroupJobs), apart from its own history so neither pushes the other out. */
+  adopted?: BuildJob[]
+}
 
 export const HISTORY_MAX = 10
+/** Most adopted group builds kept (the oldest go first). */
+export const ADOPTED_MAX = 20
 export const PLAYER_MADE_MAX = 20_000
 
 // ------------------------------------------------------------------ registry and migration
@@ -84,9 +92,11 @@ const isPos = (v: unknown): v is XYZ => isObj(v) && ['x', 'y', 'z'].every(k => t
 export function normalizeRegistry (raw: unknown): JobRegistry {
   if (!isObj(raw)) return { history: [] }
   const ok = (j: unknown): j is BuildJob => isObj(j) && typeof j.id === 'string' && typeof j.name === 'string' && isPos(j.origin) && Array.isArray(j.done)
+  const adopted = Array.isArray(raw.adopted) ? raw.adopted.filter(ok).slice(-ADOPTED_MAX) : []
   return {
     ...(ok(raw.active) ? { active: raw.active } : {}),
-    history: Array.isArray(raw.history) ? raw.history.filter(ok).slice(-HISTORY_MAX) : []
+    history: Array.isArray(raw.history) ? raw.history.filter(ok).slice(-HISTORY_MAX) : [],
+    ...(adopted.length ? { adopted } : {})
   }
 }
 
@@ -154,21 +164,162 @@ export function sameTarget (j: Pick<BuildJob, 'name' | 'origin' | 'facing'>, t: 
 /** Puts a job in the history (newest last, one entry per id). Pure. */
 export function archive (reg: JobRegistry, job: BuildJob): JobRegistry {
   const history = [...reg.history.filter(j => j.id !== job.id), job].slice(-HISTORY_MAX)
-  return { ...(reg.active && reg.active.id !== job.id ? { active: reg.active } : {}), history }
+  return { ...(reg.active && reg.active.id !== job.id ? { active: reg.active } : {}), history, ...(reg.adopted?.length ? { adopted: reg.adopted } : {}) }
 }
 
-/** A job by reference: its id, its name, "active", "last", or a history number from 1 (newest). Pure. */
+/**
+ * A job by reference: its id, its name, "active", "last", or a history number from 1 (newest).
+ * Ids and names also find adopted group builds (after the bot's own jobs). Pure.
+ */
 export function findJob (reg: JobRegistry, ref?: string): BuildJob | undefined {
-  const all = [...(reg.active ? [reg.active] : []), ...[...reg.history].reverse()]
-  if (!ref || ref === 'active' || ref === 'current') return all[0]
+  const own = [...(reg.active ? [reg.active] : []), ...[...reg.history].reverse()]
+  if (!ref || ref === 'active' || ref === 'current') return own[0]
   if (ref === 'last') return reg.history.at(-1)
   if (/^\d+$/.test(ref)) return [...reg.history].reverse()[Number(ref) - 1]
+  const all = [...own, ...[...(reg.adopted ?? [])].reverse()]
   return all.find(j => j.id === ref) ?? all.find(j => j.name === ref) ?? all.find(j => j.name.includes(ref))
 }
 
-/** The finished job upkeep looks after: the newest done one. Pure. */
+/** The bot's own newest finished job. Pure. */
 export function upkeepJob (reg: JobRegistry): BuildJob | undefined {
   return [...reg.history].reverse().find(j => j.status === 'done')
+}
+
+type Box = { min: XYZ, max: XYZ }
+const boxOf = (j: BuildJob): Box | undefined => {
+  const b = j.meta?.box as Box | undefined
+  return b && isPos(b.min) && isPos(b.max) ? b : undefined
+}
+/** Two boxes share a cell. Pure. */
+export const boxesOverlap = (a: Box, b: Box): boolean =>
+  a.min.x <= b.max.x && b.min.x <= a.max.x && a.min.y <= b.max.y && b.min.y <= a.max.y && a.min.z <= b.max.z && b.min.z <= a.max.z
+const doneAt = (j: BuildJob) => j.finishedAt ?? j.startedAt
+
+/**
+ * Every finished build upkeep keeps up: the bot's own finished jobs (one per name, place and
+ * facing: the newest) and the adopted group builds. A build whose box overlaps a newer one's is
+ * left out: the newer build stands there now, and keeping the old one up would tear it down.
+ * Oldest finish first. Pure.
+ */
+export function keptJobs (reg: JobRegistry): BuildJob[] {
+  const own: BuildJob[] = []
+  for (const j of [...reg.history].reverse()) {
+    if (j.status !== 'done' || own.some(o => sameTarget(o, j))) continue
+    own.push(j)
+  }
+  const all = [...own, ...(reg.adopted ?? []).filter(j => j.status === 'done')].sort((a, b) => doneAt(b) - doneAt(a))
+  const out: BuildJob[] = []
+  for (const j of all) {
+    const b = boxOf(j)
+    if (b && out.some(n => { const nb = boxOf(n); return !!nb && boxesOverlap(b, nb) })) continue
+    out.push(j)
+  }
+  return out.reverse()
+}
+
+// ------------------------------------------------------------------ group builds kept up
+
+/** A finished job from the group board's history, as much of it as adoption reads. */
+export interface GroupHistoryJob {
+  id: string
+  kind: string
+  name: string
+  spec: Record<string, unknown>
+  status: string
+  postedAt: number
+  finishedAt?: number
+}
+
+interface GroupSpecLike { design: string, knobs?: KnobValues, origin: XYZ, facing: string, box: Box, maxBlocks?: number }
+const groupSpec = (s: unknown): GroupSpecLike | null => {
+  if (!isObj(s) || typeof s.design !== 'string' || !s.design || !isPos(s.origin) || typeof s.facing !== 'string' || !isObj(s.box) || !isPos(s.box.min) || !isPos(s.box.max)) return null
+  return s as unknown as GroupSpecLike
+}
+
+/** The stable id of a group build in the bot's registry: one per group, design, place and facing (a repeat run is the same building). Pure. */
+export function groupTargetId (group: string, spec: Pick<GroupSpecLike, 'design' | 'origin' | 'facing'>): string {
+  return `group-${group}-${spec.design}-${spec.origin.x}_${spec.origin.y}_${spec.origin.z}-${spec.facing}`
+}
+
+/** Player-made marks of the group's jobs, saved while each job was live (the board's history drops them): group job id -> marks. */
+export type GroupMarkSnapshots = Record<string, { marks: string[], at: number }>
+export const GROUP_MARK_SNAPSHOTS = 12
+
+/** Saves a live group job's marks under its id (the newest GROUP_MARK_SNAPSHOTS jobs kept). Unchanged marks: the same object. Pure. */
+export function snapshotGroupMarks (snap: GroupMarkSnapshots, job: { id: string, marks: readonly string[] }, now: number): GroupMarkSnapshots {
+  const old = snap[job.id]
+  if (old && old.marks.length === job.marks.length && old.marks.every((m, i) => m === job.marks[i])) return snap
+  if (!old && !job.marks.length) return snap
+  const next = { ...snap, [job.id]: { marks: [...job.marks], at: now } }
+  const ids = Object.keys(next).sort((a, b) => next[b]!.at - next[a]!.at).slice(0, GROUP_MARK_SNAPSHOTS)
+  return Object.fromEntries(ids.map(id => [id, next[id]!]))
+}
+
+/**
+ * Adopts the group's finished builds into the registry's adopted list as finished jobs upkeep
+ * looks after: one per design, place and facing (the newest run of a repeated build), with the
+ * id groupTargetId, kind 'group', the design and knobs, the box and section size of the spec,
+ * and the cells players built (the marks saved for its runs). A job adopted before keeps its
+ * upkeep record and the marks noted since; a newer run brings its knobs, box and marks. Plans
+ * are worked out by the first upkeep pass. Pure.
+ */
+export function adoptGroupJobs (reg: JobRegistry, group: string, history: readonly GroupHistoryJob[], marks: GroupMarkSnapshots = {}): { registry: JobRegistry, added: string[], updated: string[] } {
+  const latest = new Map<string, { job: GroupHistoryJob, spec: GroupSpecLike, runs: string[] }>()
+  for (const h of history) {
+    const spec = groupSpec(h.spec)
+    if (h.kind !== 'build' || h.status !== 'done' || !spec) continue
+    const id = groupTargetId(group, spec)
+    const cur = latest.get(id)
+    const at = h.finishedAt ?? h.postedAt
+    if (!cur) { latest.set(id, { job: h, spec, runs: [h.id] }); continue }
+    cur.runs.push(h.id)
+    if (at >= (cur.job.finishedAt ?? cur.job.postedAt)) { cur.job = h; cur.spec = spec }
+  }
+  const adopted = [...(reg.adopted ?? [])]
+  const added: string[] = []
+  const updated: string[] = []
+  for (const [id, { job: h, spec, runs }] of latest) {
+    const runMarks = runs.flatMap(r => marks[r]?.marks ?? [])
+    const at = h.finishedAt ?? h.postedAt
+    const i = adopted.findIndex(j => j.id === id)
+    const old = adopted[i]
+    const g = { name: group, run: h.id, runs: [...new Set([...((old?.meta?.group as { runs?: string[] } | undefined)?.runs ?? []), ...runs])] }
+    const knobs = spec.knobs ?? {}
+    if (!old) {
+      adopted.push({
+        id, name: spec.design, kind: 'group', origin: { ...spec.origin }, facing: spec.facing, sections: 0, done: [], status: 'done',
+        startedAt: h.postedAt, finishedAt: at, generator: spec.design, designs: [knobs],
+        ...(runMarks.length ? { playerMade: [...new Set(runMarks)].slice(-PLAYER_MADE_MAX) } : {}),
+        meta: { box: spec.box, ...(typeof spec.maxBlocks === 'number' ? { maxBlocks: spec.maxBlocks } : {}), group: g }
+      })
+      added.push(id)
+      continue
+    }
+    const known = new Set((old.meta?.group as { runs?: string[] } | undefined)?.runs ?? [])
+    const fresh = runs.filter(r => !known.has(r))
+    if (!fresh.length) continue
+    // a newer run (or one this bot had not seen): its knobs, box and marks; the upkeep record stays
+    const sameDesign = JSON.stringify(old.designs?.[0] ?? {}) === JSON.stringify(knobs)
+    const newMarks = fresh.flatMap(r => marks[r]?.marks ?? [])
+    const newer = at > (old.finishedAt ?? 0)
+    adopted[i] = {
+      ...old,
+      ...(newer ? { finishedAt: at, startedAt: h.postedAt, designs: [knobs] } : {}),
+      ...(newer && !sameDesign ? { plan: undefined, sections: 0, done: [], upkeepCursor: undefined } : {}),
+      ...(newMarks.length ? { playerMade: [...new Set([...(old.playerMade ?? []), ...newMarks])].slice(-PLAYER_MADE_MAX) } : {}),
+      meta: { ...old.meta, ...(newer ? { box: spec.box, ...(typeof spec.maxBlocks === 'number' ? { maxBlocks: spec.maxBlocks } : {}) } : {}), group: newer ? g : { ...g, run: (old.meta?.group as { run?: string } | undefined)?.run ?? h.id } }
+    }
+    updated.push(id)
+  }
+  if (!added.length && !updated.length) return { registry: reg, added, updated }
+  adopted.sort((a, b) => doneAt(a) - doneAt(b))
+  const kept = adopted.slice(-ADOPTED_MAX)
+  const ids = new Set(kept.map(j => j.id))
+  // one cut off at once (older than every kept one) counts as no change, or each sync would add it again
+  const a2 = added.filter(id => ids.has(id))
+  const u2 = updated.filter(id => ids.has(id))
+  if (!a2.length && !u2.length) return { registry: reg, added: a2, updated: u2 }
+  return { registry: { ...reg, adopted: kept }, added: a2, updated: u2 }
 }
 
 // ------------------------------------------------------------------ sections
@@ -418,14 +569,81 @@ export function parseKnobText (text: string, knobs: Record<string, { default: st
 
 // ------------------------------------------------------------------ upkeep
 
-/** Upkeep is due: on, the job finished, and the last check (or the finish) at least `everyMin` ago. Pure. */
-export function upkeepDue (job: Pick<BuildJob, 'status' | 'finishedAt' | 'upkeep' | 'upkeepCursor'> | undefined, now: number, o: { enabled: boolean, everyMin: number, design?: string, retryLeft?: boolean }): boolean {
-  if (!o.enabled || !job || job.status !== 'done') return false
-  if (job.upkeepCursor !== undefined) return true // a pass cut short (reload, another action) goes on as soon as the bot is free
-  if (o.design && job.upkeep?.design !== o.design) return true // the design changed since the last pass: build the change now
-  if (o.retryLeft && (job.upkeep?.left ?? 0) > 0) return true // new code since a pass that left blocks: it may get them now
+/** Passes in a row that left the same blocks after which a new code load no longer retries them at once (the clock still does). */
+export const UPKEEP_STUCK_MAX = 2
+
+export type UpkeepReason = 'resume' | 'design' | 'due' | 'retry'
+type UpkeepFacts = Pick<BuildJob, 'status' | 'finishedAt' | 'upkeep' | 'upkeepCursor'>
+
+/**
+ * Why upkeep of a job is due, or null: 'resume' a pass was cut short (reload, another action),
+ * 'design' the design changed since the last pass, 'due' the last check (or the finish) is at
+ * least `everyMin` ago, 'retry' new code since a pass that left blocks (not while the last
+ * UPKEEP_STUCK_MAX passes got no fewer left). Pure.
+ */
+export function upkeepReason (job: UpkeepFacts | undefined, now: number, o: { everyMin: number, design?: string, retryLeft?: boolean }): UpkeepReason | null {
+  if (!job || job.status !== 'done') return null
+  if (job.upkeepCursor !== undefined) return 'resume'
+  if (o.design && job.upkeep?.design !== o.design) return 'design'
   const last = job.upkeep?.at ?? job.finishedAt ?? 0
-  return now - last >= Math.max(1, o.everyMin) * 60_000
+  if (now - last >= Math.max(1, o.everyMin) * 60_000) return 'due'
+  if (o.retryLeft && (job.upkeep?.left ?? 0) > 0 && (job.upkeep?.stuck ?? 0) < UPKEEP_STUCK_MAX) return 'retry'
+  return null
+}
+
+/** Upkeep is due: on, the job finished, and upkeepReason gives a reason. Pure. */
+export function upkeepDue (job: UpkeepFacts | undefined, now: number, o: { enabled: boolean, everyMin: number, design?: string, retryLeft?: boolean }): boolean {
+  return o.enabled && upkeepReason(job, now, o) !== null
+}
+
+/** The stuck count after a pass: one more when it left blocks and no fewer than the last pass of the same design. Pure. */
+export function upkeepStuck (prev: BuildJob['upkeep'], left: number, design: string): number {
+  if (!left || !prev || prev.design !== design || !(prev.left > 0) || left < prev.left) return 0
+  return (prev.stuck ?? 0) + 1
+}
+
+export interface UpkeepCandidate {
+  job: BuildJob
+  /** The design print as this code makes it (undefined: not worked out yet, the job waits a round). */
+  design?: string
+  /** Distance from the bot to the middle of the job's box (horizontal). */
+  dist: number
+  /** Upkeep of it already ran in this code load (no design or leftover retry again). */
+  ran: boolean
+}
+
+const REASON_RANK: Record<UpkeepReason, number> = { resume: 0, design: 1, due: 2, retry: 3 }
+
+/**
+ * The job upkeep goes to now, of every job it keeps: only those in range, with a known design
+ * print and not under a build in progress (busy boxes); first a pass cut short, then a changed
+ * design, then the clock (the longest since its last check first), then a leftover retry. A job
+ * already run in this code load is due again by its cursor or its clock only, so one that always
+ * leaves blocks never holds the others up. Null when none is due. Pure.
+ */
+export function upkeepPick (cands: readonly UpkeepCandidate[], now: number, o: { everyMin: number, range: number, busy?: readonly Box[] }): { job: BuildJob, reason: UpkeepReason } | null {
+  let best: { job: BuildJob, reason: UpkeepReason, last: number } | null = null
+  for (const c of cands) {
+    if (c.design === undefined || c.dist > o.range) continue
+    const box = boxOf(c.job)
+    if (box && o.busy?.some(b => boxesOverlap(b, box))) continue
+    const reason = upkeepReason(c.job, now, { everyMin: o.everyMin, ...(c.ran ? {} : { design: c.design, retryLeft: true }) })
+    if (!reason) continue
+    const last = c.job.upkeep?.at ?? c.job.finishedAt ?? 0
+    if (!best || REASON_RANK[reason] < REASON_RANK[best.reason] || (reason === best.reason && last < best.last)) best = { job: c.job, reason, last }
+  }
+  return best ? { job: best.job, reason: best.reason } : null
+}
+
+/** When each kept job is next due by its clock, in words (build_status). Pure. */
+export function fmtUpkeepList (jobs: readonly BuildJob[], now: number, everyMin: number): string {
+  return jobs.map(j => {
+    const last = j.upkeep?.at ?? j.finishedAt ?? 0
+    const due = last + Math.max(1, everyMin) * 60_000 - now
+    const when = j.upkeepCursor !== undefined ? 'pass under way' : due <= 0 ? 'due' : `in ${fmtMinutes(due / 60_000)}`
+    const left = j.upkeep?.left ? `, ${j.upkeep.left} left last time` : ''
+    return `${j.name} at ${j.origin.x} ${j.origin.y} ${j.origin.z}${j.kind === 'group' ? ' (group)' : ''} [${j.id}] ${when}${left}`
+  }).join('; ')
 }
 
 // ------------------------------------------------------------------ who changed a block
@@ -504,7 +722,7 @@ export function inBox (box: { min: XYZ, max: XYZ }, p: XYZ, pad = 0): boolean {
 // ------------------------------------------------------------------ settings
 
 export interface BuildJobSettings {
-  /** Re-check the last finished job now and then and repair it. */
+  /** Re-check every finished job it keeps (own and adopted group builds) now and then and repair it. */
   upkeep: boolean
   upkeepMinutes: number
   /** Watch the job's area for blocks players put there. */

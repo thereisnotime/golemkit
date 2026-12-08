@@ -17,7 +17,7 @@ import { planSections, creativeRestock } from './bigBuildPlan.ts'
 import { clearCells, clearBands } from './groupBuildPlan.ts'
 import { strayVehicles } from './siteEntitiesPlan.ts'
 import {
-  newJob, designPrint, sameTarget, archive, nextJobSection, sectionOf, designOf, swapsFor, swapBlueprint, jobProgress,
+  newJob, designPrint, upkeepStuck, sameTarget, archive, nextJobSection, sectionOf, designOf, swapsFor, swapBlueprint, jobProgress,
   type BuildJob, type JobSection, type KnobValues
 } from './buildJobPlan.ts'
 import { loadJobs, saveJobs, updateJob, jobById, resolveDesign } from './buildJobStore.ts'
@@ -413,6 +413,13 @@ export async function buildBig (ctx: Ctx, bp: Blueprint, origin: Pos, facing: Fa
     }
   }
 
+  // a finished job with no section boxes yet (an adopted group build, a migrated job): worked out
+  // from the blueprint now and kept, every section counted as built
+  if (upkeep && first && !first.plan) {
+    const plan = bigBuildPlan(bp, origin, facing, o.maxBlocks).sections
+    updateJob(agent, id, j => (j.plan ? j : { ...j, plan, sections: plan.length, done: j.status === 'done' && (!j.done.length || j.sections !== plan.length) ? plan.map(s => s.index) : j.done, skipped: j.sections === plan.length ? j.skipped : [] }))
+  }
+
   // the whole thing once more: a section a player or a creeper changed since gets built again
   // (upkeep: only what is loaded counts, so a far chunk is not taken for empty)
   const job = fresh()
@@ -445,7 +452,8 @@ export async function buildBig (ctx: Ctx, bp: Blueprint, origin: Pos, facing: Fa
   const kept = last.playerMade?.length ?? 0
   if (upkeep) {
     const repaired = Math.max(0, missingBefore - missing)
-    updateJob(agent, id, j => ({ ...j, upkeepCursor: undefined, upkeep: { at: Date.now(), checked, missing: missingBefore, repaired, left: missing, kept, design: designPrint(bp) } }))
+    const design = designPrint(bp)
+    updateJob(agent, id, j => ({ ...j, upkeepCursor: undefined, upkeep: { at: Date.now(), checked, missing: missingBefore, repaired, left: missing, kept, design, stuck: upkeepStuck(j.upkeep, missing, design) } }))
     return ok(`upkeep of the ${bp.name} at ${fmtPos(origin)}: checked ${checked} blocks, ${missingBefore} missing or wrong, repaired ${repaired}, ${missing} left${kept ? `, ${kept} player-made cells left alone` : ''}`, { checked, missing: missingBefore, repaired, left: missing, kept })
   }
   const finished = updateJob(agent, id, j => ({ ...j, status: 'done', finishedAt: Date.now(), current: undefined })) ?? last

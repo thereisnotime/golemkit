@@ -56,7 +56,7 @@ palace's phase and its job.
 
 ## Player-made blocks
 
-With `build.watch` on, the bot watches the area of the active job and of the last finished one.
+With `build.watch` on, the bot watches the area of the active job and of the last finished one (with `build.upkeep` on, of every finished building upkeep keeps, adopted group builds too).
 A block change there is a player's when a player stood within reach and swung an arm just then
 (or stood within reach while the bot was too far to have done it), the block is not in the
 bot's own placement memory, and it is not the world's doing (water to ice, snow, grass, crops,
@@ -68,18 +68,52 @@ falls back to that rule too (dirt or snow they dropped gets dug like the ground)
 
 ## Upkeep
 
-With `build.upkeep` on, every `build.upkeepMinutes` (30) the bot re-checks the last finished job
-against its blueprint and repairs missing or wrong blocks (creative only, when idle and within
-160 blocks; chunks not loaded are not counted). It never removes player-made blocks. It records
+With `build.upkeep` on, the bot keeps up every finished building it is responsible for, each on
+its own `build.upkeepMinutes` (30) clock: its own finished jobs (the newest one per design, place
+and facing) and its group's finished group builds (see below). It re-checks one against its
+blueprint and repairs missing or wrong blocks (creative only, when idle and within 160 blocks of
+the building; chunks not loaded are not counted). It never removes player-made blocks. It records
 the counts (checked, missing, repaired, left, player-made kept) with a fingerprint of the design
-(`designPrint`: a hash of the blueprint's blocks, description and meta left out) and whispers an
-owner when it repaired something. `build_upkeep` runs it now.
+(`designPrint`: a hash of the blueprint's blocks, description and meta left out) on that job and
+whispers an owner when it repaired something, naming the building.
 
-Two things make it go before the interval is up. When the design as the loaded code makes it no
-longer matches the last pass's fingerprint (a reload changed the generator), upkeep runs at once
-and builds the change. And when the last pass left blocks it couldn't repair, each code load gets
-one go at them straight away, since new code may be what fixes them. A pass cut short by a
-reload or another action carries on from its last section as soon as the bot is free.
+Every minute it picks the job to look at (`upkeepPick` in `buildJobPlan.ts`), of those in range:
+first a pass that was cut short (a reload or another action: it carries on after the last section
+it got through), then a job whose design as the loaded code makes it no longer matches the last
+pass's fingerprint (a reload changed the generator), then the job whose last check is longest ago
+once its clock has run out, and last a job whose last pass left blocks it couldn't repair, which
+gets one go per code load since new code may be what fixes them. A job that already ran in this
+code load is due again by its cursor or its clock only, and one whose passes keep leaving the same
+blocks (`UPKEEP_STUCK_MAX`, 2 passes in a row with no fewer left) is no longer retried on a load
+until it gets some, or its design changes; its clock still brings it round. So a building that
+always leaves blocks it can't place (Brasilia's ~1200) neither holds the others up nor runs on
+every reload. The design fingerprints are worked out one building a minute after a load, the
+nearest first.
+
+A finished build whose box overlaps a newer one's is not kept up: the newer build stands there
+now, and repairing the old one would tear it down. A build under construction (the bot's paused
+job, the group's live job) is left alone, and while the group's job is running with the bot in it
+there is no upkeep at all: the group work comes first.
+
+`build_upkeep` runs a pass now: with `job` (an id, an adopted group build's id or design name) that
+job, else the most overdue one wherever it is. `build_status` lists the buildings kept up, in
+turn, with when each is next due and what the last pass left.
+
+### Group builds
+
+A bot in a [group](groups.md) with upkeep on also keeps up its group's finished group builds. The
+group board's history holds finished jobs without their marks, so every 15 s the bot saves the
+live job's player-made marks under its id (storage key `build.groupMarks`, the newest 12 jobs) and
+adopts the finished build jobs of the history into its registry (`adoptGroupJobs`): one job per
+design, origin and facing, the newest run, with the stable id
+`group-<group>-<design>-<x>_<y>_<z>-<facing>`, kind `group`, the spec's knobs, box and section size,
+and the marks saved for its runs as player-made cells. Adopted jobs live in a list of their own in
+`build.jobs` (`adopted`, at most 20, the oldest go first), so they never push the bot's own
+finished jobs out of its history (10) or the other way round, and they stay after the board's
+history (5) has moved on. A later run of the same build brings its knobs, box and marks; the
+upkeep record and the marks the bot's watcher noted since stay. The section boxes are worked out
+by the first upkeep pass. `build_job` doesn't change an adopted job (`group_control` runs the
+group's jobs). Bots of the group with upkeep off adopt nothing.
 
 ## The whole box is the build's
 

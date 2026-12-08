@@ -111,6 +111,16 @@ group are never taken for players: a mate placing a block next to a player count
 building. Neither are the bot's owners: what an owner puts on the site is not marked and goes like
 anything else on it.
 
+## Upkeep of finished group builds
+
+A bot of the group with `build.upkeep` on (Gex in the cathedral group) keeps up the group's finished
+builds along with its own, each on its own `build.upkeepMinutes` clock: it adopts every finished
+build job of the board's history into its own job registry, one per design, origin and facing
+(the latest run of a repeated build), and repairs them like its own finished jobs, leaving the
+cells players built alone. The board's history drops a job's marks, so the bot saves the live
+job's marks while it runs and takes them along when it adopts the job. While the group's job runs
+with the bot in it, upkeep waits. See [build jobs: upkeep](build-jobs.md#upkeep).
+
 ## The board
 
 `board.json` is plain JSON (`src/core/group/boardPlan.ts` has the model): the job with its spec,

@@ -4,7 +4,8 @@
 // (pause, resume, stop, skip, redo, sections, swap, change), build_upkeep (re-check a finished
 // build and repair it), the route that turns a big `build` into a job, the watcher that remembers
 // blocks players put in a job's area (settings.build.watch) and the upkeep timer
-// (settings.build.upkeep). The model and the rules are in buildJobPlan.ts (unit tests in
+// (settings.build.upkeep), which keeps up every finished build in turn: the bot's own and its
+// group's finished group builds, adopted from the group board. The model and the rules are in buildJobPlan.ts (unit tests in
 // test/build-job-plan.test.ts); docs/guide/build-jobs.md.
 import type { Bot } from 'mineflayer'
 import type { Block } from 'prismarine-block'
@@ -17,11 +18,11 @@ import { generatedDesigns, knobValues } from './blueprint-library.ts'
 import { isCreative } from './creative.ts'
 import { buildBig, bigBuildPlan } from './bigBuild.ts'
 import {
-  findJob, upkeepJob, upkeepDue, designPrint, applyJobOp, fmtJobStatus, fmtSections, jobHeadline, replanRemaining, parseKnobText,
-  attributeChange, updateMarks, inBox, buildJobSettings, type BuildJob, type JobOp, type BlockChange, type ChangeFacts, type XYZ
+  findJob, upkeepJob, keptJobs, upkeepPick, adoptGroupJobs, snapshotGroupMarks, fmtUpkeepList, designPrint, applyJobOp, fmtJobStatus, fmtSections, jobHeadline, replanRemaining, parseKnobText,
+  attributeChange, updateMarks, inBox, buildJobSettings, type BuildJob, type JobOp, type BlockChange, type ChangeFacts, type XYZ, type GroupMarkSnapshots, type UpkeepCandidate
 } from './buildJobPlan.ts'
 import { palaceSettings } from './palaceSitePlan.ts'
-import { loadJobs, updateJob, jobById, resolveDesign, designKnobs, registerJobRunner, jobRunner } from './buildJobStore.ts'
+import { loadJobs, saveJobs, updateJob, jobById, resolveDesign, designKnobs, registerJobRunner, jobRunner } from './buildJobStore.ts'
 import { groupBoard } from '../core/group/boardStore.ts'
 import { updateBoardMarks } from '../core/group/boardPlan.ts'
 import { groupStatusLine } from './groupBuild.ts'
@@ -36,6 +37,41 @@ type Box = { min: XYZ, max: XYZ }
 const RUNNING = new Set(['palace_build', 'palace_answer', 'build_job_run', 'build_upkeep'])
 /** Upkeep only when the bot is this close to the build (it does not fly across the world for it). */
 const UPKEEP_RANGE = 160
+
+/** Marks of the group's live build jobs, saved per group job id while they run (the board's history drops them). */
+const GROUP_MARKS_KEY = 'build.groupMarks'
+
+const boxMiddleDist = (me: { x: number, z: number }, box: Box) => Math.hypot(me.x - (box.min.x + box.max.x) / 2, me.z - (box.min.z + box.max.z) / 2)
+
+/**
+ * The group board into this bot's registry (upkeep on only): the live build job's marks saved
+ * under its id, the finished build jobs adopted for upkeep (adoptGroupJobs). Returns the board's
+ * live build job (running or paused), if any. Writes storage only when something changed.
+ */
+function syncGroupBuilds (agent: Agent): { live?: { id: string, box?: Box, members: string[], running: boolean }, members: string[] } {
+  const g = groupBoard(agent.settings)
+  if (!g) return { members: [] }
+  const board = g.store.read()
+  const j = board.job
+  const live = j && j.kind === 'build' && (j.status === 'running' || j.status === 'paused') ? j : undefined
+  const raw = agent.storage.get<GroupMarkSnapshots>(GROUP_MARKS_KEY)
+  let snap: GroupMarkSnapshots = raw && typeof raw === 'object' ? raw : {}
+  if (j && j.kind === 'build') {
+    const next = snapshotGroupMarks(snap, j, Date.now())
+    if (next !== snap) { snap = next; agent.storage.set(GROUP_MARKS_KEY, snap) }
+  }
+  const reg = loadJobs(agent)
+  const r = adoptGroupJobs(reg, g.settings.name, board.history, snap)
+  if (r.added.length || r.updated.length) {
+    saveJobs(agent, r.registry)
+    agent.log.info('build upkeep: group builds adopted', { group: g.settings.name, added: r.added, updated: r.updated })
+  }
+  const last = live ?? board.history.at(-1)
+  return {
+    ...(live ? { live: { id: live.id, box: (live.spec as { box?: Box }).box, members: Object.keys(live.members), running: live.status === 'running' } } : {}),
+    members: Object.keys(last?.members ?? {})
+  }
+}
 
 const ownerOnly = (ctx: Pick<ActionContext, 'agent' | 'player'>, what: string) => (ctx.player && !ctx.agent.isOwner(ctx.player) ? `only my owner ${what}, ${ctx.player}` : null)
 
@@ -90,19 +126,24 @@ function startRunner (ctx: Ctx, job: BuildJob): string {
 
 const buildStatus = defineAction({
   name: 'build_status',
-  description: 'Progress of a big build job (the ice palace, a big blueprint): phase, sections done/total, blocks placed/total and %, blocks missing so far, the current section, the rate (blocks per minute over recent sections) and an ETA; also upkeep results and player-made cells it leaves alone. Without job: the active one, else the last.',
-  params: z.object({ job: z.string().optional().describe('job id, blueprint name, "last", or a history number (1 = newest); default the active job') }),
+  description: 'Progress of a big build job (the ice palace, a big blueprint): phase, sections done/total, blocks placed/total and %, blocks missing so far, the current section, the rate (blocks per minute over recent sections) and an ETA; also upkeep results and player-made cells it leaves alone. Without job: the active one, else the last, and with upkeep on the list of finished buildings it keeps up (mine and my group\'s) and when each is next due.',
+  params: z.object({ job: z.string().optional().describe('job id, blueprint name, "last", or a history number (1 = newest); an adopted group build by its id or design name; default the active job') }),
   exclusive: false,
   run ({ agent }, p) {
     const reg = loadJobs(agent)
     const job = findJob(reg, p.job)
     // a bot in a group (golem.yaml group:) shows its group's job first
     const group = p.job ? null : groupStatusLine(agent)
-    if (!job) return ok(group ?? (p.job ? `no build job "${p.job}"` : 'no build jobs yet'))
-    if (group && !reg.active) return ok(group)
+    // what upkeep keeps up, in turn (own and adopted group builds)
+    const s = buildJobSettings(agent.settings.build)
+    const kept = s.upkeep && !p.job ? keptJobs(reg) : []
+    const upkeep = kept.length ? `. Upkeep keeps ${kept.length} building${kept.length === 1 ? '' : 's'}: ${fmtUpkeepList(kept, Date.now(), s.upkeepMinutes)}` : ''
+    const data = kept.length ? { upkeep: kept.map(k => k.id) } : {}
+    if (!job) return ok((group ?? (p.job ? `no build job "${p.job}"` : 'no build jobs yet')) + upkeep, data)
+    if (group && !reg.active) return ok(group + upkeep, data)
     const j = withPlan(agent, job)
     const others = reg.history.length + (reg.active ? 1 : 0) - 1
-    return ok(`${group ? `${group}. Mine: ` : ''}${fmtJobStatus(j, Date.now())}${others > 0 && !p.job ? ` (${others} other job${others === 1 ? '' : 's'}: build_status <name>)` : ''}`, { job: { ...j, playerMade: j.playerMade?.length ?? 0 } })
+    return ok(`${group ? `${group}. Mine: ` : ''}${fmtJobStatus(j, Date.now())}${others > 0 && !p.job ? ` (${others} other job${others === 1 ? '' : 's'}: build_status <name>)` : ''}${upkeep}`, { job: { ...j, playerMade: j.playerMade?.length ?? 0 }, ...data })
   }
 })
 
@@ -172,6 +213,7 @@ const buildJob = defineAction({
     const job = findJob(reg, jm?.[1] ?? (p.op === 'redo' || p.op === 'resume' ? undefined : 'active'))
     if (!job) return fail(jm ? `no build job "${jm[1]}"` : 'no build job is active')
     if (p.op === 'sections') return ok(`${job.name}: ${fmtSections(withPlan(agent, job))}`)
+    if (job.kind === 'group') return fail(`the ${job.name} is the group's build (kept up by upkeep): group_control runs the group's jobs`)
     const no = ownerOnly(ctx, 'changes my build jobs')
     if (no) return fail(no)
     const now = Date.now()
@@ -272,15 +314,16 @@ const buildJobRun = defineAction({
 
 const buildUpkeep = defineAction({
   name: 'build_upkeep',
-  description: 'Checks the last finished big build against its blueprint now and repairs missing or wrong blocks (creative only), never removing blocks players put there; reports the counts. Runs by itself every build.upkeepMinutes when build.upkeep is on.',
+  description: 'Checks a finished big build against its blueprint now and repairs missing or wrong blocks (creative only), never removing blocks players put there; reports the counts. The buildings kept up are my finished jobs and my group\'s finished group builds (build_status lists them). Runs by itself every build.upkeepMinutes when build.upkeep is on, each building in turn.',
   params: z.object({
-    job: z.string().optional().describe('job id or name; default the last finished one'),
+    job: z.string().optional().describe('job id or name (an adopted group build too, e.g. its design name); default the one most overdue'),
     forget_marks: z.boolean().optional().describe("owners: forget the blocks noted as player-made, so this check rebuilds those cells to the blueprint too")
   }),
   async run (ctx, p) {
     const { agent } = ctx
+    if (buildJobSettings(agent.settings.build).upkeep) { try { syncGroupBuilds(agent) } catch { /* no board: own jobs only */ } }
     const reg = loadJobs(agent)
-    let job = p.job ? findJob(reg, p.job) : upkeepJob(reg)
+    let job = p.job ? findJob(reg, p.job) : mostOverdue(agent, reg)
     if (!job) return fail('no finished build job to look after')
     if (p.forget_marks) {
       if (ctx.caller.kind === 'player' && !agent.isOwner(ctx.caller.name)) return fail('only an owner can do that')
@@ -295,6 +338,15 @@ const buildUpkeep = defineAction({
     return r
   }
 })
+
+/** build_upkeep without a job: the kept building most overdue (wherever it is), else the one checked longest ago. */
+function mostOverdue (agent: Agent, reg: ReturnType<typeof loadJobs>): BuildJob | undefined {
+  const kept = keptJobs(reg)
+  const s = buildJobSettings(agent.settings.build)
+  const pick = upkeepPick(kept.map(job => ({ job, design: '', dist: 0, ran: true })), Date.now(), { everyMin: s.upkeepMinutes, range: Infinity })
+  if (pick) return pick.job
+  return [...kept].sort((a, b) => (a.upkeep?.at ?? a.finishedAt ?? 0) - (b.upkeep?.at ?? b.finishedAt ?? 0))[0]
+}
 
 // ------------------------------------------------------------------ build -> job
 
@@ -361,10 +413,10 @@ function setupJobs (agent: Agent, bot: Bot, scope: Scope): void {
     const s = buildJobSettings(agent.settings.build)
     if (!s.watch) { watched = []; return }
     const reg = loadJobs(agent)
-    const jobs = [reg.active, upkeepJob(reg)].filter((j): j is BuildJob => !!j && !!j.meta?.box && j.status !== 'stopped')
     let gj: BuildJob | null = null
     try { gj = groupJob() } catch { gj = null }
-    if (gj) jobs.push(gj)
+    // the live group job before the kept ones: a repeat run's marks go to the board
+    const jobs = [reg.active, gj, ...(s.upkeep ? keptJobs(reg) : [upkeepJob(reg)])].filter((j): j is BuildJob => !!j && !!j.meta?.box && j.status !== 'stopped')
     watched = jobs.map(j => {
       const rev = `${j.id}|${j.designs?.length ?? 0}`
       const old = watched.find(w => w.rev === rev)
@@ -458,43 +510,63 @@ function setupJobs (agent: Agent, bot: Bot, scope: Scope): void {
       .catch(() => {})
   }
 
-  // upkeep: the last finished job, every build.upkeepMinutes (and at once after its design changed), when idle, near and in creative
+  // the group board into the registry (upkeep on): the live job's marks saved, finished group
+  // builds adopted; its bots are the group building, not players, for the watcher
+  let groupLive: { id: string, box?: Box, members: string[], running: boolean } | undefined
+  const sync = () => {
+    if (!buildJobSettings(agent.settings.build).upkeep) { groupLive = undefined; return }
+    try {
+      const r = syncGroupBuilds(agent)
+      groupLive = r.live
+      if (r.members.length && !r.live) mates = new Set(r.members)
+    } catch (e) { agent.log.debug('build upkeep: group board', { error: (e as Error).message }) }
+  }
+  sync()
+  scope.interval(sync, 15_000)
+
+  // upkeep: every finished job it keeps (its own and the group's), each on its own
+  // build.upkeepMinutes clock, the most overdue one in range first (upkeepPick), when idle and in creative
   const prints = new Map<string, string>()
-  const retried = new Set<string>() // jobs whose leftovers this code load has had a go at
+  const ran = new Set<string>() // jobs upkeep ran in this code load (no design or leftover retry again)
+  const printKey = (j: BuildJob) => `${j.id}|${j.generator ?? j.name}|${JSON.stringify(j.designs?.[0] ?? {})}`
   scope.interval(() => {
     const s = buildJobSettings(agent.settings.build)
     if (!s.upkeep || upkeepBusy || agent.currentAction || !agent.inSession) return
     const reg = loadJobs(agent)
     if (reg.active?.status === 'running') return
-    const job = upkeepJob(reg)
-    if (!job) return
-    // the design as this code makes it, worked out once per job and code load (a reload brings a new one)
-    let design = prints.get(job.id)
-    if (design === undefined) {
-      const bp = resolveDesign(agent, job.generator ?? job.name, job.designs?.[0] ?? {})
-      design = bp ? designPrint(bp) : ''
-      prints.set(job.id, design)
-    }
-    if (!upkeepDue(job, Date.now(), { enabled: true, everyMin: s.upkeepMinutes, design, retryLeft: !retried.has(job.id) })) return
-    const box = job.meta?.box as Box | undefined
+    // the group's build running with this bot in it: the group work comes first (it would cut upkeep short anyway)
+    if (groupLive?.running && groupLive.members.includes(agent.username)) return
+    const kept = keptJobs(reg).filter(j => !!j.meta?.box)
+    if (!kept.length) return
     const me = bot.entity?.position
-    if (!box || !me || !isCreative(bot)) return
-    const cx = (box.min.x + box.max.x) / 2
-    const cz = (box.min.z + box.max.z) / 2
-    if (Math.hypot(me.x - cx, me.z - cz) > UPKEEP_RANGE) return
+    if (!me || !isCreative(bot)) return
+    // the design as this code makes it, once per job and code load (a reload brings a new one);
+    // one new print a round, the nearest first, so a reload doesn't work out every big design at once
+    const missing = kept.filter(j => !prints.has(printKey(j))).sort((a, b) => boxMiddleDist(me, a.meta!.box as Box) - boxMiddleDist(me, b.meta!.box as Box))[0]
+    if (missing) {
+      const bp = resolveDesign(agent, missing.generator ?? missing.name, missing.designs?.[0] ?? {})
+      prints.set(printKey(missing), bp ? designPrint(bp) : '')
+    }
+    const cands: UpkeepCandidate[] = kept.map(job => ({ job, dist: boxMiddleDist(me, job.meta!.box as Box), ran: ran.has(job.id), ...(prints.has(printKey(job)) ? { design: prints.get(printKey(job))! } : {}) }))
+    // never under a build in progress: the own active (paused) job, the group's live job
+    const busy = [reg.active?.meta?.box as Box | undefined, groupLive?.box].filter((b): b is Box => !!b)
+    const pick = upkeepPick(cands, Date.now(), { everyMin: s.upkeepMinutes, range: UPKEEP_RANGE, busy })
+    if (!pick) return
+    const job = pick.job
     upkeepBusy = true
-    retried.add(job.id)
+    ran.add(job.id)
+    agent.log.info('build upkeep: starting', { id: job.id, name: job.name, why: pick.reason, kept: kept.length })
     void agent.act('build_upkeep', { job: job.id }, { caller: { kind: 'brain', name: 'build-upkeep' }, priority: PRIORITY.idle })
       .then(r => {
-        agent.log.info('build upkeep', { ok: r.ok, result: r.message.slice(0, 200) })
+        agent.log.info('build upkeep', { id: job.id, name: job.name, ok: r.ok, result: r.message.slice(0, 200) })
         const d = r.data as { repaired?: number, left?: number } | undefined
         if (r.ok && ((d?.repaired ?? 0) > 0 || (d?.left ?? 0) > 0)) {
           const online = agent.adapter.players?.() ?? []
           const owner = online.find(p => agent.isOwner(p) && p !== agent.username)
           if (owner) agent.whisper(owner, r.message.slice(0, 200))
         }
-        // a failed upkeep waits for the next round; one cut short (a code reload, a preemption) goes again soon
-        if (!r.ok && !/reloading code|aborted|preempted|interrupted|replaced|cancel/i.test(r.message)) updateJob(agent, job.id, j => ({ ...j, upkeep: { ...(j.upkeep ?? { checked: 0, missing: 0, repaired: 0, left: 0, kept: j.playerMade?.length ?? 0 }), at: Date.now(), design: prints.get(job.id) } }))
+        // a failed upkeep waits for its next round; one cut short (a code reload, a preemption) goes again soon
+        if (!r.ok && !/reloading code|aborted|preempted|interrupted|replaced|cancel/i.test(r.message)) updateJob(agent, job.id, j => ({ ...j, upkeep: { ...(j.upkeep ?? { checked: 0, missing: 0, repaired: 0, left: 0, kept: j.playerMade?.length ?? 0 }), at: Date.now(), design: prints.get(printKey(j)) } }))
       })
       .catch(() => {})
       .finally(() => { upkeepBusy = false })

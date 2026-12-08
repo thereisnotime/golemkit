@@ -260,13 +260,13 @@ Status and control of big build jobs (any big build: the ice palace, big bluepri
 
 ### `build_status`
 
-Progress of a big build job (the ice palace, a big blueprint): phase, sections done/total, blocks placed/total and %, blocks missing so far, the current section, the rate (blocks per minute over recent sections) and an ETA; also upkeep results and player-made cells it leaves alone. Without job: the active one, else the last.
+Progress of a big build job (the ice palace, a big blueprint): phase, sections done/total, blocks placed/total and %, blocks missing so far, the current section, the rate (blocks per minute over recent sections) and an ETA; also upkeep results and player-made cells it leaves alone. Without job: the active one, else the last, and with upkeep on the list of finished buildings it keeps up (mine and my group's) and when each is next due.
 
 *non-exclusive*
 
 | param | type | required | default | description |
 |---|---|---|---|---|
-| `job` | string |  |  | job id, blueprint name, "last", or a history number (1 = newest); default the active job |
+| `job` | string |  |  | job id, blueprint name, "last", or a history number (1 = newest); an adopted group build by its id or design name; default the active job |
 
 ### `build_job`
 
@@ -291,11 +291,11 @@ Runs (resumes) a build job by id. Used by build_job resume and change.
 
 ### `build_upkeep`
 
-Checks the last finished big build against its blueprint now and repairs missing or wrong blocks (creative only), never removing blocks players put there; reports the counts. Runs by itself every build.upkeepMinutes when build.upkeep is on.
+Checks a finished big build against its blueprint now and repairs missing or wrong blocks (creative only), never removing blocks players put there; reports the counts. The buildings kept up are my finished jobs and my group's finished group builds (build_status lists them). Runs by itself every build.upkeepMinutes when build.upkeep is on, each building in turn.
 
 | param | type | required | default | description |
 |---|---|---|---|---|
-| `job` | string |  |  | job id or name; default the last finished one |
+| `job` | string |  |  | job id or name (an adopted group build too, e.g. its design name); default the one most overdue |
 | `forget_marks` | boolean |  |  | owners: forget the blocks noted as player-made, so this check rebuilds those cells to the blueprint too |
 
 ### `scan_blocks`

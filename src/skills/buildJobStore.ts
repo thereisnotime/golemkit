@@ -36,10 +36,10 @@ export function activeJob (agent: StoreAgent): BuildJob | undefined {
   return loadJobs(agent).active
 }
 
-/** A job by id from storage, fresh. */
+/** A job by id from storage, fresh (an adopted group build too). */
 export function jobById (agent: StoreAgent, id: string): BuildJob | undefined {
   const reg = loadJobs(agent)
-  return reg.active?.id === id ? reg.active : reg.history.find(j => j.id === id)
+  return reg.active?.id === id ? reg.active : reg.history.find(j => j.id === id) ?? reg.adopted?.find(j => j.id === id)
 }
 
 /**
@@ -51,11 +51,18 @@ export function updateJob (agent: StoreAgent, id: string, fn: (j: BuildJob) => B
   let reg = loadJobs(agent)
   const isActive = reg.active?.id === id
   const old = isActive ? reg.active : reg.history.find(j => j.id === id)
-  if (!old) return undefined
+  if (!old) {
+    // an adopted group build stays in its own list whatever it becomes
+    const a = reg.adopted?.find(j => j.id === id)
+    if (!a) return undefined
+    const job = fn(a)
+    saveJobs(agent, { ...reg, adopted: reg.adopted!.map(j => (j.id === id ? job : j)) })
+    return job
+  }
   const job = fn(old)
   const live = job.status === 'running' || job.status === 'paused'
   if (isActive) reg = live ? { ...reg, active: job } : archive(reg, job)
-  else if (live && !reg.active) reg = { active: job, history: reg.history.filter(j => j.id !== id) }
+  else if (live && !reg.active) reg = { ...reg, active: job, history: reg.history.filter(j => j.id !== id) }
   else reg = { ...reg, history: reg.history.map(j => (j.id === id ? job : j)) }
   saveJobs(agent, reg)
   return job

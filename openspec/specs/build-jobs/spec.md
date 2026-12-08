@@ -29,12 +29,21 @@ changing operations for owners only.
 - **THEN** the finished sections stay as built and only the cells outside them are built with the new design
 
 ### Requirement: Upkeep
-With `build.upkeep` on, the bot SHALL re-check the last finished job every `build.upkeepMinutes`
-and repair missing or wrong blocks, never removing player-made blocks, and record the counts
-with a fingerprint of the design it checked against. Upkeep SHALL also run at once, without
-waiting out `build.upkeepMinutes`, when the design as the loaded code makes it no longer matches
-the fingerprint of the last pass, and once after each code load when the last pass left blocks
-it could not repair.
+With `build.upkeep` on, the bot SHALL keep up every finished building it is responsible for: its
+own finished jobs (the newest per design, place and facing) and the finished group builds it
+adopted (Requirement: Upkeep of group builds), each on its own `build.upkeepMinutes` clock. A pass
+SHALL repair missing or wrong blocks, never remove player-made blocks, and record the counts on
+that job with a fingerprint of the design it checked against. Upkeep SHALL run in creative only,
+when idle, and only for a building within 160 blocks of the bot. Of the buildings due it SHALL
+take, in this order: a pass cut short (it carries on after its last section), a building whose
+design as the loaded code makes it no longer matches the last pass's fingerprint, the building
+whose clock ran out longest ago, and a building whose last pass left blocks it could not repair
+(once per code load, and not while its last `UPKEEP_STUCK_MAX` passes left no fewer). A building
+already checked in this code load SHALL be due again by its cursor or its clock only. A finished
+build whose box overlaps a newer one's SHALL NOT be kept up, nor one overlapping a build in
+progress, and there SHALL be no upkeep while the bot's group job is running with the bot in it.
+`build_upkeep` without a job SHALL take the most overdue building; `build_status` SHALL list the
+buildings kept up and when each is next due.
 
 #### Scenario: A block went missing
 - **WHEN** upkeep is due and a block of the finished build is gone
@@ -46,7 +55,35 @@ it could not repair.
 
 #### Scenario: Leftovers after a fix
 - **WHEN** the last upkeep left 12 blocks and new code loads
-- **THEN** upkeep tries the job again at once, and only once for that code load
+- **THEN** upkeep tries the job again once nothing else is due, and only once for that code load
+
+#### Scenario: Several buildings in turn
+- **WHEN** the ice palace was checked 10 minutes ago, the colosseum 40 minutes ago and Brasilia 90 minutes ago, all within range
+- **THEN** upkeep checks Brasilia now and the colosseum on the next free tick, and the palace when its own 30 minutes are up
+
+#### Scenario: A building that always leaves blocks
+- **WHEN** Brasilia's passes keep leaving the same 1187 blocks
+- **THEN** after two such passes a new code load no longer runs it at once, other buildings due by their clocks go first, and Brasilia comes round again by its own clock
+
+### Requirement: Upkeep of group builds
+A bot in a group with `build.upkeep` on SHALL adopt its group's finished build jobs from the group
+board's history into its own registry: one finished job per design, origin and facing (the
+newest run), with a stable id derived from the group, design, origin and facing so it is never
+adopted twice, the spec's design, knobs, box and section size, and as player-made cells the marks
+the bot saved from the board while those runs were live. Adopted jobs SHALL be kept apart from
+the bot's own history so neither pushes the other out, and SHALL stay after they leave the board's
+history. A later run of the same build SHALL bring its knobs, box and marks and keep the upkeep
+record and marks noted since. A first upkeep pass of an adopted job SHALL work out its sections
+from the blueprint. `build_job` SHALL NOT change an adopted job. Bots with upkeep off adopt
+nothing.
+
+#### Scenario: Brasilia built four times
+- **WHEN** the board's history holds four finished Brasilia runs at 206 57 -141 south and a finished colosseum
+- **THEN** Gex adopts two buildings, Brasilia (the latest run) and the colosseum, and keeps them up with the ice palace
+
+#### Scenario: Player blocks on a group build
+- **WHEN** a player built 3 cells into the Cologne cathedral while the group was building it, and the job finished
+- **THEN** Gex adopts it with those 3 cells as player-made, and its upkeep never removes them
 
 ### Requirement: Creative builders reach every cell
 A creative builder SHALL get at a buried cell (walled in on every side, a footing under a floor)
