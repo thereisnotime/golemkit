@@ -488,7 +488,7 @@ export async function buildBig (ctx: Ctx, bp: Blueprint, origin: Pos, facing: Fa
   let missing = 0
   // counted like missingBefore (place, dig and clear), or what the pass couldn't dig or clear would count as repaired
   for (const s of plan) if (!skipped.has(s.index)) missing += todoCount(remaining(last, s, upkeep))
-  const kept = last.playerMade?.length ?? 0
+  const kept = last.strict ? 0 : last.playerMade?.length ?? 0
   if (upkeep) {
     const repaired = Math.max(0, missingBefore - missing)
     const design = designPrint(bp)
