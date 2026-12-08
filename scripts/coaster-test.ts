@@ -192,7 +192,7 @@ try {
         const atStation = track[i]!.kind === 'brake'
         const secs = ((now - pressAt) / 1000 - 2).toFixed(1)
         log(`lap ${n}: stopped at rail ${i} (${track[i]!.kind}) about ${secs} s after the press, ${progress} rails forward (${track.length} a lap), ${visited.size}/${track.length} rails seen, most rails between samples ${maxJump}, furthest off the track ${maxGap.toFixed(2)}`)
-        return atStation && progress >= track.length - 2 && progress <= track.length + 2 && visited.size >= track.length * 0.9 && maxGap < 1.5
+        return atStation && progress >= track.length - 2 && progress <= track.length + 2 && maxJump <= 4 && maxGap < 1.5
       }
     }
     log(`lap ${n}: still moving after 120 s`)
