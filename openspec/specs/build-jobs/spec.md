@@ -140,6 +140,10 @@ removed. With it off only the cells the design lists are checked.
 - **WHEN** a stone bridge spans the cathedral's box where the design leaves the air empty
 - **THEN** the builders dig it out and the final check reports it as cleared
 
+#### Scenario: Melted ice in a room
+- **WHEN** water stands in the design's empty cells (ice melted and ran into a room) at upkeep
+- **THEN** the creative bot soaks it up with sponges, nearest first, before building the part, placing a sponge only in the design's own cells that are not player-made or protected, and leaves what it can't reach for the next pass
+
 ### Requirement: Hostile mobs sent away from the site
 With `build.evictHostiles.enabled` on (the default), a creative builder with an active build site
 (its own running or paused job, or its group's job) SHALL, every `build.evictHostiles.every`

@@ -16,6 +16,7 @@ import { isCreative, takeFromCreative, clearCreativeSlots, cruiseTo, flyNear, la
 import { planSections, creativeRestock } from './bigBuildPlan.ts'
 import { clearCells, clearBands } from './groupBuildPlan.ts'
 import { strayVehicles } from './siteEntitiesPlan.ts'
+import { soakAround } from './placement.ts'
 import {
   newJob, designPrint, upkeepStuck, sameTarget, archive, nextJobSection, sectionOf, designOf, swapsFor, swapBlueprint, jobProgress,
   type BuildJob, type JobSection, type KnobValues
@@ -176,6 +177,34 @@ export async function breakStrayVehicles (ctx: Ctx, j: CellsJob, keys: Set<strin
   }
 }
 
+/** Sponge rounds one drain tries before it leaves the rest for the next pass. */
+const DRAIN_ROUNDS = 12
+
+/**
+ * Water standing where the design wants air (melted ice running into a room): construction's
+ * build takes water for air and calls the part complete, so it is soaked up here, nearest
+ * first, a sponge at a time (creative). Returns the sponges placed.
+ */
+async function drainWater (ctx: Ctx, j: CellsJob, keys: Set<string>): Promise<number> {
+  const { bot, signal, log, agent } = ctx
+  const skip = new Set<string>()
+  let total = 0
+  for (let round = 0; round < DRAIN_ROUNDS; round++) {
+    checkAborted(signal)
+    const me = bot.entity.position
+    const wet = cellsLeft(ctx, j).clear.filter(c => blockAt(ctx, c) === 'water' && !skip.has(key(c)))
+      .sort((a, b) => Math.hypot(a.x - me.x, a.y - me.y, a.z - me.z) - Math.hypot(b.x - me.x, b.y - me.y, b.z - me.z))
+    const t = wet[0]
+    if (!t) break
+    if (Math.hypot(t.x + 0.5 - me.x, t.y - me.y, t.z + 0.5 - me.z) > 3) await flyNear(bot, vec(bot, t.x + 0.5, t.y + 1, t.z + 0.5), signal).catch(() => { checkAborted(signal) })
+    const n = await soakAround(bot, signal, p => keys.has(key(p)) && !j.marks.has(key(p)) && !agent.protectedAreas.isProtected(p), log)
+    total += n
+    if (!n) skip.add(key(t))
+  }
+  if (total) log.info('big build: drained standing water', { part: j.label, sponges: total })
+  return total
+}
+
 /**
  * Builds a set of cells with construction's build, from a fresh creative stock each try, while
  * each try makes progress (at most j.attempts). Null when nothing is left, else why it stopped.
@@ -190,7 +219,8 @@ export async function buildCells (ctx: Ctx, j: CellsJob): Promise<string | null>
     checkAborted(signal)
     // a boat left in the design's cells: the clearing reads blocks and never sees it
     await breakStrayVehicles(ctx, j, keys)
-    const diff = cellsLeft(ctx, j)
+    let diff = cellsLeft(ctx, j)
+    if (isCreative(ctx.bot) && diff.clear.some(c => blockAt(ctx, c) === 'water') && await drainWater(ctx, j, keys)) diff = cellsLeft(ctx, j)
     const left = todoCount(diff)
     if (!left && !diff.clear.length) return null
     if (left >= before) return `${j.label} stopped at ${left} blocks to go${note()}`

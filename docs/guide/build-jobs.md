@@ -122,7 +122,9 @@ group's jobs). Bots of the group with upkeep off adopt nothing.
 With `build.clearArea` on (the default) every cell inside the design's box that the design leaves
 empty, above its lowest solid layer, counts as air. A stone bridge, a leftover wall or water there
 is dug out or soaked up with sponges like any other air cell, by the clear pass, the final check
-and every upkeep round. The ground layer and what is under it are left as they are.
+and every upkeep round. Water standing in the design's empty cells (ice that melted and ran into a
+room, say) is soaked up with sponges nearest first before each part is built, since the builder
+itself takes water for air. The ground layer and what is under it are left as they are.
 
 ## Evicting hostile mobs
 
