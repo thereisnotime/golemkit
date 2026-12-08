@@ -36,6 +36,8 @@ test('index: every library entry with metadata, no file paths, plus the generate
   assert.ok(cathedral && cathedral.knobs.scale && cathedral.knobs.glass && cathedral.knobs.bell_tower, 'the cathedral with its knobs')
   const cologne = generated.find((g: { name: string }) => g.name === 'cologne_cathedral')
   assert.ok(cologne && cologne.knobs.scale && cologne.knobs.spires && cologne.knobs.buttresses, 'Cologne Cathedral with its knobs')
+  const coaster = generated.find((g: { name: string }) => g.name === 'rollercoaster')
+  assert.ok(coaster && coaster.knobs.height && coaster.knobs.helix && coaster.knobs.theme, 'the rollercoaster with its knobs')
 })
 
 test('a known blueprint: cells after role resolution, palette with colours, size and meta', () => {

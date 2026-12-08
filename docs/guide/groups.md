@@ -52,6 +52,7 @@ export default defineInstance({
 | `jax rax build the cathedral at X Y Z` | Y is the height you stand at (F3) |
 | `... facing east scale=0.8 statues=false` | facing (default south) and knobs of the design |
 | `jax rax build colosseum here` | any other generated design by name (`colosseum`, `cologne`, `fortress`, ...), a letter or two misspelt is fine; its own ground layer (the plaza or floor) replaces the block you stand on, with its own knob defaults |
+| `jax rax build the rollercoaster here` | the rollercoaster ("a roller coaster" works too); `height=20 theme=stone` and the other knobs as usual |
 | `jax rax gex build cologne here` | Cologne Cathedral; the group's own words don't get in the way ("build the cologne cathedral here" is Cologne's even for the Brasília group), and "cathedral" alone, which both cathedrals share, stays the group's own |
 | `jax rax cathedral status` | units done/total, percent, who works on what, ETA; the first bot named answers |
 | `jax rax pause / resume / stop the cathedral` | what is built stays; a running unit is dropped within a renewal |

@@ -92,3 +92,7 @@ A group's build order SHALL accept any generated design by name, not only the gr
 - **WHEN** the owner says "jax rax gex build cologne here" or "build the cologne cathedral here" to the cathedral group (words "cathedral", "brasilia")
 - **THEN** the bots post a `cologne_cathedral` job: the group's own words don't count when looking for another design, and "cathedral", a part both cathedrals share, names neither, so "build the cathedral here" stays the group's own
 
+#### Scenario: The rollercoaster by name
+- **WHEN** the owner says "jax rax build the rollercoaster here" or "build a roller coaster here height=20"
+- **THEN** the bots post a `rollercoaster` job (the two words read as one name) with the knobs given and the coaster's ground layer on the block the owner stands on
+

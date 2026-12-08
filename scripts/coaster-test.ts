@@ -150,6 +150,9 @@ try {
   }
   const lap = async (n: number): Promise<boolean> => {
     const pressAt = Date.now()
+    // activateBlock waits for its look to go out on a physics tick, and there are none while
+    // riding: look first with force, so its own look is no change and returns at once
+    await bot.lookAt(bot.entity.position.floored().set(button.x, button.y, button.z).offset(0.5, 0.5, 0.5), true)
     await bot.activateBlock(blockAt(button)!)
     const visited = new Set<number>()
     let still = 0

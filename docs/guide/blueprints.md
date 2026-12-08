@@ -533,6 +533,50 @@ or slabs, so nothing spawns there and no ledge counts as a place to be. Knobs (a
 `build template=cologne_cathedral` runs as a [build job](./build-jobs) like the others, and a
 group builds it by name: `jax rax gex build cologne here`.
 
+### Rollercoaster
+
+`rollercoaster` is a generated design every bot has (`src/skills/rollercoaster.ts`, design and
+rules in `src/skills/rollercoasterPlan.ts`): a ride, not a sculpture. One closed circuit of rails
+starts and ends at a station: out of the station over two boosters, a lift hill of powered rails,
+a flat top, a top run, a straight drop, a square helix of one and a half turns round a core column
+(one level down on each side) and the long return to the station. Get into a minecart at the stop,
+press the button beside it, and the cart runs the whole track and stops at the station again.
+
+| knob | default | |
+|---|---|---|
+| `height` | 14 (12 to 24) | the lift hill's top above the station track |
+| `length` | 4 (0 to 16) | extra straight track on the station side and the top run |
+| `helix` | true | the square helix after the drop (else the drop runs straight to the return) |
+| `theme` | wood | beds, supports and the station: wood (spruce), stone (stone bricks) or quartz |
+| `station` | true | the roof on posts and its lantern (the stop, the button and the platform are always there) |
+
+The default is 21 x 23 x 19 with 84 rails and about 400 blocks (plus footing): a small job for a
+group. The biggest (height 24, length 16) stays under 1,500 blocks.
+
+**The station.** In travel order: a flat rail at level 2, two brakes (unpowered powered rails)
+sloping down to level 0, a plain rail, two boosters. An unpowered powered rail halves a cart's
+speed every tick and stops it under 0.03 blocks a tick, so a cart coming back stops on one of the
+brakes whatever its speed. The stone button on the platform beside the lower brake powers both
+brakes for a second; on a slope gravity starts the standing cart downhill and the powered rail
+pushes it on, so it always leaves forwards. (A flat stop would need a solid block at its back end
+to know which way to push, and in a circuit both ends are track.) The builders place blocks, not
+entities: bring a minecart, or use one on the stop.
+
+**Why it rides.** Vanilla gives a rail its shape from the rails beside it, one up and one down,
+when it is placed, so every rail has exactly its two neighbours on the circuit within reach and
+nothing else: the shapes come out as drawn in any placement order (the unit tests replay vanilla's
+placement in many orders). Slopes are one block per block and only on straights, curves are
+flat, powered rails lie on redstone blocks and never curve, every climbing rail is powered, no
+power reaches the brakes but the button's, and every rail has two cells of air over it. The tests
+also ride a minecart round every knob combination with vanilla's rail physics (with and without
+stored momentum, `test/coaster-helpers.ts`): it comes back to the station, never slower than a
+block a second. A lap of the default coaster takes about 11 to 14 seconds. Rail shapes in
+blueprint cells turn with the blueprint, so any `facing` works.
+
+`build template=rollercoaster` builds it, and a group builds it by name: `jax rax build the
+rollercoaster here` (or "a roller coaster"). `just coaster-test` builds it on the local test
+server and rides it two laps.
+
 ## Viewing the library
 
 `just blueprint-viewer` (or `node src/cli.ts blueprints serve`) starts a small read-only web
