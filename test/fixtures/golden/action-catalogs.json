@@ -5176,6 +5176,10 @@
             "forget_marks": {
               "description": "owners: forget the blocks noted as player-made, so this check rebuilds those cells to the blueprint too",
               "type": "boolean"
+            },
+            "strict": {
+              "description": "owners: true = from now on every block in the building's box that is not in the blueprint goes (player-made ones, lights, chests: replaced or dug); false = leave player-made and foreign blocks alone again",
+              "type": "boolean"
             }
           }
         },
@@ -9338,6 +9342,10 @@
             },
             "forget_marks": {
               "description": "owners: forget the blocks noted as player-made, so this check rebuilds those cells to the blueprint too",
+              "type": "boolean"
+            },
+            "strict": {
+              "description": "owners: true = from now on every block in the building's box that is not in the blueprint goes (player-made ones, lights, chests: replaced or dug); false = leave player-made and foreign blocks alone again",
               "type": "boolean"
             }
           }
@@ -15471,6 +15479,10 @@
             },
             "forget_marks": {
               "description": "owners: forget the blocks noted as player-made, so this check rebuilds those cells to the blueprint too",
+              "type": "boolean"
+            },
+            "strict": {
+              "description": "owners: true = from now on every block in the building's box that is not in the blueprint goes (player-made ones, lights, chests: replaced or dug); false = leave player-made and foreign blocks alone again",
               "type": "boolean"
             }
           }
