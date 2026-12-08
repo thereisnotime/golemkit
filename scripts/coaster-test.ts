@@ -160,25 +160,39 @@ try {
     const visited = new Set<number>()
     let still = 0
     let last = minecart.position.clone()
+    let lastAt = Date.now()
     let maxGap = 0
-    let lastLine = ''
-    for (let k = 0; k < 240; k++) {
-      await pause(500)
+    let prev = nearest(minecart.position).i
+    let progress = 0 // rails passed in travel order (a step back counts against it)
+    let maxJump = 0
+    let lastPrint = 0
+    for (let k = 0; k < 1200; k++) {
+      await pause(100)
       const p = minecart.position
+      const now = Date.now()
       const moved = p.distanceTo(last)
+      const speed = moved / ((now - lastAt) / 1000)
       last = p.clone()
+      lastAt = now
       const { i, d } = nearest(p)
       visited.add(i)
       maxGap = Math.max(maxGap, d)
-      const line = `lap ${n} t=${((Date.now() - pressAt) / 1000).toFixed(1)}s cart ${p.x.toFixed(1)} ${p.y.toFixed(1)} ${p.z.toFixed(1)} rail ${i} (${track[i]!.kind}, ${d.toFixed(2)} off) ${(moved * 2).toFixed(1)} b/s${riding() ? '' : ' NOT RIDING'}`
-      if (line !== lastLine) console.log(line)
-      lastLine = line
-      if (moved < 0.02) still++
+      const step = (i - prev + track.length) % track.length
+      const ahead = step <= track.length / 2 ? step : step - track.length
+      progress += ahead
+      maxJump = Math.max(maxJump, Math.abs(ahead))
+      prev = i
+      if (now - lastPrint >= 500) {
+        lastPrint = now
+        console.log(`lap ${n} t=${((now - pressAt) / 1000).toFixed(1)}s cart ${p.x.toFixed(1)} ${p.y.toFixed(1)} ${p.z.toFixed(1)} rail ${i} (${track[i]!.kind}, ${d.toFixed(2)} off) ${speed.toFixed(1)} b/s${riding() ? '' : ' NOT RIDING'}`)
+      }
+      if (moved < 0.005) still++
       else still = 0
-      if (still >= 4 && k > 6) {
+      if (still >= 20 && k > 30) {
         const atStation = track[i]!.kind === 'brake'
-        log(`lap ${n}: stopped at rail ${i} (${track[i]!.kind}) after ${((Date.now() - pressAt) / 1000).toFixed(1)} s, ${visited.size}/${track.length} rails seen, furthest off the track ${maxGap.toFixed(2)}`)
-        return atStation && visited.size >= track.length * 0.8 && maxGap < 1.5
+        const secs = ((now - pressAt) / 1000 - 2).toFixed(1)
+        log(`lap ${n}: stopped at rail ${i} (${track[i]!.kind}) about ${secs} s after the press, ${progress} rails forward (${track.length} a lap), ${visited.size}/${track.length} rails seen, most rails between samples ${maxJump}, furthest off the track ${maxGap.toFixed(2)}`)
+        return atStation && progress >= track.length - 2 && progress <= track.length + 2 && visited.size >= track.length * 0.9 && maxGap < 1.5
       }
     }
     log(`lap ${n}: still moving after 120 s`)
