@@ -66,6 +66,10 @@ A group build job SHALL start with clear units that dig out every footprint cell
 - **WHEN** an owner orders the cathedral where their own cobblestone hut and another player's marked chest stand
 - **THEN** the bots dig out the hut with the ground and leave the chest
 
+#### Scenario: A boat on the site
+- **WHEN** an empty boat, raft or plain minecart sits in a cell of the design
+- **THEN** the creative bot working that unit flies to it and breaks it; ridden ones, chest boats and storage minecarts are left
+
 #### Scenario: Cathedral on a slope
 - **WHEN** the owner orders the cathedral into a hillside
 - **THEN** the bots first take the top clear units, dig the hill down to the plaza, and only then build each strip bottom-up at the open surface

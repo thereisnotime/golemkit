@@ -15,6 +15,7 @@ import { buildStructure, ownBlocks } from './construction.ts'
 import { isCreative, takeFromCreative, clearCreativeSlots, cruiseTo, flyNear, lastFlight } from './creative.ts'
 import { planSections, creativeRestock } from './bigBuildPlan.ts'
 import { clearCells, clearBands } from './groupBuildPlan.ts'
+import { strayVehicles } from './siteEntitiesPlan.ts'
 import {
   newJob, designPrint, sameTarget, archive, nextJobSection, sectionOf, designOf, swapsFor, swapBlueprint, jobProgress,
   type BuildJob, type JobSection, type KnobValues
@@ -156,6 +157,24 @@ export function cellsLeft (ctx: Ctx, j: CellsJob, loadedOnly = false) {
 /** Blocks to place or dig, and cells to clear (a changed design wants air where the job built before). */
 export const todoCount = (d: ReturnType<typeof cellsLeft>) => solidCells([...d.place, ...d.dig]).length + d.clear.length
 
+/** Breaks empty boats and minecarts standing in the job's cells (creative: one hit, no drop). */
+async function breakStrayVehicles (ctx: Ctx, j: CellsJob, keys: Set<string>): Promise<void> {
+  const { bot, signal, log } = ctx
+  if (!isCreative(bot) || !bot.entity) return
+  const seen = Object.values(bot.entities ?? {}).filter(e => e && e !== bot.entity && (e as any).isValid !== false && e.position)
+    .map(e => ({ id: e.id, name: e.name ?? '', x: e.position.x, y: e.position.y, z: e.position.z, riders: (e as any).passengers?.length ?? 0 }))
+  for (const s of strayVehicles(seen, p => keys.has(key(p)) && !j.marks.has(key(p)))) {
+    checkAborted(signal)
+    const e = bot.entities[s.id]
+    if (!e) continue
+    if (bot.entity.position.distanceTo(e.position) > 4) await flyNear(bot, e.position.offset(0, 1.5, 0), signal).catch(() => { checkAborted(signal) })
+    if (!bot.entities[s.id] || bot.entity.position.distanceTo(e.position) > 4.5) { log.info('big build: could not reach a stray vehicle', { name: s.name, at: fmtPos(e.position) }); continue }
+    await bot.lookAt(e.position, true)
+    bot.attack(e)
+    log.info('big build: broke a stray vehicle on the site', { name: s.name, at: fmtPos(e.position) })
+  }
+}
+
 /**
  * Builds a set of cells with construction's build, from a fresh creative stock each try, while
  * each try makes progress (at most j.attempts). Null when nothing is left, else why it stopped.
@@ -168,6 +187,8 @@ export async function buildCells (ctx: Ctx, j: CellsJob): Promise<string | null>
   const note = () => (cannot.size ? ` (${[...cannot].join(', ')}: not in the creative menu, left)` : '')
   for (let a = 0; a < j.attempts; a++) {
     checkAborted(signal)
+    // a boat left in the design's cells: the clearing reads blocks and never sees it
+    await breakStrayVehicles(ctx, j, keys)
     const diff = cellsLeft(ctx, j)
     const left = todoCount(diff)
     if (!left && !diff.clear.length) return null
