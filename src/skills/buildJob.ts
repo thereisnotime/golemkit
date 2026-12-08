@@ -534,8 +534,8 @@ function setupJobs (agent: Agent, bot: Bot, scope: Scope): void {
     if (!s.upkeep || upkeepBusy || agent.currentAction || !agent.inSession) return
     const reg = loadJobs(agent)
     if (reg.active?.status === 'running') return
-    // the group's build running with this bot in it: the group work comes first (it would cut upkeep short anyway)
-    if (groupLive?.running && groupLive.members.includes(agent.username)) return
+    // a group build running: upkeep only when the bot has no unit to work (agent.currentAction is
+    // empty then); a freed unit starts group_build at a higher priority and upkeep resumes from its cursor
     const kept = keptJobs(reg).filter(j => !!j.meta?.box)
     if (!kept.length) return
     const me = bot.entity?.position

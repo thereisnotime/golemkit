@@ -118,8 +118,9 @@ builds along with its own, each on its own `build.upkeepMinutes` clock: it adopt
 build job of the board's history into its own job registry, one per design, origin and facing
 (the latest run of a repeated build), and repairs them like its own finished jobs, leaving the
 cells players built alone. The board's history drops a job's marks, so the bot saves the live
-job's marks while it runs and takes them along when it adopts the job. While the group's job runs
-with the bot in it, upkeep waits. See [build jobs: upkeep](build-jobs.md#upkeep).
+job's marks while it runs and takes them along when it adopts the job. While the group's job runs,
+upkeep fills the time the bot has no unit to work; a freed unit takes over and upkeep carries on
+from where it stopped. See [build jobs: upkeep](build-jobs.md#upkeep).
 
 ## The board
 

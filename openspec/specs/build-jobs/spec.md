@@ -41,7 +41,7 @@ whose clock ran out longest ago, and a building whose last pass left blocks it c
 (once per code load, and not while its last `UPKEEP_STUCK_MAX` passes left no fewer). A building
 already checked in this code load SHALL be due again by its cursor or its clock only. A finished
 build whose box overlaps a newer one's SHALL NOT be kept up, nor one overlapping a build in
-progress, and there SHALL be no upkeep while the bot's group job is running with the bot in it.
+progress. While the bot's group job is running, upkeep SHALL run only while the bot has no unit to work, and group work SHALL preempt it (the pass resumes from its cursor).
 `build_upkeep` without a job SHALL take the most overdue building; `build_status` SHALL list the
 buildings kept up and when each is next due.
 

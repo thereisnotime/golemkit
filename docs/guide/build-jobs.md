@@ -92,8 +92,9 @@ nearest first.
 
 A finished build whose box overlaps a newer one's is not kept up: the newer build stands there
 now, and repairing the old one would tear it down. A build under construction (the bot's paused
-job, the group's live job) is left alone, and while the group's job is running with the bot in it
-there is no upkeep at all: the group work comes first.
+job, the group's live job) is left alone. While the group's job runs, upkeep only fills the time
+the bot has no unit to work: the group work comes first and cuts a pass short, which then carries
+on from its cursor.
 
 `build_upkeep` runs a pass now: with `job` (an id, an adopted group build's id or design name) that
 job, else the most overdue one wherever it is. `build_status` lists the buildings kept up, in
