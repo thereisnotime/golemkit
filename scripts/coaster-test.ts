@@ -75,6 +75,7 @@ const ready = new Promise<void>(res => agent.once('session', () => setTimeout(re
 void agent.start()
 await ready
 const bot = agent.bot
+const riding = () => !!(bot as unknown as { vehicle?: unknown }).vehicle
 const act = async (name: string, params: Record<string, unknown>): Promise<ActionResult> => {
   const r = await agent.act(name, params, { caller: { kind: 'system', name: 'coaster-test' }, priority: PRIORITY.player }).catch(e => ({ ok: false, message: (e as Error).message }) as ActionResult)
   log(`${r.ok ? 'OK  ' : 'FAIL'} ${name} ${JSON.stringify(params)}: ${r.message.slice(0, 400)}`)
@@ -134,7 +135,7 @@ try {
   log(`minecart at ${minecart.position.x.toFixed(2)} ${minecart.position.y.toFixed(2)} ${minecart.position.z.toFixed(2)} (stop ${stop.x} ${stop.y} ${stop.z})`)
   bot.mount(minecart)
   await bot.waitForTicks(20)
-  if (!bot.vehicle) throw new Error('could not get into the minecart')
+  if (!riding()) throw new Error('could not get into the minecart')
   log('in the minecart')
 
   const nearest = (p: { x: number, y: number, z: number }) => {
@@ -162,7 +163,7 @@ try {
       const { i, d } = nearest(p)
       visited.add(i)
       maxGap = Math.max(maxGap, d)
-      const line = `lap ${n} t=${((Date.now() - pressAt) / 1000).toFixed(1)}s cart ${p.x.toFixed(1)} ${p.y.toFixed(1)} ${p.z.toFixed(1)} rail ${i} (${track[i]!.kind}, ${d.toFixed(2)} off) ${(moved * 2).toFixed(1)} b/s${bot.vehicle ? '' : ' NOT RIDING'}`
+      const line = `lap ${n} t=${((Date.now() - pressAt) / 1000).toFixed(1)}s cart ${p.x.toFixed(1)} ${p.y.toFixed(1)} ${p.z.toFixed(1)} rail ${i} (${track[i]!.kind}, ${d.toFixed(2)} off) ${(moved * 2).toFixed(1)} b/s${riding() ? '' : ' NOT RIDING'}`
       if (line !== lastLine) console.log(line)
       lastLine = line
       if (moved < 0.02) still++
