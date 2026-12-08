@@ -72,7 +72,9 @@ only away from a solid block at one end, and in a closed circuit both ends are t
 platform runs along the south side of the station track from the approach to the boosters; the
 station building (on by default) is a roof of slabs on four posts over the flat part; a lantern
 stands at each end of the platform. The builders place blocks, not entities: the design has no minecart, so a rider
-brings one (or a builder in creative uses one on the stop).
+brings one (or a builder in creative uses one on the stop). A builder working the coaster again (a repair,
+upkeep, a resumed job) leaves an empty minecart standing on the design's rails; only carts off
+the track count as stray.
 
 #### Scenario: A ride
 - **WHEN** a rider puts a minecart on the stop, gets in and presses the button

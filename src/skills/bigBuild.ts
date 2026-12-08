@@ -163,7 +163,8 @@ async function breakStrayVehicles (ctx: Ctx, j: CellsJob, keys: Set<string>): Pr
   if (!isCreative(bot) || !bot.entity) return
   const seen = Object.values(bot.entities ?? {}).filter(e => e && e !== bot.entity && (e as any).isValid !== false && e.position)
     .map(e => ({ id: e.id, name: e.name ?? '', x: e.position.x, y: e.position.y, z: e.position.z, riders: (e as any).passengers?.length ?? 0 }))
-  for (const s of strayVehicles(seen, p => keys.has(key(p)) && !j.marks.has(key(p)))) {
+  const rails = new Set(j.cells.filter(c => /(^|_)rail$/.test(j.roles[c.role]?.item ?? '')).map(key))
+  for (const s of strayVehicles(seen, p => keys.has(key(p)) && !j.marks.has(key(p)), p => rails.has(key(p)) || rails.has(key({ ...p, y: p.y - 1 })))) {
     checkAborted(signal)
     const e = bot.entities[s.id]
     if (!e) continue

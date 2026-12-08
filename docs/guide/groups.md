@@ -74,7 +74,7 @@ bots' own work, a player's (board marks) or a block of the design already right 
 an owner ordered the job (`orderedBy` on the board is one of the bot's owners), the site is theirs
 to clear: clear units and build units take away whatever is in a cell and wrong for it, natural or
 not (an old hut, a path, the owner's scaffolding), and still leave other players' marked blocks and
-design blocks already right. Empty boats, rafts and plain minecarts in the design's cells are broken too (the clearing reads blocks and would never see them); ridden ones and chest or storage ones stay. A clear unit over ground that is already open is done at once; one that gets no closer for 90 s is done with what it could reach (cells it can't get at, a hillside face at the box's edge, don't hold the build). A job posted before clear
+design blocks already right. Empty boats, rafts and plain minecarts in the design's cells are broken too (the clearing reads blocks and would never see them); ridden ones, chest or storage ones and a minecart standing on the design's own rails (a rollercoaster's cart at its station) stay. A clear unit over ground that is already open is done at once; one that gets no closer for 90 s is done with what it could reach (cells it can't get at, a hillside face at the box's edge, don't hold the build). A job posted before clear
 units existed (board version 1, no `v: 2` in the spec) gets them when a bot loads it: build units
 keep their state, and a held build unit that now waits for clearing is let go. A single bot's new
 big build (a build job) digs its site the same way before its sections.

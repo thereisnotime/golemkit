@@ -19,3 +19,9 @@ test('strayVehicles: empty boats, rafts and minecarts in the site go; ridden, ch
   ], site)
   assert.deepEqual(got.map(x => x.id), [1, 2, 3])
 })
+
+test('strayVehicles: a minecart parked on a planned rail (a coaster\'s station) stays, a boat there goes', () => {
+  const rail = (p: { x: number, y: number, z: number }) => p.x === 90
+  const got = strayVehicles([e(1, 'minecart', 90.5), e(2, 'oak_boat', 90.4), e(3, 'minecart', 91.5)], site, rail)
+  assert.deepEqual(got.map(x => x.id), [2, 3])
+})

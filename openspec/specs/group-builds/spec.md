@@ -70,6 +70,10 @@ A group build job SHALL start with clear units that dig out every footprint cell
 - **WHEN** an empty boat, raft or plain minecart sits in a cell of the design
 - **THEN** the creative bot working that unit flies to it and breaks it; ridden ones, chest boats and storage minecarts are left
 
+#### Scenario: A minecart parked on the design's track
+- **WHEN** an empty minecart stands on (or over) a cell the design wants a rail in, as a rollercoaster's cart waits at its station
+- **THEN** it is left: only carts off the design's rails count as stray
+
 #### Scenario: Cathedral on a slope
 - **WHEN** the owner orders the cathedral into a hillside
 - **THEN** the bots first take the top clear units, dig the hill down to the plaza, and only then build each strip bottom-up at the open surface
