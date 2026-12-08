@@ -26,6 +26,10 @@ A group job SHALL be split into units with dependencies on the units under them;
 - **WHEN** Rax is killed while it holds a unit
 - **THEN** after its lease runs out Jax claims that unit, builds it, and the job completes
 
+#### Scenario: Ordered from far away
+- **WHEN** the owner says "jax rax gex build cologne here" and Gex can see the owner 75 blocks away while Jax and Rax can't see them
+- **THEN** all three teleport themselves to the owner (`/tp <self> <owner>`) before posting or joining, instead of flying to the site; a bot within 32 blocks walks or flies
+
 #### Scenario: No double posting
 - **WHEN** both bots hear "jax rax build the cathedral here" and post at once
 - **THEN** one job is on the board and the second bot joins it

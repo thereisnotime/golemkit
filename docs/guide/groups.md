@@ -48,7 +48,7 @@ export default defineInstance({
 
 | say | |
 |---|---|
-| `jax rax build the cathedral here` | the design's ground layer replaces the block you stand on; a bot that can't see you teleports itself to you (`/tp <self> <owner>`) |
+| `jax rax build the cathedral here` | the design's ground layer replaces the block you stand on; a bot that can't see you, or is more than 32 blocks from you, teleports itself to you (`/tp <self> <owner>`) instead of flying |
 | `jax rax build the cathedral at X Y Z` | Y is the height you stand at (F3) |
 | `... facing east scale=0.8 statues=false` | facing (default south) and knobs of the design |
 | `jax rax build colosseum here` | any other generated design by name (`colosseum`, `cologne`, `fortress`, ...), a letter or two misspelt is fine; its own ground layer (the plaza or floor) replaces the block you stand on, with its own knob defaults |

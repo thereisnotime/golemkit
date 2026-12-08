@@ -444,11 +444,14 @@ export function firstNamed (line: string, names: readonly string[]): string | nu
 
 /**
  * Hears an owner's group order: "build the cathedral here" (at the owner's feet; the bot
- * teleports itself to the owner when it can't see them), "... at X Y Z", "stop / pause / resume
+ * teleports itself to the owner when it can't see them or is more than TP_BEYOND blocks away), "... at X Y Z", "stop / pause / resume
  * the cathedral", "cathedral status". Either bot hearing it posts the job, the others join
  * (the board takes the second post as a join). Lines are claimed so the LLM and intents leave
  * them alone.
  */
+/** "here" orders: a bot further than this from the owner teleports to them instead of flying. */
+export const TP_BEYOND = 32
+
 export const groupBuildBrain = (o: GroupBuildBrainOptions) => defineBrain({
   name: GROUP_CALLER,
   start (agent: Agent, scope) {
@@ -493,9 +496,11 @@ export const groupBuildBrain = (o: GroupBuildBrainOptions) => defineBrain({
         return
       }
       const p = agent.adapter.playerPosition?.(owner)
-      if (p) { void post(msg, owner, { x: Math.floor(p.x), y: Math.floor(p.y) - 1, z: Math.floor(p.z) }, order); return }
-      // the server only tells a bot where players are within view range: teleport itself to the
-      // owner who asked (the owner's ok for /tp of the bot itself to an owner)
+      const me = agent.adapter.self?.()?.position
+      const near = p && (!me || Math.hypot(p.x - me.x, p.y - me.y, p.z - me.z) <= TP_BEYOND)
+      if (p && near) { void post(msg, owner, { x: Math.floor(p.x), y: Math.floor(p.y) - 1, z: Math.floor(p.z) }, order); return }
+      // the server only tells a bot where players are within view range, and a far site is a long
+      // flight: teleport itself to the owner who asked (the owner's ok for /tp of the bot itself to an owner)
       if (!/^[A-Za-z0-9_]{1,16}$/.test(owner)) return
       agent.reply(msg, 'coming to you')
       void (async () => {
