@@ -61,6 +61,8 @@ export interface BuildJob {
   missing?: Record<string, number>
   /** Cells ("x,y,z") a player was seen building: never removed. */
   playerMade?: string[]
+  /** An owner said everything in the box that isn't in the blueprint goes: no player-made cells, foreign blocks replaced or dug. */
+  strict?: boolean
   upkeep?: { at: number, checked: number, missing: number, repaired: number, left: number, kept: number, design?: string, /** passes in a row that left blocks and got no fewer left */ stuck?: number }
   /** The last section an upkeep in progress got through: one cut short (a reload, a stop) goes on after it. */
   upkeepCursor?: number

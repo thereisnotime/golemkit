@@ -364,13 +364,16 @@ export async function buildBig (ctx: Ctx, bp: Blueprint, origin: Pos, facing: Fa
     }
     return groups.get(s.index) ?? []
   }
-  const marksOf = (job: BuildJob) => new Set(job.playerMade ?? [])
+  // strict (an owner's word): nothing in the box is kept for players
+  const marksOf = (job: BuildJob) => new Set(job.strict ? [] : job.playerMade ?? [])
   // the bot remembers only its last few thousand blocks; in the job's own cells a block of the
   // design's materials is the job's too unless the watcher saw a player put it there (so a changed
   // design, or upkeep long after, can take out what the job built where it is no longer wanted)
   const jobOwns = (job: BuildJob, s: JobSection) => {
     const roles = variant(job, s).roles
     const marks = marksOf(job)
+    // strict: any block in the job's cells is the job's to replace or dig (protected ground aside)
+    if (job.strict) return (p: Pos) => !ctx.agent.protectedAreas.isProtected(p)
     return (p: Pos) => {
       if (marks.has(key(p))) return false
       const n = blockAt(ctx, p)

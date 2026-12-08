@@ -32,7 +32,9 @@ changing operations for owners only.
 With `build.upkeep` on, the bot SHALL keep up every finished building it is responsible for: its
 own finished jobs (the newest per design, place and facing) and the finished group builds it
 adopted (Requirement: Upkeep of group builds), each on its own `build.upkeepMinutes` clock. A pass
-SHALL repair missing or wrong blocks, never remove player-made blocks, and record the counts on
+SHALL repair missing or wrong blocks, never remove player-made blocks (unless an owner made that
+building strict: then every block in its box that the blueprint doesn't list SHALL be replaced or
+dug, protected ground aside), and record the counts on
 that job with a fingerprint of the design it checked against. Upkeep SHALL run in creative only,
 when idle, and only for a building within 160 blocks of the bot. Of the buildings due it SHALL
 take, in this order: a pass cut short (it carries on after its last section), a building whose

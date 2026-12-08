@@ -317,7 +317,8 @@ const buildUpkeep = defineAction({
   description: 'Checks a finished big build against its blueprint now and repairs missing or wrong blocks (creative only), never removing blocks players put there; reports the counts. The buildings kept up are my finished jobs and my group\'s finished group builds (build_status lists them). Runs by itself every build.upkeepMinutes when build.upkeep is on, each building in turn.',
   params: z.object({
     job: z.string().optional().describe('job id or name (an adopted group build too, e.g. its design name); default the one most overdue'),
-    forget_marks: z.boolean().optional().describe("owners: forget the blocks noted as player-made, so this check rebuilds those cells to the blueprint too")
+    forget_marks: z.boolean().optional().describe("owners: forget the blocks noted as player-made, so this check rebuilds those cells to the blueprint too"),
+    strict: z.boolean().optional().describe('owners: true = from now on every block in the building\'s box that is not in the blueprint goes (player-made ones, lights, chests: replaced or dug); false = leave player-made and foreign blocks alone again')
   }),
   async run (ctx, p) {
     const { agent } = ctx
@@ -330,6 +331,11 @@ const buildUpkeep = defineAction({
       const n = job.playerMade?.length ?? 0
       job = updateJob(agent, job.id, j => ({ ...j, playerMade: [] })) ?? job
       agent.log.info('build upkeep: forgot player-made marks', { id: job.id, marks: n })
+    }
+    if (p.strict !== undefined) {
+      if (ctx.caller.kind === 'player' && !agent.isOwner(ctx.caller.name)) return fail('only an owner can do that')
+      job = updateJob(agent, job.id, j => ({ ...j, strict: p.strict })) ?? job
+      agent.log.info('build upkeep: strict', { id: job.id, strict: p.strict })
     }
     if (job.status !== 'done') return fail(`the ${job.name} is ${job.status}, not finished`)
     const bp = resolveDesign(agent, job.generator ?? job.name, job.designs?.[0] ?? {})

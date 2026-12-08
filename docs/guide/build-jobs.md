@@ -97,6 +97,10 @@ job, the group's live job) is left alone. While the group's job runs, upkeep onl
 the bot has no unit to work: the group work comes first and cuts a pass short, which then carries
 on from its cursor.
 
+An owner can make a building strict with `build_upkeep {"job": ..., "strict": true}`: from then on
+every block in its box that isn't in the blueprint goes on each pass (player-made blocks, lights,
+chests; replaced with the design's block or dug), protected ground aside. `strict: false` turns it off.
+
 `build_upkeep` runs a pass now: with `job` (an id, an adopted group build's id or design name) that
 job, else the most overdue one wherever it is. `build_status` lists the buildings kept up, in
 turn, with when each is next due and what the last pass left.
