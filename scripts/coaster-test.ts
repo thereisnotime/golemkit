@@ -12,7 +12,7 @@ import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { Agent, PRIORITY, defineVariant, type ActionResult } from '../src/core/index.ts'
 import { assertTestServer } from '../src/core/scenarios/index.ts'
-import { standardSkills, construction } from '../src/skills/index.ts'
+import { standardSkills, construction, buildJobs } from '../src/skills/index.ts'
 import { designCoaster, coasterBlueprint, type TrackCell } from '../src/skills/rollercoasterPlan.ts'
 import { rotate, placeCells, resolveRoles, roleAccepts, solidCells, type Facing } from '../src/skills/blueprint.ts'
 import { TESTSERVER, rconPassword } from './scenarios/config.ts'
@@ -63,13 +63,14 @@ for (const c of fill(area, 'air')) await cmd(c)
 for (const c of resetGround(area, 6, design.height + 4)) await cmd(c)
 await cmd(`kill @e[type=minecart,x=${area.x1},y=${area.y1},z=${area.z1},dx=${area.x2 - area.x1},dy=${area.y2 - area.y1},dz=${area.z2 - area.z1}]`)
 
-const def = defineVariant({ name: 'coaster-test', skills: [...standardSkills(), construction()], brains: [] })
+const def = defineVariant({ name: 'coaster-test', skills: [...standardSkills(), construction(), buildJobs()], brains: [] })
 const agent = new Agent(def, server, {
   username: BOT,
   owners: ['CoasterOwner'],
   canDig: true,
   dataDir: mkdtempSync(join(tmpdir(), 'coaster-test-')),
-  settings: { build: { handDelayMs: 0 }, rollercoaster: KNOBS }
+  // a build job in sections, as a group builds it unit by unit (restocked from the creative menu per section)
+  settings: { build: { handDelayMs: 0, jobMinBlocks: 100, sectionBlocks: Number(process.env.COASTER_SECTION ?? 150) }, rollercoaster: KNOBS }
 })
 const ready = new Promise<void>(res => agent.once('session', () => setTimeout(res, 2000)))
 void agent.start()
@@ -91,7 +92,7 @@ try {
   await pause(2000)
   const tb = Date.now()
   const built = await act('build', { template: 'rollercoaster', x: C.x, y: origin.y, z: C.z, facing: FACING, path: false })
-  log(`build took ${((Date.now() - tb) / 1000).toFixed(0)} s`)
+  log(`build took ${((Date.now() - tb) / 1000).toFixed(0)} s; inventory: ${bot.inventory.items().map(i => `${i.count} ${i.name}`).join(', ') || 'empty'}`)
   if (!built.ok) failures++
 
   // read back every block, and every rail's shape and power
@@ -134,7 +135,7 @@ try {
   if (!minecart) throw new Error('no minecart on the stop')
   log(`minecart at ${minecart.position.x.toFixed(2)} ${minecart.position.y.toFixed(2)} ${minecart.position.z.toFixed(2)} (stop ${stop.x} ${stop.y} ${stop.z})`)
   bot.mount(minecart)
-  await bot.waitForTicks(20)
+  await pause(1500) // no physics ticks while riding: wait by the clock
   if (!riding()) throw new Error('could not get into the minecart')
   log('in the minecart')
 
