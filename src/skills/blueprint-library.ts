@@ -15,6 +15,7 @@ import {
   parseBlueprint, resolveRoles, solidCells, orderCells, isBlueprintFile, BLUEPRINTS_DIR, type Blueprint
 } from './blueprint.ts'
 import { planPlacement, DIR_VEC, type PlaceEnv } from './blockstate.ts'
+import { holdCaches, onCachesGone, cachesGone } from './generationCache.ts'
 
 export type LibraryKind = 'shipped' | 'user' | 'learned'
 export interface LibraryDir { kind: LibraryKind, dir: string }
@@ -217,6 +218,8 @@ export function feasibilityOf (blocks: number, uncraftable: number, unplaceable:
 }
 
 let cache: { sig: string, lib: Library } | null = null
+// the parsed library goes with this code generation (generationCache.ts)
+onCachesGone(() => { cache = null })
 
 /**
  * Loads every library (missing folders are fine) into an index plus the parsed blueprints.
@@ -253,7 +256,7 @@ export function loadLibrary (dirs: LibraryDir[]): Library {
     }
   }
   const lib = { entries: [...entries.values()], blueprints, errors }
-  cache = { sig, lib }
+  if (!cachesGone()) cache = { sig, lib }
   return lib
 }
 
@@ -327,6 +330,7 @@ export function knobValues (info: GeneratedInfo, agent?: Pick<SettingsHolder, 's
 
 /** Every blueprint this agent can build: the libraries (cached until a file changes) plus the generated designs. */
 export function agentLibrary (agent: GeneratorAgent): Library {
+  holdCaches(agent)
   const lib = loadLibrary(libraryDirs(agent))
   if (!generators.size) return lib
   const blueprints = new Map(lib.blueprints)

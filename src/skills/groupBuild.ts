@@ -20,6 +20,7 @@ import { rotate, placeCells, bounds, solidCells, resolveRoles, roleAccepts, type
 import { generatedDesigns, knobValues } from './blueprint-library.ts'
 import { parseKnobText } from './buildJobPlan.ts'
 import { resolveDesign } from './buildJobStore.ts'
+import { generationCache, holdCaches } from './generationCache.ts'
 import { planSections } from './bigBuildPlan.ts'
 import { buildCells, breakStrayVehicles, cellsLeft, todoCount, flyToBuild, blockAt, clearPlan, clearJob, type CellsJob, type ClearPlan } from './bigBuild.ts'
 import { isCreative } from './creative.ts'
@@ -39,10 +40,12 @@ const key = (p: Pos) => `${p.x},${p.y},${p.z}`
 const FACINGS = ['north', 'south', 'east', 'west'] as const
 
 interface Design { bp: Blueprint, roles: ReturnType<typeof resolveRoles>, cells: WorldCell[], clear: ClearPlan }
-const designs = new Map<string, Design>()
+// world cells of the last couple of jobs; emptied when this code generation goes (generationCache.ts)
+const designs = generationCache<string, Design>(2)
 
 /** The job's blueprint, roles and world cells (kept for the last couple of jobs). */
 function designFor (agent: Agent, job: GroupJob): Design | null {
+  holdCaches(agent)
   let d = designs.get(job.id)
   if (d) return d
   const s = job.spec as unknown as GroupBuildSpec
@@ -50,7 +53,6 @@ function designFor (agent: Agent, job: GroupJob): Design | null {
   if (!bp) return null
   const turned = rotate(bp, s.facing as Facing)
   d = { bp, roles: resolveRoles(turned, {}), cells: placeCells(turned, s.origin), clear: clearPlan(turned, s.origin) }
-  if (designs.size >= 2) designs.delete(designs.keys().next().value!)
   designs.set(job.id, d)
   return d
 }

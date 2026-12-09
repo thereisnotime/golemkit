@@ -53,3 +53,10 @@ After `reload.maxGenerations` reloads, or when a reload finds changed stable fil
 #### Scenario: twentieth reload
 - **WHEN** the twentieth generation has been loaded
 - **THEN** at the next quiet moment the process exits with code 75 and the supervisor starts it again
+
+### Requirement: Old generations keep no caches
+Module-level caches in the reloadable layer (parsed blueprint library, generated designs, a group build's world cells) SHALL be emptied when the generation that filled them goes (every agent's code scope of that generation disposed by a reload or a stop), and SHALL store nothing after that, so an old generation left in memory costs its code and not its data. `src/skills/generationCache.ts` provides such caches.
+
+#### Scenario: builder reloaded during a group build
+- **WHEN** a creative builder working on a colosseum group build is reloaded four times
+- **THEN** the heap after a full GC grows by roughly the size of the code per reload (about 12 MB), not by the designs and blueprints the old generations used

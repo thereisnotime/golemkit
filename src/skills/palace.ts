@@ -21,6 +21,7 @@ import { buildBig } from './bigBuild.ts'
 import { shouldReport, hoursLeft } from './bigBuildPlan.ts'
 import { fmtJobStatus, type BuildJob } from './buildJobPlan.ts'
 import { loadJobs, updateJob, registerJobDesign, registerJobRunner } from './buildJobStore.ts'
+import { onCachesGone, cachesGone } from './generationCache.ts'
 
 const STATE_KEY = 'palace.state'
 /** The palace's build job name (the generated design it is made from). */
@@ -52,10 +53,13 @@ export function palaceState (agent: Ctx['agent']): PalaceState {
 function setState (agent: Ctx['agent'], st: PalaceState): void { agent.storage.set(STATE_KEY, st) }
 
 let cached: { scale: number, design: PalaceDesign } | null = null
-/** The design for a scale (cached: it takes a fraction of a second). */
+onCachesGone(() => { cached = null })
+/** The design for a scale (cached: it takes a fraction of a second; not after this code generation is gone). */
 export function palaceDesign (scale: number): PalaceDesign {
-  if (!cached || cached.scale !== scale) cached = { scale, design: designIcePalace({ scale }) }
-  return cached.design
+  if (cached?.scale === scale) return cached.design
+  const design = designIcePalace({ scale })
+  if (!cachesGone()) cached = { scale, design }
+  return design
 }
 
 /** Owners to tell: the asker if an owner, else every owner online (or the first owner). */

@@ -23,6 +23,7 @@ import {
   type IndexEntry, type GeneratedInfo, type KnobValues, type Knob, type LibraryDir, type Generator
 } from './blueprint-library.ts'
 import { designIcePalace, palaceBlueprint } from './icePalacePlan.ts'
+import { generationCache, holdCaches } from './generationCache.ts'
 
 export const VIEWER_DIR = fileURLToPath(new URL('../../viewer/', import.meta.url))
 
@@ -213,13 +214,14 @@ export const ICE_PALACE_INFO: GeneratedInfo = {
   source: 'src/skills/icePalacePlan.ts'
 }
 
-const icePalaceCache = new Map<string, Blueprint>()
-const icePalace: Generator = (_agent, knobs) => {
+// emptied when this code generation goes (generationCache.ts)
+const icePalaceCache = generationCache<string, Blueprint>(6)
+const icePalace: Generator = (agent, knobs) => {
+  holdCaches(agent)
   const key = `${knobs.scale}|${knobs.useIce}`
   let bp = icePalaceCache.get(key)
   if (!bp) {
     bp = palaceBlueprint(designIcePalace({ scale: Number(knobs.scale), useIce: knobs.useIce !== false && knobs.useIce !== 'false' }))
-    if (icePalaceCache.size >= 6) icePalaceCache.delete(icePalaceCache.keys().next().value!)
     icePalaceCache.set(key, bp)
   }
   return bp

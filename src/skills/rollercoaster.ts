@@ -3,6 +3,7 @@
 // builds it from the work board ("jax rax build the rollercoaster here"), and the blueprint viewer
 // shows it. The design and its rules are in rollercoasterPlan.ts.
 import type { Blueprint } from './blueprint.ts'
+import { generationCache, holdCaches } from './generationCache.ts'
 import { registerGenerated, type GeneratedInfo, type Generator, type KnobValues } from './blueprint-library.ts'
 import {
   designCoaster, coasterBlueprint, COASTER_DEFAULTS, COASTER_MIN_HEIGHT, COASTER_MAX_HEIGHT, COASTER_MAX_LENGTH, COASTER_THEMES,
@@ -38,15 +39,16 @@ export function coasterKnobs (knobs: KnobValues): CoasterOptions {
   }
 }
 
-const cache = new Map<string, Blueprint>()
+// emptied when this code generation goes (generationCache.ts)
+const cache = generationCache<string, Blueprint>(4)
 /** Makes (and keeps the last few of) the coaster blueprint for knob values. */
-export const coasterGenerator: Generator = (_agent, knobs) => {
+export const coasterGenerator: Generator = (agent, knobs) => {
+  holdCaches(agent)
   const o = coasterKnobs(knobs)
   const key = JSON.stringify(o)
   let bp = cache.get(key)
   if (!bp) {
     bp = coasterBlueprint(designCoaster(o))
-    if (cache.size >= 4) cache.delete(cache.keys().next().value!)
     cache.set(key, bp)
   }
   return bp

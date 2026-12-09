@@ -90,6 +90,17 @@ the code reloads or the agent stops. Inside an action, `new Scope('name', signal
 first use and only has the bot uses `clientScope(bot)`, the current session's scope. A class that
 owns timers keeps its own `Scope` and disposes it in `stop()`.
 
+Module-level caches need the same care. Node never unloads a module, so a `const cache = new Map()`
+in a reloadable file lives on in every old generation with whatever it held: on the builders the
+parsed blueprint library, the generated designs (a cathedral is half a million cells) and the
+group build's world cells, 50 to 250 MB a reload until the heap ran out. Make such a cache with
+`generationCache(max)` from `src/skills/generationCache.ts` and call `holdCaches(agent)` where it
+is used: when the last agent's code scope of that generation is disposed (a reload, a stop) the
+cache is emptied and keeps nothing after, so late code of the old generation can't fill it again.
+A single cached value uses `onCachesGone(() => { value = null })` and checks `cachesGone()` before
+storing. Maps keyed by agent, bot or storage (`WeakMap<Agent, ...>`) are not freed by a reload
+either, since the agent outlives it; keep what they hold small.
+
 `just check` runs `scripts/reload-lint.ts`: in reloadable files it fails on `x.on(...)`,
 `x.once(...)`, `prependListener`, `addListener`, `setInterval` and `setTimeout` unless the receiver
 is a scope (a variable named `scope` or `...Scope`). A short wait,
@@ -129,8 +140,8 @@ check. Requests that come in while one waits are merged.
 ## Memory: why it restarts now and then
 
 Old generations are never freed: Node keeps every module it has loaded. A reload costs roughly
-what loading the reloadable code costs (a few MB of compiled code and closures, plus whatever the
-old brains still reference). After `reload.maxGenerations` reloads (20; failed imports count) the
+what loading the reloadable code costs (about 12 MB of compiled code and closures, plus whatever the
+old brains still reference; module-level caches are emptied, see above). After `reload.maxGenerations` reloads (20; failed imports count) the
 process restarts once at a quiet moment, by the stricter rule (also not in the middle of any job
 that isn't long-running): it stops the bots, flushes storage and exits with
 `reload.restartExitCode` (75). That needs a supervisor that restarts on a non-zero exit:

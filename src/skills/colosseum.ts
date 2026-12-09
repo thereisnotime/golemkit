@@ -3,6 +3,7 @@
 // goes through the build job and the big-build section loop: build_status, build_job pause,
 // resume, change scale=0.8 ...), and the blueprint viewer shows it. The design is colosseumPlan.ts.
 import type { Blueprint } from './blueprint.ts'
+import { generationCache, holdCaches } from './generationCache.ts'
 import { registerGenerated, type GeneratedInfo, type Generator, type KnobValues } from './blueprint-library.ts'
 import { designColosseum, colosseumBlueprint } from './colosseumPlan.ts'
 
@@ -31,15 +32,16 @@ export function colosseumKnobs (knobs: KnobValues): { scale: number, hypogeum: b
   }
 }
 
-const cache = new Map<string, Blueprint>()
+// emptied when this code generation goes (generationCache.ts)
+const cache = generationCache<string, Blueprint>(4)
 /** Makes (and keeps the last few of) the colosseum blueprint for knob values. */
-export const colosseumGenerator: Generator = (_agent, knobs) => {
+export const colosseumGenerator: Generator = (agent, knobs) => {
+  holdCaches(agent)
   const o = colosseumKnobs(knobs)
   const key = JSON.stringify(o)
   let bp = cache.get(key)
   if (!bp) {
     bp = colosseumBlueprint(designColosseum(o))
-    if (cache.size >= 4) cache.delete(cache.keys().next().value!)
     cache.set(key, bp)
   }
   return bp
