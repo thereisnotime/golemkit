@@ -238,6 +238,7 @@ export const TOGGLES: ToggleDef[] = [
   { key: 'humanize.lowercase', description: 'write chat in lower case', schema: bool },
   { key: 'humanize.pauseWhileTyping', description: 'stand still while typing', schema: bool },
   { key: 'humanize.idleFidget', description: 'look around when idle', schema: bool },
+  { key: 'llm.enabled', description: 'the LLM brain thinks at all (off: no LLM turns, no tokens; plain commands go to the intents layer, !commands and behaviours run as usual)', schema: bool },
   { key: 'llm.listen', description: 'mention | conversation | all', schema: z.enum(['mention', 'conversation', 'all']) },
   { key: 'llm.immersive', description: 'stay in character (reports stay truthful)', schema: bool },
   { key: 'llm.conversationMs', description: 'follow-ups without the name count for this long (ms)', schema: z.number().int().min(0).max(3_600_000) },

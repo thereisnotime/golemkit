@@ -314,6 +314,12 @@ turn runs **lean**: history window `leanHistoryTokens` (300), half the observati
 line, 3 tool suggestions, at most `leanMaxTurns` (4) round trips and `leanMaxToolCalls` (6) tool
 calls, and a note asking the model to be brief. The `llm turn:` log line has `lean=true` then.
 
+To run a bot on its behaviours alone, with no LLM turns at all, set `llm.enabled: false` in the
+profile or flip the live toggle (`!config_set llm.enabled false`). The brain then takes no turns and
+spends no tokens, goals don't continue, and plain-language chat goes to the
+[intents](./intents) layers as it does when the LLM is down; `!commands`, behaviours and base
+projects run as usual. `!config_set llm.enabled true` brings it back without a restart.
+
 When a limit is hit the brain pauses: it logs a warning once, tells the first player who talks
 to it once ("I'm taking a thinking break ... !commands still work"), and resumes by itself when
 the window frees up. Dollar limits ignore subscription turns; limit those by turns and tokens.

@@ -20,6 +20,8 @@ import { summarizeEvents, windowEvents } from './contextWindow.ts'
 import { breakdown } from './requestSize.ts'
 import { accountFingerprint, quotaState, readQuotaPause, type QuotaPause } from './account.ts'
 
+const OFF = 'LLM switched off (llm.enabled)'
+
 export type RuntimeAgent = ToolAgent & Pick<Agent, 'isOwner' | 'storage' | 'definition'>
 
 export interface TriggerOptions extends ChatTriggerOptions {
@@ -90,6 +92,8 @@ export interface RuntimeOptions {
   retry?: { attempts: number, backoffMs: [number, number] }
   /** Stay in character (see SystemPromptInput.immersive). Default false: factual reports. */
   immersive?: boolean
+  /** False: the brain takes no turns at all (profile and live toggle llm.enabled). Default true. */
+  enabled?: boolean
   rules?: string
   triggers?: TriggerOptions
   limits?: LimitOptions
@@ -161,12 +165,15 @@ export class LlmRuntime {
   private lastAnswered = new Map<string, number>()
   private lastNotice = 0
   private stopped = false
+  /** Switched off by llm.enabled: no turns, chat goes to the other brains (the intents layer). */
+  private off = false
   lastTurnAt = 0
 
   constructor (agent: RuntimeAgent, opts: RuntimeOptions) {
     this.agent = agent
     this.opts = opts
     this.provider = opts.provider
+    this.off = opts.enabled === false
     this.log = agent.log.child('llm')
     this.memory = new Memory(agent.storage, opts.memory)
     this.tools = new BotTools(agent, this.memory, { log: this.log.child('tools'), allowOutsideTurn: !!opts.mcp?.expose, ...opts.tools })
@@ -205,6 +212,7 @@ export class LlmRuntime {
     for (const k of keys) if (s[k] !== undefined) triggers[k] = s[k]
     ;(this.opts as any).triggers = triggers
     if (typeof s.immersive === 'boolean') (this.opts as any).immersive = s.immersive
+    if (typeof s.enabled === 'boolean') this.off = !s.enabled
     const b = s.budget ?? {}
     this.budget.configure(b)
     const lim = this.limits as Record<string, number>
@@ -212,7 +220,7 @@ export class LlmRuntime {
     this.goals.configure(s.goals ?? {})
     if (s.tools && typeof s.tools === 'object') this.tools.configureSelection(s.tools)
     if (s.window && typeof s.window === 'object') (this.opts as any).window = { ...(this.opts.window ?? {}), ...s.window }
-    this.log.info('settings applied live', { listen: triggers.listen, immersive: this.opts.immersive })
+    this.log.info('settings applied live', { listen: triggers.listen, immersive: this.opts.immersive, enabled: !this.off })
   }
 
   get systemPrompt (): string {
@@ -310,6 +318,7 @@ export class LlmRuntime {
    */
   blockedReason (): string | null {
     if (this.stopped) return 'LLM brain stopped'
+    if (this.off) return OFF
     if (this.unavailable) return `provider unavailable: ${this.unavailable}`
     const b = this.budget.blocked()
     if (b) return b
@@ -534,7 +543,7 @@ export class LlmRuntime {
       busy: this.busy || this.queue.length > 0,
       acting: this.bodyBusyForGoal(),
       connected: (this.agent as { connected?: boolean }).connected !== false,
-      budgetBlocked: this.budget.blocked(),
+      budgetBlocked: this.off ? OFF : this.budget.blocked(),
       hour: this.budget.hour(),
       limits: { turnsPerHour: this.budget.turnsPerHour, tokensPerHour: this.budget.tokensPerHour }
     })
@@ -700,6 +709,7 @@ export class LlmRuntime {
 
   async runTurn (trigger: Trigger): Promise<TurnReport> {
     const chat = trigger.kind === 'chat' ? trigger : null
+    if (this.off) return { trigger, calls: [], skipped: OFF }
     if (this.unavailable) return { trigger, calls: [], skipped: this.unavailable }
     const blocked = this.budget.blocked() ?? this.quotaBlock()
     if (blocked) {

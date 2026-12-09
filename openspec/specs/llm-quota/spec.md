@@ -30,3 +30,14 @@ The `llm` action SHALL be an owner-only chat command that is never offered to an
 #### Scenario: Owner resumes
 - **WHEN** an owner sends `!llm cmd=resume` during a quota pause
 - **THEN** the pause is lifted and the brain thinks again
+
+### Requirement: The LLM can be switched off
+The profile key and live toggle `llm.enabled` SHALL switch the LLM brain off when false: the runtime SHALL run no provider turn for chat, events or goal continuation, and `blockedReason()` SHALL report that it is switched off, so the intents brain answers plain-language chat itself. Setting it back to true SHALL take effect live, without a restart.
+
+#### Scenario: Owner runs the bot without inference
+- **WHEN** `llm.enabled` is false and a player whispers the bot
+- **THEN** no provider call is made and the intents layers handle the line
+
+#### Scenario: Switched back on
+- **WHEN** `llm.enabled` goes from false to true while the bot runs
+- **THEN** the next chat line runs an LLM turn
