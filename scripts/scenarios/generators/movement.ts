@@ -542,15 +542,16 @@ const deepWater: Generator = {
     const off = shape === 'ice' ? { x: c.x, z: c.z } : offset(rng, c, rng.int(0, r - 10))
     const start = { x: off.x, y: onBed ? s - depth + 1 : s, z: off.z }
     const health = rng.int(6, 10)
-    // out: on the bank (past the lake's edge) or on the ice (past the hole), at the surface height or above
-    const top = { x: c.x, y: s + 1, z: c.z }
-    const out = shape === 'ice' ? hole + 1.5 : r + 1
+    // out: past the lake's edge (or the hole's) with the feet on the bank, the ice or a step, a block
+    // or two above the water's top (afloat the feet are under s + 0.6)
+    const top = { x: c.x, y: s + 1.5, z: c.z }
+    const out = shape === 'ice' ? hole + 0.5 : r - 0.5
     return {
       title: `${shape === 'ice' ? `${ice} sheet round a ${2 * hole + 1} wide hole` : `${shape} ${bank} bank`}${low.length ? ` (low on ${low.length} side${low.length > 1 ? 's' : ''})` : ''}, lake ${r} out, ${depth} deep, ${onBed ? 'on the bed' : 'at the surface'}, health ${health}${inventory.length ? `, with ${inventory.join(', ')}` : ''}`,
       timeLimitS: 150,
       pass: 'reach',
       setup: { origin: c, area, build, bot: { pos: start, inventory, health, food: 17 }, time: 6000, afterSpawn: [], tag: tag(seed) },
-      goal: { type: 'all', of: [{ type: 'away', from: top, dist: out }, { type: 'reach', pos: top, radius: r + 8, maxDy: 1 }] }
+      goal: { type: 'all', of: [{ type: 'away', from: top, dist: out }, { type: 'reach', pos: top, radius: r + 8, maxDy: 0.55 }] }
     }
   }
 }

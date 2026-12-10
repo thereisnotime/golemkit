@@ -39,6 +39,12 @@ test('the surface is found above a bot that sank: not the height of its feet', (
   // under ice: no open surface (getting air comes first)
   const iced = lake(20, 16, 62, DIRT, (x, y, z) => y === 63 && Math.hypot(x, z) <= 20 ? PACKED : null)
   assert.equal(surfaceAbove({ x: 0, y: 50, z: 0 }, iced), null)
+  // under an overhang 3 wide (an iceberg): along the top of the water to open water, then the bank
+  const berg = lake(20, 16, 62, DIRT, (x, y, z) => y >= 63 && y <= 66 && Math.abs(x) <= 1 && Math.abs(z) <= 1 ? PACKED : null)
+  const p = planShore(inp(berg))
+  assert.ok(p.ok, p.why)
+  // closed over all the way: no way
+  assert.equal(planShore(inp(iced)).ok, false)
 })
 
 test('the local window sees no way out of a lake 20 across; the shore plan swims to the bank 20 off', () => {

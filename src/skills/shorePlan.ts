@@ -19,6 +19,8 @@
 //            breaks within the dig cap;
 //   - place: a bank two blocks above the surface with blocks to build: place one in the water by
 //            the bank and climb up on it, then onto the bank (the local planner's `step`).
+// Under a lid at the start (an iceberg's overhang), it first swims up to UNDER_LID blocks along the
+// top of the water to open water.
 // Steeper banks are no exit (it swims on to a lower one). The caller swims the route at the
 // surface and hands the last block or two to the local planner (skills/shore.ts).
 
@@ -81,6 +83,12 @@ const ground = (c: LCell) => c.kind === 'solid' && !/^(magma_block|cactus|campfi
  * or null when the column is closed over (ice, a roof: getting air comes first) or unknown. Pure.
  */
 export function surfaceAbove (start: V, cell: ShoreInputs['cell']): number | null {
+  const t = waterTop(start, cell)
+  return t && t.open ? t.y : null
+}
+
+/** The top water cell of the column above `start` and whether it is open to the air above. */
+function waterTop (start: V, cell: ShoreInputs['cell']): { y: number, open: boolean } | null {
   let y = start.y
   // the feet may be in air just above the water (bobbing) or in a hole: look a block down too
   if (!isWater(cell(start.x, y, start.z)) && isWater(cell(start.x, y - 1, start.z))) y--
@@ -88,10 +96,13 @@ export function surfaceAbove (start: V, cell: ShoreInputs['cell']): number | nul
   for (let n = 0; n < MAX_UP; n++, y++) {
     const above = cell(start.x, y + 1, start.z)
     if (isWater(above)) continue
-    return open(above) ? y : null
+    return { y, open: open(above) }
   }
   return null
 }
+
+/** Under a lid (an iceberg's overhang, a ledge), it swims this far at the top of the water to open water. */
+const UNDER_LID = 6
 
 /**
  * The nearest way out of the water along the surface within `radius`, and the surface cells to
@@ -99,8 +110,9 @@ export function surfaceAbove (start: V, cell: ShoreInputs['cell']): number | nul
  * the block goes into `from`). Cheapest first: swim distance plus the price of the exit. Pure.
  */
 export function planShore (inp: ShoreInputs): ShorePlan {
-  const ys = surfaceAbove(inp.start, inp.cell)
-  if (ys === null) return { ok: false, surface: null, columns: 0, why: 'no open water surface above (under ice or a roof)' }
+  const top = waterTop(inp.start, inp.cell)
+  if (!top) return { ok: false, surface: null, columns: 0, why: 'not in water' }
+  const ys = top.y
   const sx = inp.start.x; const sz = inp.start.z
   const r = Math.max(1, Math.floor(inp.radius))
   const memo = new Map<string, LCell>()
@@ -113,6 +125,8 @@ export function planShore (inp: ShoreInputs): ShorePlan {
   const inside = (x: number, z: number) => Math.abs(x - sx) <= r && Math.abs(z - sz) <= r
   // a surface cell: water at the surface level with room for the head above it
   const swimmable = (x: number, z: number) => inside(x, z) && isWater(at(x, ys, z)) && open(at(x, ys + 1, z))
+  // under a lid at the start: the top of the water, a few blocks only, to open water
+  const underLid = (x: number, z: number, d: number) => d <= UNDER_LID && inside(x, z) && isWater(at(x, ys, z)) && at(x, ys + 1, z).kind === 'solid'
   const digOk = (c: LCell) => inp.canDig && c.kind === 'solid' && !c.noBreak && c.digMs !== undefined && Number.isFinite(c.digMs) && c.digMs >= 0 && c.digMs <= inp.digCapMs
 
   /** The way out from surface cell (x, z) onto (nx, nz), or null. */
@@ -167,7 +181,7 @@ export function planShore (inp: ShoreInputs): ShorePlan {
     }
     return top
   }
-  if (!swimmable(sx, sz)) return { ok: false, surface: ys, columns: 0, why: `no room to surface at ${sx} ${ys} ${sz}` }
+  if (!swimmable(sx, sz) && !underLid(sx, sz, 0)) return { ok: false, surface: ys, columns: 0, why: `no room to surface at ${sx} ${ys} ${sz}` }
   dist.set(key(sx, sz), 0)
   push(0, sx, sz)
   let best: { exit: ShoreExit, via: string } | null = null
@@ -180,7 +194,9 @@ export function planShore (inp: ShoreInputs): ShorePlan {
     done.add(k)
     if (best && d >= best.exit.cost) break
     columns++
+    const lidded = !swimmable(x, z)
     for (const [dx, dz] of SIDES) {
+      if (lidded) break
       const e = exitAt(x, z, x + dx, z + dz)
       if (!e) continue
       const cost = d + EXIT_COST[e.kind] + e.extra
@@ -191,10 +207,11 @@ export function planShore (inp: ShoreInputs): ShorePlan {
     }
     for (const [dx, dz] of DIRS) {
       const nx = x + dx; const nz = z + dz
-      if (!swimmable(nx, nz)) continue
-      // diagonals never cut a corner
-      if (dx !== 0 && dz !== 0 && (!swimmable(x + dx, z) || !swimmable(x, z + dz))) continue
       const nd = d + (dx !== 0 && dz !== 0 ? Math.SQRT2 : 1)
+      const ok = (cx: number, cz: number) => swimmable(cx, cz) || (lidded && underLid(cx, cz, nd))
+      if (!ok(nx, nz)) continue
+      // diagonals never cut a corner
+      if (dx !== 0 && dz !== 0 && (!ok(x + dx, z) || !ok(x, z + dz))) continue
       const nk = key(nx, nz)
       if (nd < (dist.get(nk) ?? Infinity)) { dist.set(nk, nd); prev.set(nk, k); push(nd, nx, nz) }
     }
