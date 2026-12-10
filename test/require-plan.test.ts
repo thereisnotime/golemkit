@@ -153,7 +153,7 @@ test('food from places it knows: a remembered animal spot, ripe crops at its far
 })
 
 test('starving at home: the search goes wider and at night, then it starts over when nothing can be planned', () => {
-  const kbW = { inv: {}, mobs: {}, night: true } as ReqWorld
+  const kbW = { inv: {}, mobs: {}, night: true } as unknown as ReqWorld
   // at night no searching: nothing to plan
   assert.equal(plan('food', kbW).ok, false)
   // starving 10 minutes: searches anyway, out to 1000 blocks
@@ -436,4 +436,15 @@ test('snowy ground: a shovel joins the survival goals after the shelter blocks, 
   const p = plan('shovel', { inv: { oak_planks: 4, crafting_table: 1 } })
   assert.ok(p.ok, JSON.stringify(p))
   assert.ok(p.steps.some(s => s.do === 'craft' && /_shovel$/.test(s.item)), JSON.stringify(p.steps))
+})
+
+test('nextRequirement: a plan it hands back always has a first step (meet_needs runs steps[0])', () => {
+  const invs: Record<string, number>[] = [{}, { white_wool: 3 }, { white_wool: 3, oak_planks: 3 }, { oak_planks: 3 }, { raw_iron: 2 }, { cobblestone: 20 }, { bread: 5 }, { stick: 2, cobblestone: 3 }]
+  const reserves: Record<string, number>[] = [{}, { white_wool: 3 }, { oak_planks: 3 }, { cobblestone: 16 }]
+  const goals = [...DEFAULT_GOALS, 'bed', 'shears', 'iron_pickaxe', 'shield']
+  for (const inv of invs) for (const reserved of reserves) for (const night of [false, true]) {
+    const w: ReqWorld = { inv, night, blocks: { spruce_log: { dist: 70 }, stone: { dist: 5 } }, mobs: { sheep: { dist: 200 } } } as unknown as ReqWorld
+    const next = nextRequirement(goals, w, kb, { reserved })
+    if (next.plan) assert.ok(next.plan.steps.length > 0, `${next.goal}: ${next.plan.text}`)
+  }
 })

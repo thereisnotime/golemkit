@@ -90,3 +90,10 @@ The requirements planner SHALL know a `shovel` goal (a wooden shovel or better) 
 #### Scenario: Other ground
 - **WHEN** there is no snow around
 - **THEN** the goal list is unchanged
+
+### Requirement: No empty plan for an unmet goal
+`planRequirements` SHALL NOT return an ok plan without steps for a goal that is not met; such a plan SHALL come back as a "can't" with the reason, so `nextRequirement` skips that goal and `meetRequirements` never runs a missing first step.
+
+#### Scenario: The planner finds nothing to do
+- **WHEN** a goal is not met but planning it yields no steps
+- **THEN** the plan is not ok, its missing list says the plan came out empty, and meet_needs goes on with the next goal instead of crashing

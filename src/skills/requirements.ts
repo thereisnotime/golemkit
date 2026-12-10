@@ -454,7 +454,7 @@ export async function meetRequirements (bot: Bot, agent: Agent, run: ActRunner, 
   let lastKey = ''
   for (let i = 0; i < max; i++) {
     const next = planNext(bot, agent, goals, s, o)
-    if (!next.goal || !next.plan) break
+    if (!next.goal || !next.plan || !next.plan.steps.length) break
     const step = next.plan.steps[0]!
     const key = JSON.stringify(step) + JSON.stringify(heldCounts(bot))
     if (key === lastKey) { failed.push(`no progress on: ${describeStep(step)}`); break }

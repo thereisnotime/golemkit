@@ -851,6 +851,12 @@ export function planRequirements (goal: Goal, w: ReqWorld, kb: Knowledge, o: Pla
     return { goal: goal.name, done: false, ok: false, steps: [], cost: Infinity, missing, text: `${goal.name}: can't: ${missing.join('; ')}` }
   }
   const steps = certainFirst(mergeSteps(st.steps))
+  // not met, yet nothing to do: say so as a "can't" instead of an ok plan with no first step
+  // (meet_needs read steps[0] of one and crashed, 2026-12-10)
+  if (!steps.length) {
+    const why = 'the plan came out empty although the goal is not met'
+    return { goal: goal.name, done: false, ok: false, steps: [], cost: Infinity, missing: [why], text: `${goal.name}: can't: ${why}` }
+  }
   const uses: Record<string, number> = {}
   for (const [k, n] of Object.entries(start)) { const d = n - (st.inv[k] ?? 0); if (d > 0) uses[k] = d }
   return { goal: goal.name, done: false, ok: true, steps, cost: Math.round(st.cost), missing: [], text: `${goal.name}: ${steps.map(describeStep).join(', then ')}`, uses }
