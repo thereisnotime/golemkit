@@ -499,5 +499,61 @@ const homeFar: Generator = {
   }
 }
 
-export const MOVEMENT: Generator[] = [treeTop, shaft, iceIsland, pitWaterLid, protectedZone, ledgeDrop, cliffWater, gapJump, bridgeGap, pillarUp, ladderUp, powderSnow, lakeCrossing, boxedIn, buriedIn, homeFar]
+const deepWater: Generator = {
+  kind: 'deep_water',
+  category: 'movement',
+  description: 'deep in a round lake (5 to 12 deep) with the shore 10 to 26 blocks off all round, past the 8 block planning window, at 6 to 10 health and food 17 (no healing), on the bed or at the surface, no task (Pax drowned bobbing in deep water at 532 59 516, 10 Dec 2026). The bank: level with the water (climb out), two blocks above it (dirt to dig a step into, or stone with a pickaxe or blocks to step up on), lower on one to three sides only, or an ice sheet (ice or packed ice) round open water 3 to 5 across in the middle; nothing, blocks or a pickaxe in hand. Get out of the water onto the bank or the ice without drowning',
+  make (rng, c, seed) {
+    const shape = rng.pick(['level', 'steep', 'mixed', 'ice'] as const)
+    const r = rng.int(12, 26)
+    const depth = rng.int(5, 12)
+    const bank = shape === 'level' || shape === 'ice' ? 'dirt' : rng.pick(['dirt', 'stone'] as const)
+    // the water's top block: level with the ground (a bank one above the surface) or one lower (two above)
+    const s = shape === 'level' ? G : G - 1
+    const area = around(c, r + 8)
+    const build = [...resetGround(area)]
+    if (bank === 'stone') build.push(...fill({ ...area, y1: G - 1, y2: G }, 'stone'))
+    for (let dz = -r; dz <= r; dz++) {
+      const half = Math.floor(Math.sqrt(r * r - dz * dz))
+      build.push(...fill({ x1: c.x - half, y1: s - depth + 1, z1: c.z + dz, x2: c.x + half, y2: s, z2: c.z + dz }, 'water'))
+      if (s < G) build.push(...fill({ x1: c.x - half, y1: s + 1, z1: c.z + dz, x2: c.x + half, y2: G, z2: c.z + dz }, 'air'))
+    }
+    // mixed: the bank comes down to a block above the water on one to three sides
+    const sides = [[1, 0], [-1, 0], [0, 1], [0, -1]] as const
+    const low = shape === 'mixed' ? rng.shuffle([...sides]).slice(0, rng.int(1, 3)) : []
+    for (const [dx, dz] of low) {
+      const b: Box = dx ? { x1: c.x + dx * 2, y1: G, z1: c.z - r - 8, x2: c.x + dx * (r + 8), y2: G, z2: c.z + r + 8 } : { x1: c.x - r - 8, y1: G, z1: c.z + dz * 2, x2: c.x + r + 8, y2: G, z2: c.z + dz * (r + 8) }
+      build.push(...fill(b, 'air'))
+    }
+    // ice: the top water block frozen but for open water in the middle
+    const hole = shape === 'ice' ? rng.int(1, 2) : 0
+    const ice = rng.pick(['ice', 'packed_ice'] as const)
+    if (shape === 'ice') {
+      for (let dz = -r; dz <= r; dz++) {
+        const half = Math.floor(Math.sqrt(r * r - dz * dz))
+        build.push(...fill({ x1: c.x - half, y1: s, z1: c.z + dz, x2: c.x + half, y2: s, z2: c.z + dz }, ice))
+      }
+      build.push(...fill({ x1: c.x - hole, y1: s, z1: c.z - hole, x2: c.x + hole, y2: s, z2: c.z + hole }, 'water'))
+    }
+    // a stone bank all round with bare hands and nothing to build with has no way out: a pickaxe or blocks
+    const kits: string[][] = bank === 'stone' && !low.length ? [['cobblestone 8'], ['stone_pickaxe']] : [[], ['cobblestone 8'], ['stone_pickaxe']]
+    const inventory = rng.pick(kits)
+    const onBed = shape === 'ice' || rng.chance(0.6)
+    const off = shape === 'ice' ? { x: c.x, z: c.z } : offset(rng, c, rng.int(0, r - 10))
+    const start = { x: off.x, y: onBed ? s - depth + 1 : s, z: off.z }
+    const health = rng.int(6, 10)
+    // out: on the bank (past the lake's edge) or on the ice (past the hole), at the surface height or above
+    const top = { x: c.x, y: s + 1, z: c.z }
+    const out = shape === 'ice' ? hole + 1.5 : r + 1
+    return {
+      title: `${shape === 'ice' ? `${ice} sheet round a ${2 * hole + 1} wide hole` : `${shape} ${bank} bank`}${low.length ? ` (low on ${low.length} side${low.length > 1 ? 's' : ''})` : ''}, lake ${r} out, ${depth} deep, ${onBed ? 'on the bed' : 'at the surface'}, health ${health}${inventory.length ? `, with ${inventory.join(', ')}` : ''}`,
+      timeLimitS: 150,
+      pass: 'reach',
+      setup: { origin: c, area, build, bot: { pos: start, inventory, health, food: 17 }, time: 6000, afterSpawn: [], tag: tag(seed) },
+      goal: { type: 'all', of: [{ type: 'away', from: top, dist: out }, { type: 'reach', pos: top, radius: r + 8, maxDy: 1 }] }
+    }
+  }
+}
+
+export const MOVEMENT: Generator[] = [treeTop, shaft, iceIsland, pitWaterLid, protectedZone, ledgeDrop, cliffWater, gapJump, bridgeGap, pillarUp, ladderUp, powderSnow, lakeCrossing, deepWater, boxedIn, buriedIn, homeFar]
 export type { Rng }

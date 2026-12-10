@@ -59,6 +59,38 @@ export function dynamicMaxDropDown (health: number, margin: number, cap: number)
   return fall + 1
 }
 
+/** Natural regeneration needs this much food (vanilla); below it health lost to a fall stays lost. */
+export const REGEN_FOOD = 18
+/** Pathfinder cost per point of fall damage while health comes back. */
+export const FALL_DAMAGE_COST = 4
+/** ...and while it doesn't (food under REGEN_FOOD): a point lost for good is worth a long walk round. */
+export const FALL_DAMAGE_COST_NO_REGEN = 16
+/** Without regeneration, hurting drops stop this far above the health margin. */
+export const NO_REGEN_RESERVE = 6
+
+export interface DropPolicy {
+  /** The pathfinder's maxDropDown (feet to the block landed on). */
+  maxDropDown: number
+  /** Pathfinder cost per point of fall damage. */
+  damageCost: number
+}
+
+/**
+ * How far the pathfinder may drop and what a point of fall damage costs it, for the health and
+ * food it has now. With regeneration: dynamicMaxDropDown and a small cost. Without it (food under
+ * 18) every point is gone for good, and a path is planned once with drops each checked against
+ * the health at the start: Pax took 6 falls from 17 to 9 health on a hungry walk down a hill on
+ * 10 Dec 2026 and walked into deep water at 9. So without regeneration a drop may cost one point
+ * at most, only while health stays NO_REGEN_RESERVE above the margin, and each point costs four
+ * times as much (the walk round wins). Pure.
+ */
+export function dropPolicy (health: number, food: number, s: DescendSettings): DropPolicy {
+  if (!s.enabled) return { maxDropDown: SAFE_FALL + 1, damageCost: FALL_DAMAGE_COST }
+  if (food >= REGEN_FOOD) return { maxDropDown: dynamicMaxDropDown(health, s.healthMargin, s.maxDrop), damageCost: FALL_DAMAGE_COST }
+  const cap = Math.min(s.maxDrop, SAFE_FALL + 1)
+  return { maxDropDown: dynamicMaxDropDown(health, s.healthMargin + NO_REGEN_RESERVE, cap), damageCost: FALL_DAMAGE_COST_NO_REGEN }
+}
+
 export interface DescendSettings {
   enabled: boolean
   /** Health a drop must leave. */

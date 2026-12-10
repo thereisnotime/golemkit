@@ -6,11 +6,19 @@ TBD - created by archiving change air-wide-shore. Update Purpose after archive.
 ## Requirements
 
 ### Requirement: Shore from the middle of a lake
-After getting air, the drowning reflex SHALL look for dry land out to 48 blocks before giving up on getting out of the water.
+After getting air, when the local planner's window shows no way out, the drowning reflex SHALL search along the open water surface above the bot (not around the height of its feet) out to `reflexes.airShoreRadius` (48), then 96 and 128 blocks, for the cheapest way out (the swim plus the price of getting out): ground level with the water, a bank or ice edge one block above the surface, or a bank two above it that it can dig a step into or step up onto with a block placed in the water. It SHALL swim there at the surface, going back up for air when it runs low, climb out with the local planner, and try the next exit (up to three) when one fails. Banks three or more above the water SHALL NOT be exits.
 
 #### Scenario: big lake
 - **WHEN** the bot gets air 30 blocks from the nearest shore
 - **THEN** it swims to that shore instead of sinking again
+
+#### Scenario: Sunk below the bank's reach
+- **WHEN** the bot has sunk 9 blocks below the surface of deep water with the bank 8 or more blocks off at sea level
+- **THEN** it still finds the bank from the surface above it, swims there and climbs out
+
+#### Scenario: Steep bank
+- **WHEN** the nearest bank is two blocks above the water and the bot carries blocks but can't dig it quickly
+- **THEN** it places a block in the water by the bank, climbs onto it and then onto the bank
 
 ### Requirement: Bunker not by water
 bunker SHALL refuse a spot with water or lava in or beside the opening, and SHALL remember the opening until the bot is out again.
@@ -148,3 +156,17 @@ A local plan to a cell, or a partial plan toward one, SHALL never end where the 
 #### Scenario: A hole in spawn protection
 - **WHEN** the goal is the bottom of a 1x1 hole 4 deep in protected ground
 - **THEN** the planner does not drop into it; a partial plan stops at the rim
+
+### Requirement: Drops while health can't come back
+With food under 18 (no natural healing), the pathfinder SHALL plan a drop that hurts only while the bot's health stays 6 above `descend.healthMargin`, never one costing more than one point, and SHALL cost each point of fall damage four times as much as with healing. When a hurting fall or hunger lowers the drop limit while it walks a path, the rest of the path SHALL be planned again.
+
+#### Scenario: Hungry walk down a hill
+- **WHEN** the bot at 17 health and food 6 walks down a 48 block hill with steps of 4 to 6 blocks and a longer walk round
+- **THEN** it takes falls of at most 4 blocks and stops taking hurting ones at 12 health
+
+### Requirement: Deep water at low health
+Under 14 health the pathfinder SHALL cost a block of deep water (water under it too) more the lower the health, so a dry way round wins where there is one.
+
+#### Scenario: Food search across a bay
+- **WHEN** the bot at 9 health walks to a food spot across deep water with a dry way round
+- **THEN** it takes the way round

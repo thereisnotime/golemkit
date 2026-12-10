@@ -3,7 +3,7 @@
 // get_down in survival.ts).
 import type { Bot } from 'mineflayer'
 import type { Agent, Scope } from '../core/index.ts'
-import { descendSettings, dynamicMaxDropDown, fallDamage, spawnSquare, inSquare, SAFE_FALL, type Square } from './descendPlan.ts'
+import { descendSettings, dropPolicy, fallDamage, spawnSquare, inSquare, SAFE_FALL, FALL_DAMAGE_COST, type Square } from './descendPlan.ts'
 import { SPAWN_PROTECTION } from './stationPlan.ts'
 
 /** settings.world.spawnProtection, default 16 (as crafting.spawnProtectionOf; not imported, crafting pulls in navigation and survival). */
@@ -20,8 +20,6 @@ export function spawnSquareOf (bot: Bot, agent: Agent): Square | null {
   return spawnSquare(agent.protectedAreas?.zones ?? [], spawn, spawnProtectionOf(agent), 4, agent.protectedAreas?.allowed ?? [])
 }
 
-/** Pathfinder cost per point of fall damage, so a hurting drop is a last resort and not a shortcut. */
-const FALL_DAMAGE_COST = 4
 
 /**
  * Per session: the pathfinder's maxDropDown follows health (descendPlan.dynamicMaxDropDown, the
@@ -30,6 +28,8 @@ const FALL_DAMAGE_COST = 4
  */
 export function installDescend (agent: Agent, bot: Bot, scope: Scope): void {
   let square: Square | null = null
+  // per point of fall damage, so a hurting drop is a last resort and not a shortcut (dropPolicy)
+  let damageCost = FALL_DAMAGE_COST
   const noBreakSquare = (block: { position?: { x: number, z: number } }) => block?.position && inSquare(block.position, square) ? Infinity : 0
   let on: any = null
   let wrapped: { down?: unknown, drop?: unknown } = {}
@@ -40,7 +40,7 @@ export function installDescend (agent: Agent, bot: Bot, scope: Scope): void {
       if (fall <= SAFE_FALL) continue
       const landed = bot.entity ? bot.blockAt(bot.entity.position.floored().set(n.x, n.y, n.z)) : null
       if (landed && WATERY.test(landed.name)) continue
-      n.cost += fallDamage(fall) * FALL_DAMAGE_COST
+      n.cost += fallDamage(fall) * damageCost
     }
   }
   const apply = () => {
@@ -58,7 +58,15 @@ export function installDescend (agent: Agent, bot: Bot, scope: Scope): void {
       wrapped = { drop, down }
     }
     const s = descendSettings((agent.settings as { descend?: unknown } | undefined)?.descend)
-    m.maxDropDown = s.enabled ? dynamicMaxDropDown(bot.health ?? 20, s.healthMargin, s.maxDrop) : SAFE_FALL + 1
+    const was = m.maxDropDown
+    const p = dropPolicy(bot.health ?? 20, bot.food ?? 20, s)
+    m.maxDropDown = p.maxDropDown
+    damageCost = p.damageCost
+    // a path is planned with the drops allowed when it started: after a hurting fall (or hunger)
+    // lowers the limit, plan the rest again so the drops still ahead keep to it
+    if (typeof was === 'number' && p.maxDropDown < was && bot.entity?.onGround && bot.pathfinder?.isMoving?.()) {
+      try { bot.pathfinder.setMovements(m) } catch {}
+    }
   }
   apply()
   scope.on(bot, 'health', apply)

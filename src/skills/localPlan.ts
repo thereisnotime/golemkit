@@ -20,6 +20,8 @@
 //   climbUp/Down   ladders, vines, scaffolding: 8.5 up, 6.7 down
 //   pillar         jump and place a block underneath (dry feet on solid ground, a block in the inventory): 12
 //   bridge         place a block under the next cell, then walk onto it: 4.6 + 10
+//   step           afloat at the surface: place a block into the water cell beside it and climb onto
+//                  it (out of the water up a bank two blocks above the surface): 12 + 8
 //   digDown        dig the block underfoot and fall
 //   breathe        wait at the surface for air: 20
 // Any move may first dig the cells in its way: dig time from the block's hardness and the best tool
@@ -102,7 +104,7 @@ export interface LocalOptions {
   now? (): number
 }
 
-export type MoveKind = 'walk' | 'swim' | 'up' | 'gap' | 'drop' | 'swimUp' | 'swimDown' | 'climbUp' | 'climbDown' | 'pillar' | 'bridge' | 'digDown' | 'breathe'
+export type MoveKind = 'walk' | 'swim' | 'up' | 'gap' | 'drop' | 'swimUp' | 'swimDown' | 'climbUp' | 'climbDown' | 'pillar' | 'bridge' | 'step' | 'digDown' | 'breathe'
 
 export interface LStep {
   move: MoveKind
@@ -110,7 +112,7 @@ export interface LStep {
   to: V
   /** Cells to break first, in order. */
   dig: V[]
-  /** Cell to place a block in (bridge: under `to`; pillar: `from`). */
+  /** Cell to place a block in (bridge: under `to`; pillar: `from`; step: the water cell under `to`). */
   place?: V
   /** Fall damage of this step. */
   damage: number
@@ -719,6 +721,21 @@ export function planLocal (world: LocalWorld | Grid, start: V, goal: LocalGoal, 
       const dig: V[] = []
       const t = clear(x, y + 2, z, dig)
       if (Number.isFinite(t)) push('pillar', { x, y: y + 1, z }, PILLAR + (feetK === K_WATER ? 4 : 0) + t, { dig, digTicks: t, place: { x, y, z }, blocks: 1, placed: true })
+    }
+
+    // ---- step: afloat at the surface, a block into the water cell beside it (against that cell's
+    // floor or another side), then up onto it. A bank two blocks above the surface is out of reach
+    // of a jump from the water; one block in the water by the bank makes it two steps of one.
+    if (l.blocks > 0 && inWater && !headWet && !onGround && !inHazard && g.passable(x, y + 2, z)) {
+      for (const [dx, dz] of SIDES) {
+        const nx = x + dx; const nz = z + dz
+        if (!g.isWater(nx, y, nz) || g.k(nx, y + 1, nz) !== K_AIR || g.k(nx, y + 2, nz) !== K_AIR) continue
+        if (!o.ignoreRules && (g.f(nx, y, nz) & F_NOPLACE)) continue
+        let against = g.k(nx, y - 1, nz) === K_SOLID
+        for (const [ex, ez] of SIDES) if (!against && (nx + ex !== x || nz + ez !== z) && g.k(nx + ex, y, nz + ez) === K_SOLID) against = true
+        if (!against) continue
+        push('step', { x: nx, y: y + 1, z: nz }, PILLAR + JUMP_UP, { place: { x: nx, y, z: nz }, blocks: 1, placed: true, toWet: false })
+      }
     }
 
     // ---- down: swim, climb, dig through the floor

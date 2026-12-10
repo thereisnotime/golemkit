@@ -257,6 +257,21 @@ export function waterStepCost (above: (dy: number) => AirCell): number {
   return submerged ? SUBMERGED_COST : 0
 }
 
+/** Below this health deep water (nothing to stand on) costs the pathfinder extra. */
+export const DEEP_WATER_HEALTH = 14
+
+/**
+ * Extra pathfinder cost for a water block with water under it too (deep: nothing to stand on, a
+ * bank may be out of reach) at this health: none from DEEP_WATER_HEALTH up, then 4 plus 2 for
+ * every point under it (9 health: 14 a block, on top of the liquid cost). A food search took Pax
+ * at 9 health into deep water it never got out of (10 Dec 2026); a dry way round wins now where
+ * there is one. Pure.
+ */
+export function deepWaterCost (health: number, deep: boolean): number {
+  if (!deep || !(health < DEEP_WATER_HEALTH)) return 0
+  return 4 + 2 * Math.ceil(DEEP_WATER_HEALTH - Math.max(0, health))
+}
+
 /** Water, ice or lava among the blocks beside a cell about to be dug: it would flood (bunkers). */
 export function floodsIfDug (sideNames: Array<string | undefined>): string | null {
   const hit = sideNames.find(n => !!n && (/^(water|lava|bubble_column)$/.test(n) || isIce(n)))

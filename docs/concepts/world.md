@@ -54,6 +54,14 @@ flowchart TD
   water above it 2 more, one under a roof within 4 blocks 10 more, and one under ice 30 more
   (`waterStepCost` in `src/skills/airPlan.ts`, set up in the adapter for every movement:
   `goto`, `travel`, `go_home`, `reachMovements`). `travel`'s `avoidWater` raises water to 12.
+  Under 14 health, deep water (water under it too, nothing to stand on) costs 4 more plus 2 for
+  each point under 14 (14 a block at 9 health; `deepWaterCost`), so a hurt bot takes a dry way
+  round where there is one: a food search took Pax into deep water at 9 health on 10 Dec 2026.
+- Drops follow health (`settings.descend`, `descendPlan.dropPolicy`): fed (food 18 or more) the
+  longest fall that leaves `descend.healthMargin`, 4 a point of damage; hungry, health doesn't
+  come back, so one point a drop at most, only while health is 6 above the margin, 16 a point,
+  and a hurting fall plans the rest of the path again with the lower limit (Pax lost 8 health
+  in 6 falls down a hill, hungry, the same day).
 - [Retries](/guide/profiles#retries) (`retry.actions.goto`) re-run it after "stuck" failures.
 
 ```ts
@@ -1084,7 +1092,18 @@ out it goes back up. Then it gets out of the water:
   of the wall above a side block to make a step and climb into it, pillar up from dry feet, and
   so on until it stands on dry ground beside it. Without blocks it digs steps all the way up.
   Walls that are protected, unbreakable or have water behind them are not dug;
-- or else swims to dry land within 12 blocks, so the bot doesn't sink again.
+- or else swims along the surface to the nearest shore (`skills/shore.ts`, planned by
+  `skills/shorePlan.ts`): from the water surface above the bot (not the height of its feet: it
+  has usually sunk again by then), breadth-first along open surface water out to
+  `reflexes.airShoreRadius` (48), then 96 and 128, for the cheapest way out: a beach level with
+  the water (walk), a bank or ice edge one block above the surface (climb), a bank two above it
+  (dig a step into it when the block breaks within `localMove.digCapSeconds` afloat, or place a
+  block in the water by it and step up), counting the swim plus that price. It swims the route
+  with jump held, the head out of the water, back up for air if it dips below 8, and the local
+  planner climbs out; an exit that doesn't work is skipped and the next one tried (three at most).
+  Banks three or more above the water are no exit. Pax drowned at 532 59 516 on 10 Dec 2026
+  bobbing in deep water for four minutes: the old fallback sampled dry spots within 6 blocks of
+  the height of its feet, 9 blocks under the surface, and never saw the bank.
 
 Smelting and crafting at a table get out of the water first (`dryFooting` in
 `skills/crafting.ts`): smelting keeps the furnace window open for about 10 s an item, and it
@@ -1175,6 +1194,7 @@ world, with the moves a player would use, each costed in game ticks:
 | ladder up / down | 8.5 / 6.7 | ladders, vines, scaffolding |
 | pillar | 12 (16 in water) | jump and place underneath; feet on solid ground or on the bottom in water (raising the floor of a flooded shaft), a block carried |
 | bridge | 4.6 + 10 | place a block under the next cell, then walk on |
+| step | 12 + 8 | afloat at the surface: place a block into the water cell beside it (against its floor or another side) and climb onto it, so a bank two blocks above the water is two steps of one; a block carried |
 | dig | dig time + 4 | from the block's hardness and the best tool carried, x5 head under water, x5 afloat (vanilla; standing on the bottom in water, or on a block it placed there, is not afloat); never unbreakable, protected, spawn-protected, refused or no-break blocks, digs over `localMove.digCapSeconds`, or a block next to lava; a dug block next to water floods |
 
 The state is the cell, the blocks left, the air left, the damage taken and whether it stands on a

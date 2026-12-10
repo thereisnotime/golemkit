@@ -2,11 +2,12 @@
 // everything but water_bucket from interrupting it). Gets air the cheapest way (airPlan.ts:
 // straight up, break ice or a roof above, swim to an opening), then gets out of the water with the
 // local planner (localMove.ts: onto a ledge, up a shaft whose rim is too high, through a lid with
-// water over it, with the air it has), or swims to dry land further off. Air always comes first:
+// water over it, with the air it has), or swims along the surface to the nearest shore further
+// off (shore.ts, shorePlan.ts). Air always comes first:
 // whenever it runs low again on the way out, it goes back up for air.
-import { defineAction, z, ok, fail, getAir, planAir, headInWater, oxygen, fmtPos, Scope } from '../core/index.ts'
+import { defineAction, z, ok, fail, getAir, planAir, headInWater, oxygen, fmtPos } from '../core/index.ts'
 import { airSettings, noteAirRun, type V, type AirRun } from './airPlan.ts'
-import { reachDryLand } from './navigation.ts'
+import { swimToShore } from './shore.ts'
 import { localMove, planHere } from './localMove.ts'
 import type { ActionContext } from '../core/index.ts'
 
@@ -58,21 +59,15 @@ export const air = defineAction({
         break
       }
       notes.push(`no way out close by: ${out.message}`)
-      // else to dry land, but back for air if it runs low on the way (the pathfinder walks lake beds)
-      const low = new AbortController()
-      const watchScope = new Scope('air-watch', signal)
-      watchScope.interval(() => { if (headInWater(bot) && oxygen(bot) < LOW_ON_THE_WAY) low.abort() }, 250)
-      let dry = false
-      try {
-        // out to reflexes.airShoreRadius: in the middle of a lake 12 blocks found nothing and it bobbed up and down for minutes
-        dry = await reachDryLand(bot, AbortSignal.any([signal, low.signal]), st.shoreRadius)
-      } catch (e) {
-        if (signal.aborted || !low.signal.aborted) throw e
-      } finally {
-        watchScope.dispose()
-      }
-      if (dry) { notes.push('on dry land'); break }
-      if (!low.signal.aborted) { notes.push('no dry land close by'); break }
+      // else along the surface to the nearest shore (out to reflexes.airShoreRadius, then wider),
+      // back for air if it runs low on the way. It used to sample dry spots within 6 blocks of the
+      // height of its feet, after sinking again: the bank at the surface was never in the sample
+      // and it bobbed up and down until the drowned killed it (Pax, 532 59 516, 10 Dec 2026)
+      const shore = await swimToShore(ctx, st.shoreRadius)
+      notes.push(shore.message)
+      if (shore.ok) break
+      if (headInWater(bot) && oxygen(bot) < LOW_ON_THE_WAY) continue
+      break
     }
     return ok(`${notes.join('; ')} at ${fmtPos(bot.entity.position)}`)
   }

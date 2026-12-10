@@ -5,7 +5,7 @@
 import type { Bot } from 'mineflayer'
 import { Vec3 } from 'vec3'
 import { checkAborted } from '../../core/action.ts'
-import { airPlan, airDone, isIce, waterStepCost, type AirCell, type AirPlan, type V } from '../../skills/airPlan.ts'
+import { airPlan, airDone, isIce, waterStepCost, deepWaterCost, DEEP_WATER_HEALTH, type AirCell, type AirPlan, type V } from '../../skills/airPlan.ts'
 import { enchantsOf } from '../../skills/enchants.ts'
 import { drive, halt } from '../../skills/steer.ts'
 
@@ -295,12 +295,16 @@ export function waterStepExclusion (bot: Bot): (block: { name?: string, position
   return (block) => {
     if (!block?.name || !WATERY.test(block.name)) return 0
     const p = block.position
-    return waterStepCost(dy => {
+    const cellAt = (dy: number): AirCell => {
       const b = bot.blockAt(new Vec3(p.x, p.y + dy, p.z)) as any
       if (!b) return { kind: 'unknown' }
       if (WATERY.test(b.name)) return { kind: 'water', name: b.name }
       return b.boundingBox === 'block' ? { kind: 'solid', name: b.name } : { kind: 'air', name: b.name }
-    })
+    }
+    // deep at low health: water below too, nothing to stand on (airPlan.deepWaterCost)
+    const health = bot.health ?? 20
+    const deep = health < DEEP_WATER_HEALTH && cellAt(-1).kind === 'water'
+    return waterStepCost(cellAt) + deepWaterCost(health, deep)
   }
 }
 

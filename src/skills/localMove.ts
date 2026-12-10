@@ -179,6 +179,33 @@ export function gridHere (bot: Bot, agent: Agent, s: LocalMoveSettings, goal?: L
   const f = feetCell(bot)
   const feet = { x: f.x, y: f.y, z: f.z }
   const win = windowAround(feet, s, goal)
+  const cell = cellsHere(bot, agent, go)
+  const pos = new Vec3(0, 0, 0)
+  const sky = new Map<string, boolean>()
+  const top = win.origin.y + win.size.y
+  const skyAbove = (x: number, z: number): boolean => {
+    const k = `${x},${z}`
+    let v = sky.get(k)
+    if (v === undefined) {
+      v = true
+      for (let y = top; y < top + 64 && y < 320; y++) {
+        const b = bot.blockAt(pos.set(x, y, z))
+        if (!b) break
+        if (b.boundingBox === 'block' && !/leaves|glass/.test(b.name)) { v = false; break }
+      }
+      sky.set(k, v)
+    }
+    return v
+  }
+  return { grid: new Grid({ ...win, cell, skyAbove }), feet }
+}
+
+/**
+ * The planner's reading of any cell for this bot now (kind, dig time with the best tool carried,
+ * protection): the local window (gridHere) and the wide shore search (shore.ts) read the world
+ * the same way.
+ */
+export function cellsHere (bot: Bot, agent: Agent, go: GridOptions = {}): (x: number, y: number, z: number) => LCell {
   const wear = wearOf(bot)
   const square = go.liftSquare ? null : (() => { try { return spawnSquareOf(bot, agent) } catch { return null } })()
   const refused = refusedOf(bot)
@@ -224,23 +251,7 @@ export function gridHere (bot: Bot, agent: Agent, s: LocalMoveSettings, goal?: L
     // air carries the rule too: pillaring and bridging place into air (protected air is no place to build)
     return isProtected ? { kind: 'air', name, noPlace: true } : { kind: 'air', name }
   }
-  const sky = new Map<string, boolean>()
-  const top = win.origin.y + win.size.y
-  const skyAbove = (x: number, z: number): boolean => {
-    const k = `${x},${z}`
-    let v = sky.get(k)
-    if (v === undefined) {
-      v = true
-      for (let y = top; y < top + 64 && y < 320; y++) {
-        const b = bot.blockAt(pos.set(x, y, z))
-        if (!b) break
-        if (b.boundingBox === 'block' && !/leaves|glass/.test(b.name)) { v = false; break }
-      }
-      sky.set(k, v)
-    }
-    return v
-  }
-  return { grid: new Grid({ ...win, cell, skyAbove }), feet }
+  return cell
 }
 
 /** The planner's options for this bot now: what it may dig, the blocks it carries, air, health. */
@@ -442,6 +453,31 @@ async function runStep (bot: Bot, st: LStep, signal: AbortSignal, onDig?: DigNot
       try { await bot.placeBlock(ref, face) } catch { await sleep(200, signal) }
       if (bot.blockAt(new Vec3(st.place.x, st.place.y, st.place.z))?.boundingBox !== 'block') return false
       return await steer(bot, to, signal, 1500, { sneak: true }, near) || at()
+    }
+    case 'step': {
+      // afloat at the surface: a block into the water cell beside it, against whatever solid face
+      // that cell has (its floor or a side, not the bot's own cell), then up onto it
+      const block = fillerBlock(bot)
+      const it = block ? findItem(bot, block) : null
+      if (!it || !st.place) return false
+      await bot.equip(it, 'hand')
+      const cell = new Vec3(st.place.x, st.place.y, st.place.z)
+      const faces = [new Vec3(0, -1, 0), new Vec3(1, 0, 0), new Vec3(-1, 0, 0), new Vec3(0, 0, 1), new Vec3(0, 0, -1)]
+      drive(bot, { jump: true }, PLANNED)
+      try {
+        for (const d of faces) {
+          const refPos = cell.plus(d)
+          if (refPos.x === st.from.x && refPos.y === st.from.y && refPos.z === st.from.z) continue
+          const ref = bot.blockAt(refPos)
+          if (!ref || ref.boundingBox !== 'block') continue
+          try { await bot.placeBlock(ref, d.scaled(-1)) } catch { await sleep(200, signal) }
+          if (bot.blockAt(cell)?.boundingBox === 'block') break
+        }
+      } finally {
+        drive(bot, { jump: false }, PLANNED)
+      }
+      if (bot.blockAt(cell)?.boundingBox !== 'block') return false
+      return await steer(bot, to, signal, 2500, { jump: true }, () => near() && bot.entity.position.y >= st.to.y - 0.05) || at()
     }
     case 'drop':
       return await steer(bot, to, signal, 1500 + 400 * Math.max(1, st.from.y - st.to.y), {}, landed) || at()

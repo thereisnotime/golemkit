@@ -217,6 +217,14 @@ export function dryLandOffsets (maxRadius = 12): [number, number][] {
   return out
 }
 
+/** The feet height at the water surface above the bot (the first cell above that isn't water), or its feet out of water. */
+function surfaceLevel (bot: Bot): number {
+  const p = bot.entity.position
+  let y = Math.floor(p.y)
+  for (let n = 0; n < 48 && /water|bubble_column|kelp|seagrass/.test(bot.blockAt(at(bot, Math.floor(p.x), y, Math.floor(p.z)))?.name ?? ''); n++) y++
+  return y
+}
+
 /**
  * Swims to the nearest dry spot within `maxRadius` blocks (12 by default; dryLandOffsets) and does
  * nothing when not in water. Returns whether it ended out of the water. For actions that end with
@@ -225,8 +233,11 @@ export function dryLandOffsets (maxRadius = 12): [number, number][] {
 export async function reachDryLand (bot: Bot, signal: AbortSignal, maxRadius = 12): Promise<boolean> {
   if (!inWater(bot)) return true
   const p = bot.entity.position
+  // around the water surface above it, not its feet: sunk 9 blocks down, the bank at the surface
+  // was out of the 6 block span and "no dry land close by" (Pax, 10 Dec 2026)
+  const level = surfaceLevel(bot)
   for (const [dx, dz] of dryLandOffsets(maxRadius)) {
-    const spot = findStandable(bot, Math.floor(p.x) + dx, Math.floor(p.y), Math.floor(p.z) + dz, 6)
+    const spot = findStandable(bot, Math.floor(p.x) + dx, level, Math.floor(p.z) + dz, 6)
     if (!spot || bot.blockAt(at(bot, spot.x, spot.y, spot.z))?.name === 'water') continue
     // under water and short of air: up for a breath before the next try (the pathfinder walks lake beds)
     if (oxygen(bot) < 12) await swimUp(bot, signal)
